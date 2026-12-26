@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Forno Marejá — Cardápio</title>
+    <meta name="description" content="Cardápio e encomendas da padaria Forno Marejá." />
+    <meta name="theme-color" content="#17495a" />
+    <link rel="manifest" href="/app/manifest.webmanifest" />
+    <link rel="icon" href="/marca/icone.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/marca/icone-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Forno Marejá" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="stylesheet" href="/app/styles.css" />
+  </head>
+  <body>
+    <div id="offline-banner" class="banner-offline" role="status" aria-live="polite" hidden>
+      Sem internet
+    </div>
+
+    <header class="topo">
+      <button id="btn-inicio" class="marca" type="button" aria-label="Forno Marejá — ir para o cardápio">
+        <img src="/marca/logo.svg" alt="Forno Marejá" width="165" height="36" />
+      </button>
+      <nav class="acoes-topo" aria-label="Atalhos">
+        <button id="btn-pedidos" class="botao-contorno" type="button">Meus pedidos</button>
+        <button id="btn-carrinho" class="botao-contorno" type="button">
+          Carrinho
+          <span id="carrinho-contagem" class="contagem" aria-hidden="true" hidden>0</span>
+        </button>
+      </nav>
+    </header>
+
+    <main id="conteudo">
+      <section id="tela-cardapio" aria-labelledby="titulo-cardapio">
+        <h1 id="titulo-cardapio">Cardápio</h1>
+        <p id="aviso-cardapio" class="aviso" role="status" hidden></p>
+        <div id="lista-produtos"></div>
+      </section>
+
+      <section id="tela-carrinho" aria-labelledby="titulo-carrinho" hidden>
+        <div class="cabecalho-tela">
+          <button id="btn-voltar-carrinho" class="botao-texto" type="button">Voltar ao cardápio</button>
+          <h1 id="titulo-carrinho">Carrinho</h1>
+        </div>
+        <div id="lista-carrinho"></div>
+        <p id="carrinho-vazio" class="vazio" hidden>Seu carrinho está vazio.</p>
+        <div id="resumo-carrinho" hidden>
+          <div class="campo">
+            <label for="campo-observacao">Observação (opcional)</label>
+            <textarea id="campo-observacao" rows="2" maxlength="500" placeholder="Ex.: sem cortar"></textarea>
+          </div>
+          <p class="linha-total">Total: <strong id="total-carrinho">R$ 0,00</strong></p>
+          <button id="btn-fazer-pedido" class="botao-primario" type="button">Fazer pedido</button>
+          <p id="erro-carrinho" class="erro" role="alert" hidden></p>
+        </div>
+      </section>
+
+      <section id="tela-conta" aria-labelledby="titulo-conta" hidden>
+        <div class="cabecalho-tela">
+          <button id="btn-voltar-conta" class="botao-texto" type="button">Voltar</button>
+          <h1 id="titulo-conta">Conta</h1>
+        </div>
+        <p id="mensagem-conta" class="aviso" role="status">Entre ou crie sua conta para fazer o pedido.</p>
+        <form id="form-conta" novalidate>
+          <div class="campo" id="campo-nome">
+            <label for="campo-nome-input">Nome</label>
+            <input id="campo-nome-input" name="nome" type="text" autocomplete="name" placeholder="Como quer ser chamado" />
+          </div>
+          <div class="campo">
+            <label for="campo-email">E-mail</label>
+            <input id="campo-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@exemplo.com" />
+          </div>
+          <div class="campo">
+            <label for="campo-senha">Senha</label>
+            <input id="campo-senha" name="senha" type="password" autocomplete="current-password" placeholder="Pelo menos 8 letras ou números" />
+          </div>
+          <p id="erro-conta" class="erro" role="alert" hidden></p>
+          <div class="botoes-conta">
+            <button id="btn-entrar" class="botao-primario" type="submit" data-acao="entrar">Entrar</button>
+            <button id="btn-criar-conta" class="botao-secundario" type="submit" data-acao="cadastro">Criar conta</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="tela-pedidos" aria-labelledby="titulo-pedidos" hidden>
+        <div class="cabecalho-tela">
+          <button id="btn-voltar-pedidos" class="botao-texto" type="button">Voltar ao cardápio</button>
+          <h1 id="titulo-pedidos">Meus pedidos</h1>
+        </div>
+        <div class="linha-usuario">
+          <span id="usuario-nome" class="usuario-nome"></span>
+          <button id="btn-sair" class="botao-texto" type="button" hidden>Sair</button>
+        </div>
+        <p id="aviso-pedidos" class="aviso" role="status" hidden></p>
+        <div id="lista-pedidos"></div>
+        <button id="btn-atualizar-pedidos" class="botao-contorno botao-largo" type="button">Atualizar</button>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="/app/app.js"></script>
+  </body>
+</html>

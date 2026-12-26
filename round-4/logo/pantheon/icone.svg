@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="icone-title">
+  <title id="icone-title">Forno Marejá</title>
+  <defs>
+    <clipPath id="mark-clip"><rect width="128" height="128" rx="28"/></clipPath>
+  </defs>
+  <rect width="128" height="128" rx="28" fill="#0E3B47"/>
+  <g clip-path="url(#mark-clip)">
+      <path fill="#D25B2B" d="M66 12 C67 28 86 44 86 66 C86 86 76 106 64 108 C52 106 42 86 42 66 C42 48 54 36 66 12 Z"/>
+      <path fill="#F0B548" d="M65 48 C66 56 74 64 74 74 C74 84 70 90 64 91 C58 90 54 84 54 74 C54 64 62 56 65 48 Z"/>
+      <path fill="#F6ECD8" d="M-14 106 C-4 106 2 90 12 90 C22 90 28 106 38 106 C48 106 54 90 64 90 C74 90 80 106 90 106 C100 106 106 90 116 90 C126 90 132 106 142 106 L142 140 L-14 140 Z"/>
+    </g>
+  <rect x="3" y="3" width="122" height="122" rx="25.5" fill="none" stroke="#0E3B47" stroke-width="6"/>
+</svg>

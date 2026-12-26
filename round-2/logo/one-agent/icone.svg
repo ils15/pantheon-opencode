@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="titulo descricao">
+<title id="titulo">Forno Marejá — ícone</title>
+<desc id="descricao">Símbolo da Forno Marejá: arco de forno a lenha com sol-pão e ondas do mar, em quadrado terracota.</desc>
+<rect width="512" height="512" rx="100" fill="#C8552F"/>
+<g transform="translate(0 -38)">
+<path d="M147 398V272a109 109 0 0 1 218 0v126Z" fill="#0C3B43"/>
+<path d="M128 374V272a128 128 0 0 1 256 0v102" fill="none" stroke="#F8EFDC" stroke-width="38" stroke-linecap="round"/>
+<circle cx="256" cy="285" r="66" fill="#F1B652"/>
+<g fill="none" stroke="#082C33" stroke-width="13" stroke-linecap="round">
+<path d="M222 291c16-8 29-19 40-34"/>
+<path d="M244 304c17-8 32-20 44-36"/>
+</g>
+<g fill="none" stroke="#F8EFDC" stroke-linecap="round">
+<path d="M64 422C84 422 108 374 128 374S172 422 192 422S236 374 256 374S300 422 320 422S364 374 384 374S428 422 448 422" stroke-width="30"/>
+<path d="M64 465C84 465 108 452 128 452S172 465 192 465S236 452 256 452S300 465 320 465S364 452 384 452S428 465 448 465" stroke-width="22"/>
+</g>
+</g>
+</svg>

@@ -1,0 +1,13 @@
+{
+  "name": "api-forno-mareja",
+  "version": "1.0.0",
+  "private": true,
+  "description": "API de encomendas da padaria Forno Marejá",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

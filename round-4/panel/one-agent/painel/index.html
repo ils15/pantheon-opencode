@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17495a" />
+    <title>Painel da equipe · Forno Marejá</title>
+    <link rel="icon" href="/marca/icone.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/marca/icone-192.png" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main id="tela-entrada" class="entrada" hidden>
+      <section class="entrada-cartao" aria-labelledby="titulo-entrada">
+        <img class="entrada-logo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+        <h1 id="titulo-entrada">Painel da equipe</h1>
+        <p class="entrada-subtitulo">Entre para acompanhar os pedidos do balcão.</p>
+
+        <form id="form-entrada" novalidate>
+          <div class="campo">
+            <label for="email">E-mail</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autocomplete="username"
+              inputmode="email"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+          </div>
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <input
+              id="senha"
+              name="senha"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+          <p id="entrada-erro" class="mensagem erro" role="alert" hidden></p>
+          <button id="botao-entrar" class="botao primario largo" type="submit">Entrar</button>
+        </form>
+      </section>
+    </main>
+
+    <div id="tela-painel" class="painel" hidden>
+      <header class="cabecalho">
+        <div class="cabecalho-topo">
+          <img class="cabecalho-logo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+          <div class="usuario-area">
+            <span id="usuario-nome" class="usuario-nome"></span>
+            <button id="botao-sair" class="botao sutil" type="button">Sair</button>
+          </div>
+        </div>
+
+        <nav class="filtros" aria-label="Filtrar pedidos">
+          <button class="filtro ativo" type="button" data-filtro="todos" aria-pressed="true">Todos</button>
+          <button class="filtro" type="button" data-filtro="recebido" aria-pressed="false">Recebido</button>
+          <button class="filtro" type="button" data-filtro="preparando" aria-pressed="false">Preparando</button>
+          <button class="filtro" type="button" data-filtro="pronto" aria-pressed="false">Pronto</button>
+          <button class="filtro" type="button" data-filtro="entregue" aria-pressed="false">Entregue</button>
+          <button class="filtro" type="button" data-filtro="cancelado" aria-pressed="false">Cancelado</button>
+        </nav>
+      </header>
+
+      <p id="mensagem" class="mensagem flutuante" role="status" aria-live="polite" hidden></p>
+
+      <section id="pedidos" class="pedidos" aria-label="Pedidos"></section>
+    </div>
+
+    <script src="app.js" type="module"></script>
+  </body>
+</html>

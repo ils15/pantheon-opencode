@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#17495a">
+  <title>Painel da equipe • Forno Marejá</title>
+  <link rel="icon" href="../marca/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="../marca/icone-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="estilos.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main id="tela-login" class="tela-login" aria-labelledby="titulo-login">
+    <div class="login-caixa">
+      <img class="login-logo" src="../marca/logo.svg" alt="Forno Marejá" width="330" height="72">
+      <h1 id="titulo-login">Painel da equipe</h1>
+      <p class="login-texto">Entre com a sua conta da equipe para acompanhar os pedidos do balcão.</p>
+      <form id="form-login" class="form-login" novalidate>
+        <div id="erro-login" class="alerta alerta-erro" role="alert" hidden></div>
+        <div class="campo">
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" autocomplete="username" inputmode="email" autocapitalize="none" spellcheck="false">
+        </div>
+        <div class="campo">
+          <label for="senha">Senha</label>
+          <input id="senha" name="senha" type="password" autocomplete="current-password">
+        </div>
+        <button id="btn-entrar" class="botao botao-primario botao-largo" type="submit">Entrar</button>
+      </form>
+    </div>
+  </main>
+
+  <div id="tela-painel" class="tela-painel" hidden>
+    <header class="topo">
+      <div class="topo-marca">
+        <img class="topo-logo" src="../marca/logo.svg" alt="Forno Marejá" width="330" height="72">
+        <span class="topo-divisor" aria-hidden="true"></span>
+        <span class="topo-nome">Painel da equipe</span>
+      </div>
+      <div class="topo-acoes">
+        <span id="status-conexao" class="status-conexao" role="status" hidden>Sem conexão — tentando de novo…</span>
+        <span id="usuario-nome" class="usuario-nome"></span>
+        <button id="btn-atualizar" class="botao botao-secundario" type="button">Atualizar</button>
+        <button id="btn-sair" class="botao botao-secundario" type="button">Sair</button>
+      </div>
+    </header>
+
+    <main id="conteudo" class="conteudo">
+      <div class="cabecalho">
+        <h1>Pedidos</h1>
+        <p class="subtitulo">Acompanhe e atualize os pedidos do balcão.</p>
+      </div>
+
+      <div id="aviso" class="alerta" role="alert" hidden>
+        <span id="aviso-texto" class="aviso-texto"></span>
+        <button id="btn-fechar-aviso" class="fechar-aviso" type="button" aria-label="Fechar aviso">×</button>
+      </div>
+
+      <div id="filtros" class="filtros" role="group" aria-label="Filtrar por situação">
+        <button type="button" class="filtro" data-filtro="todos" aria-pressed="true">
+          <span>Todos</span>
+          <span class="filtro-contagem" data-contagem="todos" aria-hidden="true">0</span>
+        </button>
+        <button type="button" class="filtro" data-filtro="recebido" aria-pressed="false">
+          <span>Recebido</span>
+          <span class="filtro-contagem" data-contagem="recebido" aria-hidden="true">0</span>
+        </button>
+        <button type="button" class="filtro" data-filtro="preparando" aria-pressed="false">
+          <span>Preparando</span>
+          <span class="filtro-contagem" data-contagem="preparando" aria-hidden="true">0</span>
+        </button>
+        <button type="button" class="filtro" data-filtro="pronto" aria-pressed="false">
+          <span>Pronto</span>
+          <span class="filtro-contagem" data-contagem="pronto" aria-hidden="true">0</span>
+        </button>
+        <button type="button" class="filtro" data-filtro="entregue" aria-pressed="false">
+          <span>Entregue</span>
+          <span class="filtro-contagem" data-contagem="entregue" aria-hidden="true">0</span>
+        </button>
+        <button type="button" class="filtro" data-filtro="cancelado" aria-pressed="false">
+          <span>Cancelado</span>
+          <span class="filtro-contagem" data-contagem="cancelado" aria-hidden="true">0</span>
+        </button>
+      </div>
+
+      <div id="carregando" class="estado" role="status">Carregando pedidos…</div>
+
+      <div id="vazio" class="estado estado-vazio" hidden>
+        <p id="vazio-titulo" class="vazio-titulo"></p>
+        <p id="vazio-texto" class="vazio-texto"></p>
+        <button id="btn-tentar" class="botao botao-secundario" type="button" hidden>Tentar de novo</button>
+      </div>
+
+      <section id="lista-pedidos" class="grade-pedidos" aria-label="Lista de pedidos" hidden></section>
+    </main>
+  </div>
+</body>
+</html>

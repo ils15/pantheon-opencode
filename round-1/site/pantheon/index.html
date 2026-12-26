@@ -1,0 +1,1858 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forno Marejá — Padaria de bairro na beira da praia</title>
+  <meta name="description" content="Forno Marejá: padaria de bairro na Praia do Sossego. Pão de fermentação natural assado em forno a lenha, doces, café e bebidas. Veja o cardápio, horários e endereço.">
+  <meta name="theme-color" content="#17495a">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Forno Marejá — Padaria de bairro na beira da praia">
+  <meta property="og:description" content="Pão de fermentação natural, assado em forno a lenha. Cardápio, horário, endereço e WhatsApp.">
+  <meta property="og:image" content="marca/icone-512.png">
+  <link rel="icon" href="marca/icone.svg" type="image/svg+xml">
+  <link rel="icon" href="marca/icone-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="marca/icone-192.png">
+  <style>
+    :root {
+      --navy: #17495a;
+      --navy-deep: #0e3442;
+      --navy-soft: #1d5668;
+      --amber: #f2b45a;
+      --amber-light: #f8d28f;
+      --amber-ink: #7a3f15;
+      --cream: #f7ead2;
+      --cream-soft: #fbf3e3;
+      --paper: #fffaf2;
+      --terra: #a94f25;
+      --wa: #0f7a45;
+      --wa-dark: #0b6237;
+      --text: #2f4a54;
+      --muted: #47616b;
+      --line: rgba(23, 73, 90, .14);
+      --font-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Book Antiqua", "Times New Roman", serif;
+      --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --shadow-card: 0 22px 50px -34px rgba(14, 52, 66, .45);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 92px;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      overflow-x: hidden;
+      background: var(--cream-soft);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 1rem;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    img, svg { display: block; max-width: 100%; }
+    a { color: inherit; }
+    p, h1, h2, h3, h4, dl, dd, figure { margin: 0; }
+    ul { margin: 0; padding: 0; list-style: none; }
+    address { font-style: normal; }
+    button, a { -webkit-tap-highlight-color: transparent; }
+
+    ::selection { background: var(--amber); color: var(--navy); }
+
+    :focus-visible {
+      outline: 3px solid var(--navy);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 1240px;
+      margin-inline: auto;
+      padding-inline: clamp(20px, 5vw, 40px);
+    }
+
+    .svg-sprite {
+      position: absolute;
+      width: 0;
+      height: 0;
+      overflow: hidden;
+    }
+
+    .icon {
+      width: 1.25em;
+      height: 1.25em;
+      flex: none;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.8;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+    }
+
+    .icon--fill { fill: currentColor; stroke: none; }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      padding: 0;
+      margin: -1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    .skip-link {
+      position: absolute;
+      top: -100px;
+      left: 16px;
+      z-index: 200;
+      padding: 12px 18px;
+      border-radius: 0 0 12px 12px;
+      background: var(--navy);
+      color: var(--cream);
+      font-weight: 700;
+      text-decoration: none;
+      transition: top .2s ease;
+    }
+
+    .skip-link:focus { top: 0; }
+
+    /* ---------- Buttons ---------- */
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 9px;
+      min-height: 48px;
+      padding: 13px 22px;
+      border: 1.5px solid transparent;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: .96rem;
+      font-weight: 700;
+      line-height: 1.15;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .2s ease, background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease;
+    }
+
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: translateY(0); }
+    .btn .icon { width: 20px; height: 20px; }
+    .btn:hover .icon--arrow { transform: translateY(2px); }
+    .icon--arrow { transition: transform .2s ease; }
+
+    .btn-sm { min-height: 44px; padding: 10px 18px; font-size: .87rem; }
+
+    .btn-whatsapp {
+      background: var(--wa);
+      color: #fff;
+      box-shadow: 0 12px 24px -12px rgba(15, 122, 69, .7);
+    }
+    .btn-whatsapp:hover { background: var(--wa-dark); }
+
+    .btn-outline {
+      border-color: rgba(23, 73, 90, .32);
+      background: transparent;
+      color: var(--navy);
+    }
+    .btn-outline:hover {
+      border-color: var(--navy);
+      background: var(--navy);
+      color: var(--cream);
+    }
+
+    .btn-amber { background: var(--amber); color: var(--navy); }
+    .btn-amber:hover { background: #ffcb7a; }
+
+    .btn-dark { background: var(--navy); color: var(--cream); }
+    .btn-dark:hover { background: var(--navy-deep); }
+
+    /* ---------- Header ---------- */
+
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      border-bottom: 1px solid rgba(23, 73, 90, .1);
+      background: rgba(251, 245, 232, .94);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      min-height: 76px;
+    }
+
+    .brand {
+      display: inline-flex;
+      flex: none;
+      align-items: center;
+      border-radius: 10px;
+      text-decoration: none;
+    }
+
+    .brand img { width: auto; height: 44px; }
+
+    .main-nav {
+      display: flex;
+      align-items: center;
+      gap: clamp(18px, 2.4vw, 32px);
+    }
+
+    .main-nav a {
+      position: relative;
+      padding: 8px 0;
+      color: var(--navy);
+      font-size: .93rem;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    .main-nav a::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      bottom: 2px;
+      left: 0;
+      height: 2px;
+      border-radius: 999px;
+      background: var(--amber);
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform .22s ease;
+    }
+
+    .main-nav a:hover::after,
+    .main-nav a:focus-visible::after { transform: scaleX(1); }
+
+    .mobile-menu-link {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 16px;
+      border: 1px solid rgba(23, 73, 90, .22);
+      border-radius: 999px;
+      color: var(--navy);
+      font-size: .86rem;
+      font-weight: 700;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+
+    /* ---------- Hero ---------- */
+
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(38px, 5vw, 76px) 0 clamp(58px, 7vw, 96px);
+      background:
+        radial-gradient(circle at 9% 4%, rgba(242, 180, 90, .4), transparent 29%),
+        radial-gradient(circle at 96% 12%, rgba(77, 143, 155, .18), transparent 31%),
+        var(--cream-soft);
+    }
+
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: radial-gradient(rgba(23, 73, 90, .16) 1px, transparent 1.3px);
+      background-size: 26px 26px;
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .7), transparent 72%);
+      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, .7), transparent 72%);
+      pointer-events: none;
+    }
+
+    .hero-grid {
+      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1.06fr) minmax(0, .94fr);
+      align-items: center;
+      gap: clamp(36px, 6vw, 82px);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0;
+      color: var(--terra);
+      font-size: .76rem;
+      font-weight: 800;
+      letter-spacing: .15em;
+      line-height: 1.4;
+      text-transform: uppercase;
+    }
+
+    .eyebrow::before {
+      content: "";
+      width: 26px;
+      height: 2px;
+      flex: none;
+      border-radius: 999px;
+      background: currentColor;
+    }
+
+    .eyebrow--light { color: var(--amber); }
+
+    .hero h1 {
+      margin-top: 20px;
+      color: var(--navy);
+      font-family: var(--font-serif);
+      font-size: clamp(2.45rem, 6.2vw, 4.8rem);
+      font-weight: 700;
+      letter-spacing: -.028em;
+      line-height: 1.02;
+      text-wrap: balance;
+    }
+
+    .hero h1 em {
+      display: inline;
+      color: var(--terra);
+      font-weight: 700;
+    }
+
+    .hero-lead {
+      max-width: 52ch;
+      margin-top: 24px;
+      color: var(--text);
+      font-size: clamp(1.03rem, 1.3vw, 1.18rem);
+      line-height: 1.7;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 32px;
+    }
+
+    .hero-facts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, auto));
+      justify-content: start;
+      gap: clamp(20px, 3.4vw, 42px);
+      margin-top: 38px;
+      padding-top: 26px;
+      border-top: 1px solid var(--line);
+    }
+
+    .hero-facts dt {
+      margin-bottom: 5px;
+      color: var(--muted);
+      font-size: .7rem;
+      font-weight: 800;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .hero-facts dd {
+      color: var(--navy);
+      font-family: var(--font-serif);
+      font-size: clamp(.96rem, 1.25vw, 1.12rem);
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    .hero-visual {
+      position: relative;
+      width: 100%;
+      max-width: 470px;
+      margin-left: auto;
+      padding: 0 0 22px 22px;
+    }
+
+    .hero-poster {
+      position: relative;
+      overflow: hidden;
+      padding: 22px 22px 18px;
+      border: 1px solid rgba(247, 234, 210, .14);
+      border-radius: 36px;
+      background:
+        radial-gradient(circle at 82% 20%, rgba(242, 180, 90, .18), transparent 30%),
+        linear-gradient(155deg, #1d5668 0%, #17495a 48%, #0d3341 100%);
+      box-shadow: 0 36px 70px -34px rgba(10, 38, 49, .72), inset 0 1px 0 rgba(255, 255, 255, .14);
+      color: var(--cream);
+    }
+
+    .hero-poster::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: inherit;
+      background-image: radial-gradient(rgba(247, 234, 210, .18) 1px, transparent 1.2px);
+      background-size: 18px 18px;
+      opacity: .45;
+      -webkit-mask-image: linear-gradient(135deg, rgba(0, 0, 0, .9), transparent 55%);
+      mask-image: linear-gradient(135deg, rgba(0, 0, 0, .9), transparent 55%);
+      pointer-events: none;
+    }
+
+    .poster-top {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: rgba(247, 234, 210, .82);
+      font-size: .65rem;
+      font-weight: 800;
+      letter-spacing: .13em;
+      line-height: 1.4;
+      text-transform: uppercase;
+    }
+
+    .poster-sep {
+      width: 4px;
+      height: 4px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--amber);
+    }
+
+    .poster-art {
+      position: relative;
+      z-index: 1;
+      width: 100%;
+      height: auto;
+      margin-top: 2px;
+    }
+
+    .poster-caption {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 7px;
+      color: var(--cream);
+      font-family: var(--font-serif);
+      font-size: .84rem;
+      font-style: italic;
+      line-height: 1.4;
+    }
+
+    .poster-caption .icon { width: 18px; height: 18px; color: var(--amber); }
+
+    .hero-stamp {
+      position: absolute;
+      bottom: -2px;
+      left: -4px;
+      width: 134px;
+      height: 134px;
+      filter: drop-shadow(0 14px 20px rgba(10, 38, 49, .32));
+      transform: rotate(-9deg);
+      transform-origin: center;
+    }
+
+    .hero-stamp svg { width: 100%; height: 100%; }
+
+    .hero-stamp text {
+      font-family: var(--font-serif);
+      font-weight: 700;
+    }
+
+    /* ---------- Ticker ---------- */
+
+    .ticker-wrap {
+      position: relative;
+      z-index: 2;
+      overflow: hidden;
+      background: var(--amber);
+    }
+
+    .ticker {
+      overflow: hidden;
+      padding: 15px 0;
+      border-top: 1px solid rgba(23, 73, 90, .14);
+      border-bottom: 1px solid rgba(23, 73, 90, .14);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .22);
+    }
+
+    .ticker-track {
+      display: flex;
+      width: max-content;
+      animation: ticker-scroll 76s linear infinite;
+    }
+
+    .ticker-group {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 26px;
+      padding-right: 26px;
+    }
+
+    .ticker-group span {
+      color: var(--navy);
+      font-family: var(--font-serif);
+      font-size: 1.02rem;
+      font-style: italic;
+      font-weight: 700;
+      letter-spacing: .02em;
+      line-height: 1.2;
+      white-space: nowrap;
+    }
+
+    .ticker-group .ticker-star {
+      font-family: var(--font-sans);
+      font-size: .72rem;
+      font-style: normal;
+      opacity: .72;
+    }
+
+    @keyframes ticker-scroll {
+      from { transform: translateX(0); }
+      to { transform: translateX(-50%); }
+    }
+
+    /* ---------- Section headings ---------- */
+
+    .section-head {
+      max-width: 720px;
+      margin: 0 auto clamp(38px, 5vw, 56px);
+      text-align: center;
+    }
+
+    .section-head .eyebrow { justify-content: center; }
+
+    .section-head h2 {
+      margin-top: 14px;
+      color: var(--navy);
+      font-family: var(--font-serif);
+      font-size: clamp(2.15rem, 4.2vw, 3.45rem);
+      font-weight: 700;
+      letter-spacing: -.022em;
+      line-height: 1.08;
+      text-wrap: balance;
+    }
+
+    .section-head p:last-child {
+      max-width: 56ch;
+      margin: 18px auto 0;
+      color: var(--muted);
+      font-size: 1.05rem;
+      line-height: 1.7;
+    }
+
+    /* ---------- Menu ---------- */
+
+    .menu {
+      position: relative;
+      padding: clamp(54px, 7vw, 96px) 0 clamp(68px, 8vw, 104px);
+      background:
+        radial-gradient(circle at 100% 0%, rgba(242, 180, 90, .15), transparent 26%),
+        var(--paper);
+    }
+
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+      align-items: stretch;
+    }
+
+    .menu-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      padding: 28px 24px 22px;
+      border: 1px solid rgba(23, 73, 90, .12);
+      border-radius: 28px;
+      background: #fffdf8;
+      box-shadow: var(--shadow-card);
+    }
+
+    .menu-card > * { position: relative; z-index: 1; }
+
+    .menu-card--dark {
+      border-color: transparent;
+      background:
+        radial-gradient(circle at 100% 0%, rgba(242, 180, 90, .16), transparent 34%),
+        linear-gradient(160deg, #1c5567 0%, #17495a 48%, #103846 100%);
+      box-shadow: 0 28px 54px -30px rgba(14, 52, 66, .72);
+      color: var(--cream);
+    }
+
+    .menu-card--dark::after {
+      content: "";
+      position: absolute;
+      right: -62px;
+      bottom: -76px;
+      z-index: 0;
+      width: 190px;
+      height: 190px;
+      border: 1px solid rgba(247, 234, 210, .12);
+      border-radius: 50%;
+      box-shadow: 0 0 0 28px rgba(247, 234, 210, .045), 0 0 0 58px rgba(247, 234, 210, .03);
+      pointer-events: none;
+    }
+
+    .menu-card-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 12px;
+      padding-bottom: 20px;
+      border-bottom: 1.5px solid rgba(23, 73, 90, .12);
+    }
+
+    .menu-card--dark .menu-card-head { border-bottom-color: rgba(247, 234, 210, .18); }
+
+    .menu-icon {
+      display: grid;
+      width: 48px;
+      height: 48px;
+      flex: none;
+      place-items: center;
+      border-radius: 16px;
+      background: var(--cream);
+      color: var(--navy);
+    }
+
+    .menu-icon .icon { width: 25px; height: 25px; }
+
+    .menu-card--dark .menu-icon { background: var(--amber); }
+    .menu-icon--amber { background: var(--amber); }
+
+    .menu-card h3 {
+      color: var(--navy);
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 2.2vw, 1.95rem);
+      font-weight: 700;
+      letter-spacing: -.015em;
+      line-height: 1.1;
+    }
+
+    .menu-card--dark h3 { color: var(--cream); }
+
+    .menu-item {
+      padding: 16px 0;
+      border-bottom: 1px dashed rgba(23, 73, 90, .18);
+    }
+
+    .menu-item:last-child { padding-bottom: 4px; border-bottom: 0; }
+
+    .menu-card--dark .menu-item { border-bottom-color: rgba(247, 234, 210, .18); }
+
+    .menu-item-top {
+      display: flex;
+      align-items: baseline;
+      gap: 8px;
+    }
+
+    .menu-item-name {
+      min-width: 0;
+      color: var(--navy);
+      font-size: .98rem;
+      font-weight: 700;
+      letter-spacing: -.005em;
+      line-height: 1.4;
+    }
+
+    .menu-leader {
+      min-width: 8px;
+      height: .72em;
+      flex: 1 1 12px;
+      border-bottom: 1.5px dotted rgba(23, 73, 90, .34);
+      transform: translateY(-2px);
+    }
+
+    .menu-price {
+      flex: none;
+      color: var(--navy);
+      font-size: .95rem;
+      font-variant-numeric: tabular-nums;
+      font-weight: 800;
+      line-height: 1.4;
+      white-space: nowrap;
+    }
+
+    .menu-card--dark .menu-item-name { color: var(--cream); }
+    .menu-card--dark .menu-price { color: var(--amber); }
+    .menu-card--dark .menu-leader { border-bottom-color: rgba(247, 234, 210, .34); }
+
+    .menu-desc {
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: .88rem;
+      line-height: 1.5;
+    }
+
+    .house-tag { color: var(--terra); font-weight: 800; }
+
+    .availability {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 2px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #fbe8c7;
+      color: var(--amber-ink);
+      font-size: .76rem;
+      font-weight: 800;
+      letter-spacing: .015em;
+      line-height: 1.4;
+    }
+
+    .availability::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      flex: none;
+      border-radius: 50%;
+      background: var(--terra);
+    }
+
+    .order-banner {
+      position: relative;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: clamp(18px, 3vw, 32px);
+      margin-top: 24px;
+      padding: clamp(24px, 3.2vw, 34px);
+      overflow: hidden;
+      border-radius: 30px;
+      background:
+        radial-gradient(circle at 92% 12%, rgba(255, 255, 255, .3), transparent 24%),
+        linear-gradient(135deg, #f3b962 0%, #f2b45a 55%, #eca647 100%);
+      box-shadow: 0 24px 46px -30px rgba(122, 63, 21, .55);
+      color: var(--navy);
+    }
+
+    .order-banner::after {
+      content: "";
+      position: absolute;
+      right: -44px;
+      bottom: -70px;
+      width: 190px;
+      height: 190px;
+      border: 1.5px solid rgba(23, 73, 90, .14);
+      border-radius: 50%;
+      box-shadow: 0 0 0 26px rgba(23, 73, 90, .05);
+      pointer-events: none;
+    }
+
+    .order-banner > * { position: relative; z-index: 1; }
+
+    .order-icon {
+      display: grid;
+      width: 64px;
+      height: 64px;
+      place-items: center;
+      border-radius: 20px;
+      background: rgba(23, 73, 90, .12);
+      color: var(--navy);
+    }
+
+    .order-icon .icon { width: 32px; height: 32px; }
+
+    .order-banner .eyebrow { color: var(--navy); }
+
+    .order-banner h3 {
+      margin-top: 7px;
+      color: var(--navy);
+      font-family: var(--font-serif);
+      font-size: clamp(1.45rem, 2.4vw, 1.9rem);
+      font-weight: 700;
+      letter-spacing: -.01em;
+      line-height: 1.15;
+    }
+
+    .order-banner p:not(.eyebrow) {
+      margin-top: 7px;
+      color: var(--navy);
+      font-size: .98rem;
+      line-height: 1.55;
+    }
+
+    /* ---------- Story ---------- */
+
+    .story {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(68px, 8vw, 108px) 0 clamp(132px, 12vw, 178px);
+      background:
+        radial-gradient(circle at 4% 0%, rgba(242, 180, 90, .22), transparent 30%),
+        linear-gradient(160deg, #1b5263 0%, #17495a 42%, #0e3442 100%);
+      color: var(--cream);
+    }
+
+    .story::before {
+      content: "";
+      position: absolute;
+      top: -150px;
+      right: -110px;
+      width: 420px;
+      height: 420px;
+      border: 1px solid rgba(247, 234, 210, .12);
+      border-radius: 50%;
+      box-shadow: 0 0 0 42px rgba(247, 234, 210, .035), 0 0 0 88px rgba(247, 234, 210, .025);
+      pointer-events: none;
+    }
+
+    .story-year {
+      position: absolute;
+      top: -14px;
+      right: 14px;
+      z-index: 0;
+      color: rgba(247, 234, 210, .055);
+      font-family: var(--font-serif);
+      font-size: clamp(9rem, 23vw, 21rem);
+      font-weight: 700;
+      letter-spacing: -.04em;
+      line-height: .8;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .story-grid {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, .96fr);
+      align-items: start;
+      gap: clamp(32px, 6vw, 86px);
+    }
+
+    .story h2 {
+      margin-top: 18px;
+      color: var(--cream);
+      font-family: var(--font-serif);
+      font-size: clamp(2.2rem, 4.3vw, 3.6rem);
+      font-weight: 700;
+      letter-spacing: -.022em;
+      line-height: 1.08;
+      text-wrap: balance;
+    }
+
+    .story h2 em { color: var(--amber); font-weight: 700; }
+
+    .story-big {
+      max-width: 24ch;
+      margin-bottom: 18px;
+      color: var(--amber);
+      font-family: var(--font-serif);
+      font-size: clamp(1.4rem, 2.2vw, 1.82rem);
+      font-style: italic;
+      font-weight: 700;
+      line-height: 1.3;
+    }
+
+    .story-body > p:not(.story-big) {
+      max-width: 50ch;
+      color: rgba(247, 234, 210, .84);
+      font-size: 1.05rem;
+      line-height: 1.78;
+    }
+
+    .story-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 28px;
+    }
+
+    .story-tags li {
+      padding: 9px 15px;
+      border: 1px solid rgba(247, 234, 210, .24);
+      border-radius: 999px;
+      background: rgba(247, 234, 210, .06);
+      color: var(--cream);
+      font-size: .76rem;
+      font-weight: 800;
+      letter-spacing: .09em;
+      line-height: 1.3;
+      text-transform: uppercase;
+    }
+
+    .story-wave {
+      position: absolute;
+      right: 0;
+      bottom: -1px;
+      left: 0;
+      z-index: 2;
+      width: 100%;
+      height: clamp(52px, 6.2vw, 82px);
+      pointer-events: none;
+    }
+
+    /* ---------- Visit ---------- */
+
+    .visit {
+      position: relative;
+      padding: clamp(46px, 6vw, 82px) 0 clamp(68px, 8vw, 106px);
+      background:
+        radial-gradient(circle at 0% 100%, rgba(242, 180, 90, .2), transparent 26%),
+        var(--cream-soft);
+    }
+
+    .visit-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 22px;
+      align-items: stretch;
+    }
+
+    .card {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(26px, 3.4vw, 36px);
+      border-radius: 30px;
+    }
+
+    .hours-card {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(23, 73, 90, .12);
+      background: #fffdf8;
+      box-shadow: var(--shadow-card);
+    }
+
+    .place-card {
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(247, 234, 210, .14);
+      background:
+        radial-gradient(circle at 96% 4%, rgba(242, 180, 90, .2), transparent 30%),
+        linear-gradient(155deg, #1d5668 0%, #17495a 48%, #0e3442 100%);
+      box-shadow: 0 28px 54px -30px rgba(14, 52, 66, .72);
+      color: var(--cream);
+    }
+
+    .card-head {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .card-head h3 {
+      color: var(--navy);
+      font-family: var(--font-serif);
+      font-size: clamp(1.65rem, 2.4vw, 2rem);
+      font-weight: 700;
+      letter-spacing: -.015em;
+      line-height: 1.1;
+    }
+
+    .place-card .card-head h3 { color: var(--cream); }
+
+    .hours-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    .hours-table th,
+    .hours-table td {
+      padding: 15px 0;
+      border-bottom: 1px solid rgba(23, 73, 90, .12);
+      vertical-align: baseline;
+    }
+
+    .hours-table tr:last-child th,
+    .hours-table tr:last-child td { border-bottom: 0; }
+
+    .hours-table th {
+      color: var(--navy);
+      font-size: 1rem;
+      font-weight: 700;
+      text-align: left;
+    }
+
+    .hours-table td {
+      color: var(--navy);
+      font-size: 1.02rem;
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+      text-align: right;
+      white-space: nowrap;
+    }
+
+    .hours-table .is-closed th,
+    .hours-table .is-closed td { color: var(--terra); }
+
+    .closed-dot {
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin-right: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      vertical-align: 1px;
+    }
+
+    .hours-note {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      margin-top: auto;
+      padding-top: 24px;
+      color: var(--muted);
+      font-size: .9rem;
+      line-height: 1.5;
+    }
+
+    .hours-note .icon { width: 18px; height: 18px; color: var(--terra); }
+
+    .place-card > *:not(.place-waves) { position: relative; z-index: 1; }
+
+    .address {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .address-street {
+      color: var(--cream);
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 3vw, 2.45rem);
+      font-weight: 700;
+      letter-spacing: -.02em;
+      line-height: 1.12;
+    }
+
+    .address-place {
+      color: var(--amber);
+      font-size: 1.08rem;
+      font-weight: 700;
+      letter-spacing: .01em;
+    }
+
+    .place-contact {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      margin-top: 32px;
+      padding-top: 24px;
+      border-top: 1px solid rgba(247, 234, 210, .18);
+    }
+
+    .contact-label {
+      color: rgba(247, 234, 210, .72);
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .phone-link {
+      margin-bottom: 8px;
+      color: var(--cream);
+      font-family: var(--font-serif);
+      font-size: 1.32rem;
+      font-weight: 700;
+      text-decoration-color: rgba(242, 180, 90, .7);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 5px;
+    }
+
+    .phone-link:hover { color: var(--amber); }
+
+    .place-card :focus-visible { outline-color: var(--amber); }
+
+    .place-waves {
+      position: absolute;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      z-index: 0;
+      width: 100%;
+      height: 170px;
+      pointer-events: none;
+    }
+
+    /* ---------- Footer ---------- */
+
+    .site-footer {
+      padding: clamp(48px, 6vw, 68px) 0 26px;
+      border-top: 1px solid rgba(23, 73, 90, .1);
+      background: #f4e7d0;
+    }
+
+    .footer-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(0, .7fr) minmax(0, .85fr);
+      gap: clamp(28px, 5vw, 64px);
+      align-items: start;
+    }
+
+    .footer-brand img { width: auto; height: 42px; }
+
+    .footer-brand p {
+      max-width: 38ch;
+      margin-top: 18px;
+      color: var(--muted);
+      font-size: .95rem;
+      line-height: 1.7;
+    }
+
+    .footer-heading {
+      margin-bottom: 14px;
+      color: var(--terra);
+      font-size: .72rem;
+      font-weight: 800;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+
+    .footer-col ul { display: grid; gap: 9px; justify-items: start; }
+
+    .footer-col a {
+      color: var(--navy);
+      font-size: .95rem;
+      font-weight: 600;
+      text-decoration: none;
+      text-underline-offset: 4px;
+    }
+
+    .footer-col a:hover { text-decoration: underline; text-decoration-color: var(--amber); text-decoration-thickness: 2px; }
+
+    .footer-contact li {
+      color: var(--text);
+      font-size: .95rem;
+      line-height: 1.65;
+    }
+
+    .footer-bottom {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px 24px;
+      margin-top: clamp(34px, 5vw, 52px);
+      padding-top: 22px;
+      border-top: 1px solid rgba(23, 73, 90, .12);
+      color: var(--muted);
+      font-size: .84rem;
+      line-height: 1.5;
+    }
+
+    /* ---------- Mobile call button ---------- */
+
+    .mobile-cta {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      min-height: 54px;
+      padding: 12px 20px;
+      border: 1px solid rgba(255, 255, 255, .18);
+      border-radius: 999px;
+      background: var(--wa);
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 800;
+      text-decoration: none;
+      box-shadow: 0 16px 34px -12px rgba(7, 43, 25, .55), inset 0 1px 0 rgba(255, 255, 255, .16);
+    }
+
+    .mobile-cta .icon { width: 22px; height: 22px; }
+    .mobile-cta:active { background: var(--wa-dark); }
+
+    /* ---------- Responsive ---------- */
+
+    @media (max-width: 1140px) {
+      .menu-grid {
+        grid-template-columns: minmax(0, 1fr);
+        max-width: 660px;
+        margin-inline: auto;
+      }
+
+      .menu-item { padding: 17px 0; }
+    }
+
+    @media (max-width: 940px) {
+      .main-nav { display: none; }
+
+      .hero-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 46px;
+      }
+
+      .hero-copy { max-width: 700px; }
+
+      .hero-visual {
+        max-width: 440px;
+        margin-inline: auto;
+      }
+
+      .story-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+      .story-body > p:not(.story-big) { max-width: 60ch; }
+
+      .visit-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+
+    @media (max-width: 860px) {
+      .order-banner { grid-template-columns: auto minmax(0, 1fr); }
+      .order-banner .btn {
+        grid-column: 1 / -1;
+        width: 100%;
+      }
+    }
+
+    @media (max-width: 760px) {
+      .site-header .header-inner { min-height: 64px; gap: 12px; }
+      .brand img { height: 38px; }
+      .header-cta { display: none; }
+      .mobile-menu-link { display: inline-flex; padding: 8px 14px; }
+
+      .mobile-cta {
+        position: fixed;
+        right: 12px;
+        bottom: 12px;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        left: 12px;
+        z-index: 120;
+        display: flex;
+      }
+
+      .hero { padding: 34px 0 54px; }
+      .hero h1 { margin-top: 16px; }
+      .hero-lead { margin-top: 20px; }
+      .hero-actions { margin-top: 28px; }
+      .hero-facts { margin-top: 32px; padding-top: 22px; }
+
+      .hero-poster { padding: 20px 20px 16px; border-radius: 30px; }
+      .hero-stamp { width: 114px; height: 114px; bottom: -6px; left: -6px; }
+
+      .ticker { padding: 13px 0; }
+      .ticker-group { gap: 22px; padding-right: 22px; }
+      .ticker-group span { font-size: .94rem; }
+
+      .section-head { margin-bottom: 36px; }
+
+      .menu-card { padding: 26px 22px 20px; border-radius: 24px; }
+      .menu-item { padding: 16px 0; }
+
+      .order-banner { border-radius: 24px; }
+
+      .story { padding-bottom: 128px; }
+      .story-year { top: 6px; right: 8px; font-size: clamp(8rem, 34vw, 13rem); }
+
+      .card { padding: 26px 22px; border-radius: 24px; }
+      .hours-table th, .hours-table td { padding: 14px 0; }
+
+      .footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px 28px; }
+      .footer-brand { grid-column: 1 / -1; }
+      .site-footer { padding-bottom: 108px; padding-bottom: calc(108px + env(safe-area-inset-bottom)); }
+    }
+
+    @media (max-width: 560px) {
+      .hero-actions { flex-direction: column; align-items: stretch; }
+      .hero-actions .btn { width: 100%; }
+      .hero-facts { gap: 14px; }
+      .hero-facts dd { font-size: .95rem; }
+
+      .hero-visual { padding: 0 0 16px 6px; }
+
+      .menu-desc { font-size: .86rem; }
+    }
+
+    @media (max-width: 520px) {
+      .order-banner { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+      .order-icon { width: 54px; height: 54px; border-radius: 17px; }
+      .order-icon .icon { width: 27px; height: 27px; }
+
+      .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+      .footer-brand { grid-column: auto; }
+
+      .poster-top { font-size: .6rem; letter-spacing: .1em; }
+      .hero-stamp { width: 104px; height: 104px; bottom: -8px; left: -5px; }
+
+      .place-contact .btn { width: 100%; }
+    }
+
+    @media (max-width: 380px) {
+      .brand img { height: 36px; }
+      .mobile-menu-link { padding: 8px 12px; font-size: .8rem; }
+      .poster-top { gap: 8px; font-size: .55rem; letter-spacing: .06em; }
+      .hero h1 { font-size: 2.25rem; }
+      .hero-facts { grid-template-columns: repeat(2, minmax(0, auto)); row-gap: 16px; }
+      .menu-item-name { font-size: .96rem; }
+      .menu-price { font-size: .92rem; }
+      .hours-table th, .hours-table td { font-size: .93rem; }
+      .hero-stamp { width: 94px; height: 94px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+        scroll-behavior: auto !important;
+      }
+      .ticker-track { animation: none !important; }
+      .btn:hover { transform: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-whatsapp" viewBox="0 0 24 24">
+      <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
+    </symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24">
+      <path d="M12 5v14M6 13l6 6 6-6"/>
+    </symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24">
+      <path d="M5 12h14M13 6l6 6-6 6"/>
+    </symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24">
+      <path d="M12 21.5s7-5.6 7-11.2a7 7 0 1 0-14 0c0 5.6 7 11.2 7 11.2Z"/>
+      <circle cx="12" cy="10.2" r="2.6"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7.2V12l3.2 2"/>
+    </symbol>
+    <symbol id="i-bread" viewBox="0 0 24 24">
+      <path d="M3.5 13.2C3.5 9 7 5.8 12 5.8s8.5 3.2 8.5 7.4c0 1.8-1.3 3-3 3h-11c-1.7 0-3-1.2-3-3Z"/>
+      <path d="M8.3 9.3 6.8 12M12.4 8.4l-1.5 2.7M16.3 9.3l-1.5 2.7"/>
+    </symbol>
+    <symbol id="i-sweet" viewBox="0 0 24 24">
+      <path d="M5 11.5c0-.8.7-1.5 1.5-1.5h11c.8 0 1.5.7 1.5 1.5 0 .9-.5 1.6-1.2 2l-1.4 5.2c-.2.8-.9 1.3-1.7 1.3H9.3c-.8 0-1.5-.5-1.7-1.3l-1.4-5.2c-.7-.4-1.2-1.1-1.2-2Z"/>
+      <path d="M7.2 10c0-2.7 2.1-4.9 4.8-4.9s4.8 2.2 4.8 4.9"/>
+      <path d="M9.5 13.5v3.4M14.5 13.5v3.4"/>
+    </symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24">
+      <path d="M4 9.5h12v5.3a4.7 4.7 0 0 1-4.7 4.7H8.7A4.7 4.7 0 0 1 4 14.8V9.5Z"/>
+      <path d="M16 11h1.6a2.7 2.7 0 0 1 0 5.4H16"/>
+      <path d="M8.2 3.8c-.8.9.8 1.7 0 2.8M12.2 3.8c-.8.9.8 1.7 0 2.8"/>
+    </symbol>
+    <symbol id="i-cake" viewBox="0 0 24 24">
+      <path d="M4.5 20.5h15M6 20.5v-7c0-.9.7-1.6 1.6-1.6h8.8c.9 0 1.6.7 1.6 1.6v7"/>
+      <path d="M6 15.8c1.5 0 1.5 1.1 3 1.1s1.5-1.1 3-1.1 1.5 1.1 3 1.1 1.5-1.1 3-1.1"/>
+      <path d="M12 11.9V9.7"/>
+      <path d="M12 4.2c-1.1 1-1.1 2.6 0 3.7 1.1-1.1 1.1-2.7 0-3.7Z"/>
+    </symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24">
+      <path d="M2.5 9.5c2.4-2.4 4.2-2.4 6.3 0s3.9 2.4 6.3 0 4.2-2.4 6.4 0"/>
+      <path d="M2.5 15c2.4-2.4 4.2-2.4 6.3 0s3.9 2.4 6.3 0 4.2-2.4 6.4 0"/>
+    </symbol>
+  </svg>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#topo" aria-label="Forno Marejá — ir para o início">
+        <img src="marca/logo.svg" alt="Forno Marejá" width="330" height="72">
+      </a>
+      <nav class="main-nav" aria-label="Navegação principal">
+        <a href="#cardapio">Cardápio</a>
+        <a href="#historia">Nossa história</a>
+        <a href="#visite">Horário e endereço</a>
+      </nav>
+      <a class="btn btn-whatsapp btn-sm header-cta" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1!%20Gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp para fazer um pedido">
+        <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+        <span>Chamar no WhatsApp</span>
+      </a>
+      <a class="mobile-menu-link" href="#cardapio">Cardápio</a>
+    </div>
+  </header>
+
+  <main id="conteudo">
+    <section class="hero" id="topo" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Padaria de bairro na beira da praia</p>
+          <h1 id="hero-title">Pão de fermentação natural, <em>assado em forno a lenha.</em></h1>
+          <p class="hero-lead">Na Forno Marejá, o pão é feito com calma desde 2019. Fica na Praia do Sossego, pertinho do mar — e o cheirinho é só o começo.</p>
+          <div class="hero-actions">
+            <a class="btn btn-whatsapp" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1!%20Gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp para fazer um pedido">
+              <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+              <span>Chamar no WhatsApp</span>
+            </a>
+            <a class="btn btn-outline" href="#cardapio">
+              <span>Ver cardápio</span>
+              <svg class="icon icon--arrow" aria-hidden="true"><use href="#i-arrow-down"></use></svg>
+            </a>
+          </div>
+          <dl class="hero-facts">
+            <div>
+              <dt>Desde</dt>
+              <dd>2019</dd>
+            </div>
+            <div>
+              <dt>Assado em</dt>
+              <dd>Forno a lenha</dd>
+            </div>
+            <div>
+              <dt>Onde</dt>
+              <dd>Praia do Sossego</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="hero-visual">
+          <figure class="hero-poster">
+            <div class="poster-top">
+              <span>Assado em forno a lenha</span>
+              <span class="poster-sep" aria-hidden="true"></span>
+              <span>Desde 2019</span>
+            </div>
+            <svg class="poster-art" viewBox="0 0 520 430" role="img" aria-label="Ilustração de um pão redondo de casca dourada, com sol e ondas do mar ao fundo.">
+              <defs>
+                <linearGradient id="poster-sun" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#f8c97e"/>
+                  <stop offset="1" stop-color="#ec9b3f"/>
+                </linearGradient>
+                <radialGradient id="poster-crust" cx="42%" cy="28%" r="78%">
+                  <stop offset="0" stop-color="#f9cf84"/>
+                  <stop offset=".45" stop-color="#e8a34f"/>
+                  <stop offset=".82" stop-color="#c67436"/>
+                  <stop offset="1" stop-color="#a95627"/>
+                </radialGradient>
+                <linearGradient id="poster-sea" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stop-color="#3f8fa0"/>
+                  <stop offset="1" stop-color="#1b5a6c"/>
+                </linearGradient>
+                <clipPath id="poster-bread-clip">
+                  <path d="M260 128c88 0 142 68 142 143 0 52-47 80-142 80s-142-28-142-80c0-75 54-143 142-143Z"/>
+                </clipPath>
+              </defs>
+
+              <circle cx="382" cy="128" r="107" fill="none" stroke="#f2b45a" stroke-opacity=".26" stroke-width="1.5" stroke-dasharray="2 9" stroke-linecap="round"/>
+              <circle cx="382" cy="128" r="86" fill="url(#poster-sun)"/>
+              <circle cx="382" cy="128" r="103" fill="none" stroke="#f7ead2" stroke-opacity=".14" stroke-width="1.5"/>
+
+              <g fill="#f2b45a">
+                <path d="M78 92l3.2 7.8 7.8 3.2-7.8 3.2L78 114l-3.2-7.8L67 103l7.8-3.2Z"/>
+                <path d="M438 54l2.2 5.4 5.4 2.2-5.4 2.2-2.2 5.4-2.2-5.4-5.4-2.2 5.4-2.2Z" opacity=".7"/>
+                <circle cx="112" cy="164" r="3" opacity=".55"/>
+                <circle cx="456" cy="224" r="2.5" opacity=".55"/>
+                <circle cx="56" cy="230" r="2" opacity=".45"/>
+              </g>
+
+              <g fill="none" stroke="#f7ead2" stroke-opacity=".72" stroke-width="5.5" stroke-linecap="round">
+                <path d="M208 136c-14-20 12-30 0-52"/>
+                <path d="M260 122c-16-23 14-35 0-60"/>
+                <path d="M312 136c-14-20 12-30 0-52"/>
+              </g>
+
+              <path d="M0 366c50-24 102-24 152 0s102 24 152 0 102-24 152 0 46 18 64 8v56H0Z" fill="url(#poster-sea)" opacity=".82"/>
+              <path d="M0 388c58-20 118 18 180 0s122-24 184-4 108 16 156-4v50H0Z" fill="#123f4e" opacity=".94"/>
+
+              <g fill="none" stroke="#f7ead2" stroke-opacity=".45" stroke-width="3" stroke-linecap="round">
+                <path d="M28 344c10-8 20-8 30 0s20 8 30 0 20-8 30 0"/>
+                <path d="M394 352c10-8 20-8 30 0s20 8 30 0 20-8 30 0"/>
+                <path d="M32 408c10-8 20-8 30 0s20 8 30 0 20-8 30 0"/>
+                <path d="M404 408c10-8 20-8 30 0s20 8 30 0 20-8 30 0"/>
+              </g>
+
+              <ellipse cx="260" cy="350" rx="160" ry="28" fill="#071e27" opacity=".6"/>
+
+              <path d="M260 128c88 0 142 68 142 143 0 52-47 80-142 80s-142-28-142-80c0-75 54-143 142-143Z" fill="url(#poster-crust)"/>
+
+              <g clip-path="url(#poster-bread-clip)">
+                <ellipse cx="260" cy="366" rx="172" ry="56" fill="#8f451e" opacity=".4"/>
+                <ellipse cx="222" cy="188" rx="96" ry="44" fill="#ffe3aa" opacity=".26" transform="rotate(-12 222 188)"/>
+                <g fill="#7a3c1d" opacity=".28">
+                  <circle cx="344" cy="236" r="2.5"/>
+                  <circle cx="366" cy="286" r="1.8"/>
+                  <circle cx="332" cy="318" r="2.2"/>
+                  <circle cx="170" cy="244" r="2"/>
+                  <circle cx="160" cy="300" r="2.4"/>
+                  <circle cx="206" cy="334" r="1.8"/>
+                  <circle cx="320" cy="188" r="1.6"/>
+                </g>
+                <g fill="#fff4dd" opacity=".6">
+                  <ellipse cx="178" cy="210" rx="5" ry="2.4" transform="rotate(-35 178 210)"/>
+                  <ellipse cx="152" cy="262" rx="4" ry="2" transform="rotate(20 152 262)"/>
+                  <ellipse cx="344" cy="206" rx="4.5" ry="2.2" transform="rotate(28 344 206)"/>
+                  <ellipse cx="374" cy="264" rx="4" ry="2" transform="rotate(-18 374 264)"/>
+                  <ellipse cx="240" cy="164" rx="4" ry="2" transform="rotate(-12 240 164)"/>
+                </g>
+              </g>
+
+              <g fill="none" stroke-linecap="round">
+                <path d="M209 207c-17 32-22 70-12 104" stroke="#8f451e" stroke-opacity=".55" stroke-width="17"/>
+                <path d="M209 207c-17 32-22 70-12 104" stroke="#ffe3ab" stroke-width="9"/>
+                <path d="M311 207c17 32 22 70 12 104" stroke="#8f451e" stroke-opacity=".55" stroke-width="17"/>
+                <path d="M311 207c17 32 22 70 12 104" stroke="#ffe3ab" stroke-width="9"/>
+                <path d="M260 184c22 34 28 88 12 134" stroke="#8f451e" stroke-opacity=".55" stroke-width="19"/>
+                <path d="M260 184c22 34 28 88 12 134" stroke="#ffe3ab" stroke-width="10"/>
+              </g>
+            </svg>
+            <figcaption class="poster-caption">
+              <svg class="icon" aria-hidden="true"><use href="#i-wave"></use></svg>
+              <span>Praia do Sossego</span>
+            </figcaption>
+          </figure>
+
+          <div class="hero-stamp" aria-hidden="true">
+            <svg viewBox="0 0 140 140" xmlns:xlink="http://www.w3.org/1999/xlink" focusable="false">
+              <defs>
+                <path id="stamp-top" d="M20 70A50 50 0 0 1 120 70"/>
+                <path id="stamp-bottom" d="M26 77A44 44 0 0 0 114 77"/>
+              </defs>
+              <circle cx="70" cy="70" r="67" fill="#f2b45a"/>
+              <circle cx="70" cy="70" r="60" fill="none" stroke="#17495a" stroke-width="1.2" stroke-dasharray="2 4" stroke-linecap="round"/>
+              <circle cx="70" cy="70" r="35" fill="none" stroke="#17495a" stroke-opacity=".28" stroke-width="1.2"/>
+              <text fill="#17495a" font-size="11.4" letter-spacing="1.2">
+                <textPath href="#stamp-top" xlink:href="#stamp-top" startOffset="50%" text-anchor="middle">FORNO A LENHA</textPath>
+              </text>
+              <text fill="#17495a" font-size="11.4" letter-spacing="1.7">
+                <textPath href="#stamp-bottom" xlink:href="#stamp-bottom" startOffset="50%" text-anchor="middle">DESDE 2019</textPath>
+              </text>
+              <circle cx="20" cy="70" r="2.3" fill="#17495a"/>
+              <circle cx="120" cy="70" r="2.3" fill="#17495a"/>
+              <path d="M44 80c0-14 11-25 26-25s26 11 26 25c0 5-4 8-9 8H53c-5 0-9-3-9-8Z" fill="#17495a"/>
+              <path d="M56 61c-4-5 4-8 0-13M70 58c-4-5 4-8 0-13M84 61c-4-5 4-8 0-13" fill="none" stroke="#17495a" stroke-width="3.6" stroke-linecap="round"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="ticker-wrap" aria-hidden="true">
+      <div class="ticker">
+        <div class="ticker-track">
+          <div class="ticker-group">
+            <span>Pão marejá</span><span class="ticker-star">✦</span>
+            <span>Pão de campanha</span><span class="ticker-star">✦</span>
+            <span>Baguete</span><span class="ticker-star">✦</span>
+            <span>Focaccia de alecrim</span><span class="ticker-star">✦</span>
+            <span>Bolo de fubá</span><span class="ticker-star">✦</span>
+            <span>Pão doce de coco</span><span class="ticker-star">✦</span>
+            <span>Café coado</span><span class="ticker-star">✦</span>
+            <span>Suco de caju</span><span class="ticker-star">✦</span>
+            <span>Pão marejá</span><span class="ticker-star">✦</span>
+            <span>Pão de campanha</span><span class="ticker-star">✦</span>
+            <span>Baguete</span><span class="ticker-star">✦</span>
+            <span>Focaccia de alecrim</span><span class="ticker-star">✦</span>
+            <span>Bolo de fubá</span><span class="ticker-star">✦</span>
+            <span>Pão doce de coco</span><span class="ticker-star">✦</span>
+            <span>Café coado</span><span class="ticker-star">✦</span>
+            <span>Suco de caju</span><span class="ticker-star">✦</span>
+            <span>Pão marejá</span><span class="ticker-star">✦</span>
+            <span>Pão de campanha</span><span class="ticker-star">✦</span>
+            <span>Baguete</span><span class="ticker-star">✦</span>
+            <span>Focaccia de alecrim</span><span class="ticker-star">✦</span>
+            <span>Bolo de fubá</span><span class="ticker-star">✦</span>
+            <span>Pão doce de coco</span><span class="ticker-star">✦</span>
+            <span>Café coado</span><span class="ticker-star">✦</span>
+            <span>Suco de caju</span><span class="ticker-star">✦</span>
+          </div>
+          <div class="ticker-group">
+            <span>Pão marejá</span><span class="ticker-star">✦</span>
+            <span>Pão de campanha</span><span class="ticker-star">✦</span>
+            <span>Baguete</span><span class="ticker-star">✦</span>
+            <span>Focaccia de alecrim</span><span class="ticker-star">✦</span>
+            <span>Bolo de fubá</span><span class="ticker-star">✦</span>
+            <span>Pão doce de coco</span><span class="ticker-star">✦</span>
+            <span>Café coado</span><span class="ticker-star">✦</span>
+            <span>Suco de caju</span><span class="ticker-star">✦</span>
+            <span>Pão marejá</span><span class="ticker-star">✦</span>
+            <span>Pão de campanha</span><span class="ticker-star">✦</span>
+            <span>Baguete</span><span class="ticker-star">✦</span>
+            <span>Focaccia de alecrim</span><span class="ticker-star">✦</span>
+            <span>Bolo de fubá</span><span class="ticker-star">✦</span>
+            <span>Pão doce de coco</span><span class="ticker-star">✦</span>
+            <span>Café coado</span><span class="ticker-star">✦</span>
+            <span>Suco de caju</span><span class="ticker-star">✦</span>
+            <span>Pão marejá</span><span class="ticker-star">✦</span>
+            <span>Pão de campanha</span><span class="ticker-star">✦</span>
+            <span>Baguete</span><span class="ticker-star">✦</span>
+            <span>Focaccia de alecrim</span><span class="ticker-star">✦</span>
+            <span>Bolo de fubá</span><span class="ticker-star">✦</span>
+            <span>Pão doce de coco</span><span class="ticker-star">✦</span>
+            <span>Café coado</span><span class="ticker-star">✦</span>
+            <span>Suco de caju</span><span class="ticker-star">✦</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <section class="menu" id="cardapio" aria-labelledby="menu-title">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow">Cardápio</p>
+          <h2 id="menu-title">Do pão da casa ao café coado</h2>
+          <p>Pães de fermentação natural, doces e bebidas. Escolha os seus favoritos e chame no WhatsApp para encomendar.</p>
+        </header>
+
+        <div class="menu-grid">
+          <article class="menu-card" aria-labelledby="menu-paes">
+            <div class="menu-card-head">
+              <span class="menu-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-bread"></use></svg>
+              </span>
+              <h3 id="menu-paes">Pães</h3>
+            </div>
+            <ul class="menu-list">
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Pão marejá</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 22,00</span>
+                </div>
+                <p class="menu-desc"><strong class="house-tag">O da casa</strong>, casca grossa</p>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Pão de campanha</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 24,50</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Baguete</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 9,00</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Focaccia de alecrim</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 18,00</span>
+                </div>
+                <p class="menu-desc"><span class="availability">Só sexta e sábado</span></p>
+              </li>
+            </ul>
+          </article>
+
+          <article class="menu-card menu-card--dark" aria-labelledby="menu-doces">
+            <div class="menu-card-head">
+              <span class="menu-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-sweet"></use></svg>
+              </span>
+              <h3 id="menu-doces">Doces</h3>
+            </div>
+            <ul class="menu-list">
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Bolo de fubá com goiabada</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 32,00</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Pão doce de coco</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 7,50</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Cookie de cacau</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 8,00</span>
+                </div>
+              </li>
+            </ul>
+          </article>
+
+          <article class="menu-card" aria-labelledby="menu-bebidas">
+            <div class="menu-card-head">
+              <span class="menu-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-cup"></use></svg>
+              </span>
+              <h3 id="menu-bebidas">Para beber</h3>
+            </div>
+            <ul class="menu-list">
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Café coado</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 6,00</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Café com leite</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 8,50</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item-top">
+                  <h4 class="menu-item-name">Suco de caju</h4>
+                  <span class="menu-leader" aria-hidden="true"></span>
+                  <span class="menu-price">R$ 10,00</span>
+                </div>
+              </li>
+            </ul>
+          </article>
+        </div>
+
+        <aside class="order-banner" aria-labelledby="order-title">
+          <div class="order-icon" aria-hidden="true">
+            <svg class="icon"><use href="#i-cake"></use></svg>
+          </div>
+          <div class="order-copy">
+            <p class="eyebrow">Encomendas</p>
+            <h3 id="order-title">Bolo de fubá com goiabada</h3>
+            <p>Encomenda de bolo: avisar com <strong>1 dia de antecedência</strong>.</p>
+          </div>
+          <a class="btn btn-dark" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1!%20Gostaria%20de%20encomendar%20um%20bolo%20de%20fub%C3%A1%20com%20goiabada." target="_blank" rel="noopener noreferrer" aria-label="Encomendar bolo pelo WhatsApp">
+            <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+            <span>Encomendar bolo</span>
+            <svg class="icon icon--arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+          </a>
+        </aside>
+      </div>
+    </section>
+
+    <section class="story" id="historia" aria-labelledby="story-title">
+      <span class="story-year" aria-hidden="true">2019</span>
+      <div class="container story-grid">
+        <div>
+          <p class="eyebrow eyebrow--light">Nossa história</p>
+          <h2 id="story-title">Começou em 2019, entre duas irmãs e <em>um forno a lenha.</em></h2>
+        </div>
+        <div class="story-body">
+          <p class="story-big">Padaria de bairro, na beira da praia.</p>
+          <p>Começamos em 2019, eu e minha irmã, com pão de fermentação natural assado em forno a lenha. Desde então, é assim que a gente trabalha: pão de verdade, feito com calma, pertinho do mar.</p>
+          <ul class="story-tags" aria-label="Nossos princípios">
+            <li>Fermentação natural</li>
+            <li>Forno a lenha</li>
+            <li>Desde 2019</li>
+          </ul>
+        </div>
+      </div>
+      <svg class="story-wave" viewBox="0 0 1440 80" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+        <path d="M0 46c120-30 240-24 360 4s240 30 360 0 240-28 360 0 240 26 360-2v32H0Z" fill="#fbf3e3"/>
+      </svg>
+    </section>
+
+    <section class="visit" id="visite" aria-labelledby="visit-title">
+      <div class="container">
+        <header class="section-head">
+          <p class="eyebrow">Venha nos visitar</p>
+          <h2 id="visit-title">Horário e endereço</h2>
+          <p>A gente fica na Praia do Sossego. Vem tomar um café com a gente.</p>
+        </header>
+
+        <div class="visit-grid">
+          <article class="card hours-card" aria-labelledby="hours-title">
+            <div class="card-head">
+              <span class="menu-icon" aria-hidden="true">
+                <svg class="icon"><use href="#i-clock"></use></svg>
+              </span>
+              <h3 id="hours-title">Horário</h3>
+            </div>
+            <table class="hours-table">
+              <caption class="sr-only">Horário de funcionamento da Forno Marejá</caption>
+              <tbody>
+                <tr>
+                  <th scope="row">Terça a sexta</th>
+                  <td>7h às 19h</td>
+                </tr>
+                <tr>
+                  <th scope="row">Sábado</th>
+                  <td>7h às 14h</td>
+                </tr>
+                <tr>
+                  <th scope="row">Domingo</th>
+                  <td>7h às 12h</td>
+                </tr>
+                <tr class="is-closed">
+                  <th scope="row">Segunda</th>
+                  <td><span class="closed-dot" aria-hidden="true"></span>Fechado</td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="hours-note">
+              <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+              <span>Abrimos às 7h de terça a domingo.</span>
+            </p>
+          </article>
+
+          <article class="card place-card" aria-labelledby="place-title">
+            <div class="card-head">
+              <span class="menu-icon menu-icon--amber" aria-hidden="true">
+                <svg class="icon"><use href="#i-pin"></use></svg>
+              </span>
+              <h3 id="place-title">Onde fica</h3>
+            </div>
+            <address class="address">
+              <span class="address-street">Rua das Gaivotas, 118</span>
+              <span class="address-place">Praia do Sossego</span>
+            </address>
+            <div class="place-contact">
+              <p class="contact-label">Contato pelo WhatsApp</p>
+              <a class="phone-link" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1!%20Vim%20pelo%20site%20e%20gostaria%20de%20falar%20com%20voc%C3%AAs." target="_blank" rel="noopener noreferrer">(00) 90000-0118</a>
+              <a class="btn btn-amber" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1!%20Vim%20pelo%20site%20e%20gostaria%20de%20falar%20com%20voc%C3%AAs." target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp para falar com a Forno Marejá">
+                <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+                <span>Chamar no WhatsApp</span>
+              </a>
+            </div>
+            <svg class="place-waves" viewBox="0 0 520 180" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+              <path d="M0 92c65-42 130 42 195 0s130-42 195 0 86 26 130 4v84H0Z" fill="#f2b45a" opacity=".13"/>
+              <path d="M0 120c72-38 144 38 216 0s144-38 216 0 60 20 88 6v54H0Z" fill="#f7ead2" opacity=".065"/>
+              <path d="M0 74c65-36 130 36 195 0s130-36 195 0 86 22 130 2" fill="none" stroke="#f2b45a" stroke-opacity=".28" stroke-width="2.5"/>
+            </svg>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <img src="marca/logo.svg" alt="Forno Marejá" width="330" height="72" loading="lazy">
+          <p>Padaria de bairro na beira da praia. Pão de fermentação natural, assado em forno a lenha, desde 2019.</p>
+        </div>
+        <nav class="footer-col" aria-label="Links do rodapé">
+          <h2 class="footer-heading">Navegue</h2>
+          <ul>
+            <li><a href="#cardapio">Cardápio</a></li>
+            <li><a href="#historia">Nossa história</a></li>
+            <li><a href="#visite">Horário e endereço</a></li>
+          </ul>
+        </nav>
+        <div class="footer-col">
+          <h2 class="footer-heading">Contato</h2>
+          <ul class="footer-contact">
+            <li><a href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1!%20Gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer">(00) 90000-0118</a></li>
+            <li>Rua das Gaivotas, 118<br>Praia do Sossego</li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p>© <span id="ano">2026</span> Forno Marejá.</p>
+        <p>Feito com fermentação natural.</p>
+      </div>
+    </div>
+  </footer>
+
+  <a class="mobile-cta" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1!%20Gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer" aria-label="Chamar no WhatsApp para fazer um pedido">
+    <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+    <span>Chamar no WhatsApp</span>
+  </a>
+
+  <script>
+    document.getElementById('ano').textContent = new Date().getFullYear();
+  </script>
+</body>
+</html>

@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#17495a">
+  <title>Painel da equipe — Forno Marejá</title>
+  <link rel="icon" href="/marca/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/marca/icone-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+  <header class="topo">
+    <img class="logo" src="/marca/logo.svg" alt="Forno Marejá" width="211" height="46">
+    <div class="topo-acoes" id="topo-acoes" hidden>
+      <span class="usuario" id="usuario-nome"></span>
+      <button type="button" id="sair" class="botao botao-claro">Sair</button>
+    </div>
+  </header>
+
+  <main class="conteudo">
+    <section id="tela-entrada" class="entrada" aria-labelledby="titulo-entrada">
+      <h1 id="titulo-entrada">Painel da equipe</h1>
+      <p class="subtitulo">Entre com a conta da equipe para ver e tocar os pedidos.</p>
+      <form id="form-entrada" novalidate>
+        <div class="campo">
+          <label for="email">E-mail</label>
+          <input id="email" name="email" type="email" inputmode="email" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+        </div>
+        <div class="campo">
+          <label for="senha">Senha</label>
+          <input id="senha" name="senha" type="password" autocomplete="current-password" required>
+        </div>
+        <p id="entrada-erro" class="aviso aviso-erro" role="alert" hidden></p>
+        <button type="submit" id="entrar" class="botao botao-principal botao-largo">Entrar</button>
+      </form>
+    </section>
+
+    <section id="tela-painel" hidden aria-labelledby="titulo-pedidos">
+      <div class="painel-cabecalho">
+        <h1 id="titulo-pedidos">Pedidos</h1>
+        <p class="atualizado" id="atualizado"></p>
+      </div>
+      <div id="filtros" class="filtros" role="group" aria-label="Filtrar pedidos">
+        <button type="button" class="filtro" data-filtro="todos" aria-pressed="true">Todos</button>
+        <button type="button" class="filtro" data-filtro="recebido" aria-pressed="false">Recebido</button>
+        <button type="button" class="filtro" data-filtro="preparando" aria-pressed="false">Preparando</button>
+        <button type="button" class="filtro" data-filtro="pronto" aria-pressed="false">Pronto</button>
+        <button type="button" class="filtro" data-filtro="entregue" aria-pressed="false">Entregue</button>
+        <button type="button" class="filtro" data-filtro="cancelado" aria-pressed="false">Cancelado</button>
+      </div>
+      <p id="painel-aviso" class="aviso aviso-erro" role="alert" hidden></p>
+      <div id="lista-pedidos" class="grade-pedidos"></div>
+      <p id="vazio" class="vazio" hidden></p>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17495a" />
+    <title>Painel da equipe · Forno Marejá</title>
+    <link rel="icon" type="image/svg+xml" href="/marca/icone.svg" />
+    <link rel="stylesheet" href="estilo.css" />
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <section id="tela-entrada" class="tela-entrada" aria-labelledby="entrada-titulo">
+      <main class="entrada-cartao">
+        <img class="entrada-logo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+        <h1 id="entrada-titulo" class="entrada-titulo">Painel da equipe</h1>
+        <p class="entrada-texto">Entre com a conta da equipe para acompanhar os pedidos.</p>
+
+        <form id="form-entrada" class="formulario" novalidate>
+          <div class="campo">
+            <label for="email">E-mail</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              placeholder="equipe@fornomareja.com"
+              required
+            />
+          </div>
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <input
+              id="senha"
+              name="senha"
+              type="password"
+              autocomplete="current-password"
+              placeholder="Sua senha"
+              required
+            />
+          </div>
+
+          <p id="entrada-erro" class="entrada-erro" role="alert" hidden></p>
+
+          <button id="botao-entrar" type="submit" class="botao botao-primario botao-largo">
+            Entrar
+          </button>
+        </form>
+
+        <p class="entrada-rodape">Acesso restrito à equipe da padaria.</p>
+      </main>
+    </section>
+
+    <div id="tela-painel" class="tela-painel" hidden>
+      <header class="cabecalho">
+        <div class="cabecalho-marca">
+          <img class="cabecalho-logo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+          <span class="cabecalho-divisor" aria-hidden="true"></span>
+          <span class="cabecalho-titulo">Pedidos</span>
+        </div>
+
+        <div class="cabecalho-lado">
+          <span id="estado-conexao" class="conexao" data-estado="inicial">
+            <span class="conexao-ponto" aria-hidden="true"></span>
+            <span id="estado-conexao-texto">Conectando…</span>
+          </span>
+          <span id="usuario-nome" class="usuario-nome"></span>
+          <button id="botao-sair" type="button" class="botao botao-sair">Sair</button>
+        </div>
+      </header>
+
+      <main class="conteudo">
+        <nav class="filtros" aria-label="Filtrar pedidos">
+          <button type="button" class="filtro ativo" data-filtro="todos" aria-pressed="true">
+            Todos <span class="contagem" data-contagem="todos" aria-hidden="true">0</span>
+          </button>
+          <button type="button" class="filtro" data-filtro="recebido" aria-pressed="false">
+            Recebido <span class="contagem" data-contagem="recebido" aria-hidden="true">0</span>
+          </button>
+          <button type="button" class="filtro" data-filtro="preparando" aria-pressed="false">
+            Preparando <span class="contagem" data-contagem="preparando" aria-hidden="true">0</span>
+          </button>
+          <button type="button" class="filtro" data-filtro="pronto" aria-pressed="false">
+            Pronto <span class="contagem" data-contagem="pronto" aria-hidden="true">0</span>
+          </button>
+          <button type="button" class="filtro" data-filtro="entregue" aria-pressed="false">
+            Entregue <span class="contagem" data-contagem="entregue" aria-hidden="true">0</span>
+          </button>
+          <button type="button" class="filtro" data-filtro="cancelado" aria-pressed="false">
+            Cancelado <span class="contagem" data-contagem="cancelado" aria-hidden="true">0</span>
+          </button>
+        </nav>
+
+        <p id="carregando" class="estado-vazio" role="status">Carregando pedidos…</p>
+        <section id="lista-pedidos" class="grade-pedidos" aria-label="Pedidos" hidden></section>
+      </main>
+    </div>
+
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+
+    <dialog
+      id="dialog-cancelar"
+      class="dialogo"
+      aria-labelledby="dialog-cancelar-titulo"
+      aria-describedby="dialog-cancelar-texto"
+    >
+      <div class="dialogo-icone" aria-hidden="true">!</div>
+      <h2 id="dialog-cancelar-titulo" class="dialogo-titulo">Cancelar pedido?</h2>
+      <p id="dialog-cancelar-texto" class="dialogo-texto"></p>
+      <div class="dialogo-acoes">
+        <button id="dialog-voltar" type="button" class="botao botao-neutro">Voltar</button>
+        <button id="dialog-confirmar" type="button" class="botao botao-perigo">Cancelar pedido</button>
+      </div>
+    </dialog>
+  </body>
+</html>

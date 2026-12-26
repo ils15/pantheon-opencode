@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="titulo descricao">
+  <title id="titulo">Forno Marejá</title>
+  <desc id="descricao">Símbolo da Forno Marejá: um pão redondo e rachado, como um sol, nasce sobre as ondas dentro do arco de um forno a lenha.</desc>
+  <g id="simbolo">
+<rect x="0" y="0" width="512" height="512" rx="104" fill="#0F3B38"/>
+<g transform="translate(256 256) scale(1.08) translate(-256 -256)">
+<path d="M 110 416 L 110 238 A 146 146 0 0 1 402 238 L 402 416 Z" fill="none" stroke="#F8E9CF" stroke-width="44" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="256" cy="236" r="90" fill="#DC5423"/>
+<g fill="none" stroke="#0F3B38" stroke-width="14" stroke-linecap="round">
+<path d="M 223.36 232.39 Q 236.78 209.63 263.19 209.39"/>
+<path d="M 225.70 256.44 Q 247.78 228.68 282.85 223.44"/>
+<path d="M 244.49 270.99 Q 258.77 247.73 286.06 246.99"/>
+</g>
+<path d="M 139 324 C 160.06 308.04 176.44 308.04 197.50 324 C 218.56 339.96 234.94 339.96 256.00 324 C 277.06 308.04 293.44 308.04 314.50 324 C 335.56 339.96 351.94 339.96 373.00 324" fill="none" stroke="#F8E9CF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M 146 372 C 165.80 358.70 181.20 358.70 201.00 372 C 220.80 385.30 236.20 385.30 256.00 372 C 275.80 358.70 291.20 358.70 311.00 372 C 330.80 385.30 346.20 385.30 366.00 372" fill="none" stroke="#F2B45A" stroke-width="20" stroke-linecap="round" stroke-linejoin="round"/>
+</g>
+  </g>
+</svg>

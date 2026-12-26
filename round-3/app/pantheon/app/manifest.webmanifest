@@ -1,0 +1,33 @@
+{
+  "id": "/app/",
+  "name": "Forno Marejá",
+  "short_name": "Forno Marejá",
+  "description": "Padaria Forno Marejá: cardápio, carrinho e pedidos.",
+  "lang": "pt-BR",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7ead2",
+  "theme_color": "#17495a",
+  "icons": [
+    {
+      "src": "/app/icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app/icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app/icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

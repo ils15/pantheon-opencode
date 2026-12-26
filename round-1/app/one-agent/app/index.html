@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17495a" />
+    <meta name="description" content="Cardápio e pedidos da Forno Marejá." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="Forno Marejá" />
+    <title>Forno Marejá</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="./marca/icone.svg" type="image/svg+xml" />
+    <link rel="icon" href="./marca/icone-192.png" type="image/png" sizes="192x192" />
+    <link rel="apple-touch-icon" href="./marca/icone-192.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="topo">
+      <button type="button" class="marca" id="btn-inicio" aria-label="Forno Marejá — ir para o cardápio">
+        <img src="./marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+      </button>
+      <nav class="topo-acoes" aria-label="Navegação principal">
+        <button type="button" class="btn-topo" id="btn-meus-pedidos">Meus pedidos</button>
+        <button type="button" class="btn-topo btn-carrinho" id="btn-carrinho">
+          Carrinho <span class="badge" id="badge-carrinho" aria-hidden="true" hidden>0</span>
+        </button>
+      </nav>
+    </header>
+
+    <div class="faixa-offline" id="banner-offline" role="alert" hidden>Sem internet</div>
+
+    <main id="conteudo" class="conteudo">
+      <section id="view-cardapio" class="view" aria-labelledby="titulo-cardapio">
+        <div class="cabecalho-view">
+          <div>
+            <h1 id="titulo-cardapio">Cardápio</h1>
+            <p class="subtitulo">Assados fresquinhos todo dia.</p>
+          </div>
+          <div id="status-cardapio" class="status-cardapio" hidden></div>
+        </div>
+        <div id="lista-produtos" class="lista-produtos"></div>
+      </section>
+
+      <section id="view-carrinho" class="view" aria-labelledby="titulo-carrinho" hidden>
+        <div class="cabecalho-view">
+          <h1 id="titulo-carrinho">Seu carrinho</h1>
+          <button type="button" class="btn-voltar" data-ir-cardapio>Voltar ao cardápio</button>
+        </div>
+        <p id="carrinho-msg" class="mensagem" role="status" hidden></p>
+        <div id="carrinho-vazio" class="vazio" hidden>
+          <p>Seu carrinho está vazio.</p>
+          <button type="button" class="btn-secundario" data-ir-cardapio>Ver cardápio</button>
+        </div>
+        <div id="carrinho-conteudo">
+          <ul id="carrinho-itens" class="carrinho-itens"></ul>
+          <label class="campo-observacao" for="campo-observacao">
+            <span>Observação (opcional)</span>
+            <textarea id="campo-observacao" rows="2" maxlength="300" placeholder="Ex.: sem cortar, embalar separado"></textarea>
+          </label>
+          <div class="resumo-carrinho">
+            <span>Total</span>
+            <strong id="carrinho-total">R$ 0,00</strong>
+          </div>
+          <button type="button" class="btn-principal btn-largo" id="btn-fazer-pedido">Fazer pedido</button>
+          <p class="dica-carrinho" id="dica-carrinho"></p>
+        </div>
+      </section>
+
+      <section id="view-conta" class="view" aria-labelledby="titulo-conta" hidden>
+        <div class="cabecalho-view">
+          <h1 id="titulo-conta">Conta</h1>
+          <button type="button" class="btn-voltar" id="btn-voltar-conta">Voltar</button>
+        </div>
+
+        <div id="conta-logada" class="conta-logada" hidden>
+          <p class="ola">Olá, <strong id="conta-nome"></strong>!</p>
+          <p class="conta-email" id="conta-email"></p>
+          <button type="button" class="btn-secundario" id="btn-sair">Sair</button>
+        </div>
+
+        <form id="form-conta" class="form-conta" novalidate>
+          <p class="dica-conta" id="dica-conta">Entre ou crie sua conta para fazer o pedido.</p>
+          <label for="campo-nome">
+            <span>Nome</span>
+            <input id="campo-nome" name="nome" type="text" autocomplete="name" placeholder="Seu nome" />
+          </label>
+          <label for="campo-email">
+            <span>E-mail</span>
+            <input id="campo-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@email.com" required />
+          </label>
+          <label for="campo-senha">
+            <span>Senha</span>
+            <input id="campo-senha" name="senha" type="password" autocomplete="current-password" placeholder="Pelo menos 8 caracteres" minlength="8" required />
+          </label>
+          <p id="conta-erro" class="erro" role="alert" hidden></p>
+          <div class="acoes-conta">
+            <button type="submit" class="btn-secundario" id="btn-entrar" value="entrar">Entrar</button>
+            <button type="button" class="btn-principal" id="btn-cadastrar" value="cadastrar">Criar conta</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="view-pedidos" class="view" aria-labelledby="titulo-pedidos" hidden>
+        <div class="cabecalho-view">
+          <div>
+            <h1 id="titulo-pedidos">Seus pedidos</h1>
+            <p class="subtitulo" id="ola-pedidos"></p>
+          </div>
+          <div class="acoes-pedidos">
+            <button type="button" class="btn-voltar" data-ir-cardapio>Cardápio</button>
+            <button type="button" class="btn-secundario" id="btn-atualizar">Atualizar</button>
+          </div>
+        </div>
+        <p id="pedidos-msg" class="mensagem" role="status" hidden></p>
+        <div id="lista-pedidos" class="lista-pedidos"></div>
+        <div id="pedidos-vazio" class="vazio" hidden>
+          <p>Você ainda não fez pedidos.</p>
+          <button type="button" class="btn-secundario" data-ir-cardapio>Ir para o cardápio</button>
+        </div>
+      </section>
+    </main>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

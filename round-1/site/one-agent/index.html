@@ -1,0 +1,1566 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forno Marejá — Padaria artesanal à beira-mar</title>
+  <meta name="description" content="Padaria de bairro na beira da praia. Pão de fermentação natural assado no forno a lenha desde 2019. Veja o cardápio, o horário e fale com a gente no WhatsApp.">
+  <meta name="theme-color" content="#17495a">
+  <meta property="og:title" content="Forno Marejá — Padaria artesanal à beira-mar">
+  <meta property="og:description" content="Pão de fermentação natural, assado no forno a lenha. Desde 2019, eu e minha irmã, na beira da praia.">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <link rel="icon" href="marca/icone.svg" type="image/svg+xml">
+  <link rel="icon" href="marca/icone-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="marca/icone-192.png">
+  <script>document.documentElement.classList.add('js');</script>
+  <style>
+    /* ===== Base ===== */
+    :root {
+      --ink: #17495a;
+      --ink-900: #0c2b35;
+      --ink-800: #103a47;
+      --sea: #6ea9a7;
+      --sea-soft: #d9ebe6;
+      --paper: #fbf5e9;
+      --paper-deep: #f4ead8;
+      --card: #fffaf0;
+      --cream: #f7ead2;
+      --amber: #f2b45a;
+      --amber-soft: #fbe5bd;
+      --amber-dark: #ad4f1f;
+      --terra: #c25b2e;
+      --muted: #526970;
+      --line: rgba(23, 73, 90, .14);
+      --wa: #157a4d;
+      --wa-dark: #0f6b43;
+      --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Caladea, Georgia, serif;
+      --font-body: "Avenir Next", Avenir, "Segoe UI", Inter, "Helvetica Neue", Arial, sans-serif;
+      --shadow-card: 0 26px 56px rgba(7, 30, 38, .22);
+      --radius: 30px;
+      --header-h: 82px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; scroll-padding-top: calc(var(--header-h) + 14px); -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: var(--font-body);
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      overflow-x: hidden;
+    }
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      pointer-events: none;
+      opacity: .04;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+      background-size: 180px 180px;
+    }
+    body.menu-open { overflow: hidden; }
+    img, svg { max-width: 100%; }
+    a { color: inherit; }
+    button { font: inherit; color: inherit; }
+    h1, h2, h3, h4, p, ul, address { margin-top: 0; }
+    address { font-style: normal; }
+    ::selection { background: var(--amber); color: var(--ink-900); }
+
+    :focus-visible { outline: 3px solid var(--amber-dark); outline-offset: 3px; border-radius: 6px; }
+    .menu-section :focus-visible, .place-card :focus-visible, .site-footer :focus-visible, .story-art :focus-visible { outline-color: var(--amber); }
+    .cta-card :focus-visible { outline-color: var(--ink-900); }
+
+    .svg-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+    .icon { width: 1.25em; height: 1.25em; display: inline-block; vertical-align: middle; flex: none; }
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
+    .skip-link {
+      position: fixed; top: 12px; left: 12px; z-index: 10000;
+      transform: translateY(-160%);
+      padding: 12px 18px; border-radius: 999px;
+      background: var(--ink); color: var(--cream);
+      font-weight: 700; text-decoration: none;
+      box-shadow: 0 12px 26px rgba(7, 30, 38, .25);
+      transition: transform .2s ease;
+    }
+    .skip-link:focus { transform: translateY(0); }
+
+    .container { width: min(1180px, 100% - 48px); margin-inline: auto; }
+    .section { padding: clamp(72px, 8vw, 112px) 0; position: relative; }
+
+    /* ===== Typography helpers ===== */
+    .kicker {
+      display: inline-flex; align-items: center; gap: 10px;
+      margin: 0 0 14px;
+      font-size: .76rem; line-height: 1.2; font-weight: 800;
+      letter-spacing: .17em; text-transform: uppercase;
+      color: var(--amber-dark);
+    }
+    .kicker::before { content: ""; width: 26px; height: 2px; border-radius: 2px; background: currentColor; flex: none; }
+    .kicker--light { color: var(--amber); }
+    .section-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-weight: 600;
+      font-size: clamp(2.2rem, 4.6vw, 3.65rem);
+      line-height: 1.03;
+      letter-spacing: -.022em;
+      color: var(--ink);
+      text-wrap: balance;
+    }
+    .on-dark .section-title { color: var(--cream); }
+
+    /* ===== Buttons ===== */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
+      min-height: 50px; padding: 14px 24px;
+      border: 1.5px solid transparent; border-radius: 999px;
+      font-family: var(--font-body); font-size: .97rem; font-weight: 700; line-height: 1.15;
+      text-decoration: none; text-align: center; white-space: nowrap;
+      cursor: pointer;
+      transition: transform .22s ease, background-color .22s ease, border-color .22s ease, color .22s ease, box-shadow .22s ease;
+    }
+    .btn .icon { width: 20px; height: 20px; }
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: translateY(0); }
+    .btn-primary { background: var(--ink); color: #fffaf0; box-shadow: 0 14px 28px rgba(23, 73, 90, .2); }
+    .btn-primary:hover { background: var(--ink-900); box-shadow: 0 18px 34px rgba(23, 73, 90, .27); }
+    .btn-amber { background: var(--amber); color: var(--ink-900); box-shadow: 0 12px 24px rgba(120, 72, 15, .16); }
+    .btn-amber:hover { background: #f8c373; box-shadow: 0 16px 28px rgba(120, 72, 15, .22); }
+    .btn-ghost { background: transparent; color: var(--ink); border-color: rgba(23, 73, 90, .26); }
+    .btn-ghost:hover { background: rgba(23, 73, 90, .06); border-color: var(--ink); }
+    .btn-light { background: var(--cream); color: var(--ink); }
+    .btn-light:hover { background: #fff9ed; box-shadow: 0 14px 28px rgba(4, 22, 29, .24); }
+    .btn-dark { background: var(--ink); color: var(--cream); box-shadow: 0 16px 30px rgba(12, 43, 53, .26); }
+    .btn-dark:hover { background: var(--ink-900); box-shadow: 0 20px 36px rgba(12, 43, 53, .32); }
+    .btn-sm { min-height: 42px; padding: 10px 18px; font-size: .88rem; }
+    .btn-sm .icon { width: 18px; height: 18px; }
+    .btn-lg { min-height: 58px; padding: 17px 28px; font-size: 1.02rem; }
+    .btn-lg .icon { width: 22px; height: 22px; }
+
+    /* ===== Header ===== */
+    .site-header {
+      position: sticky; top: 0; z-index: 60;
+      background: rgba(251, 245, 233, .92);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+      border-bottom: 1px solid transparent;
+      transition: border-color .25s ease, box-shadow .25s ease, background-color .25s ease;
+    }
+    .site-header.is-scrolled {
+      background: rgba(251, 245, 233, .97);
+      border-bottom-color: var(--line);
+      box-shadow: 0 10px 30px rgba(13, 46, 57, .08);
+    }
+    .header-inner { display: flex; align-items: center; justify-content: space-between; gap: 24px; height: var(--header-h); }
+    .brand { display: inline-flex; align-items: center; flex: none; border-radius: 10px; }
+    .brand img { display: block; width: 212px; height: auto; }
+    .desktop-nav { display: flex; align-items: center; gap: clamp(20px, 2.7vw, 38px); }
+    .desktop-nav a {
+      position: relative; padding: 8px 2px;
+      font-size: .95rem; font-weight: 600; text-decoration: none; color: var(--ink);
+    }
+    .desktop-nav a::after {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 2px; height: 2px;
+      border-radius: 2px; background: var(--terra);
+      transform: scaleX(0); transform-origin: left;
+      transition: transform .25s ease;
+    }
+    .desktop-nav a:hover::after, .desktop-nav a:focus-visible::after { transform: scaleX(1); }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex: none; }
+    .menu-toggle {
+      display: none; align-items: center; justify-content: center;
+      width: 44px; height: 44px; padding: 0;
+      background: transparent; border: 1.5px solid rgba(23, 73, 90, .24); border-radius: 50%;
+      cursor: pointer;
+    }
+    .menu-bars { position: relative; display: block; width: 20px; height: 14px; }
+    .menu-bars i {
+      position: absolute; left: 0; height: 2px; border-radius: 2px; background: var(--ink);
+      transition: transform .25s ease, opacity .2s ease, top .25s ease;
+    }
+    .menu-bars i:nth-child(1) { top: 0; width: 20px; }
+    .menu-bars i:nth-child(2) { top: 6px; width: 14px; }
+    .menu-bars i:nth-child(3) { top: 12px; width: 20px; }
+    .menu-toggle[aria-expanded="true"] .menu-bars i:nth-child(1) { top: 6px; transform: rotate(45deg); }
+    .menu-toggle[aria-expanded="true"] .menu-bars i:nth-child(2) { opacity: 0; }
+    .menu-toggle[aria-expanded="true"] .menu-bars i:nth-child(3) { top: 6px; transform: rotate(-45deg); }
+
+    .mobile-nav {
+      position: absolute; top: 100%; left: 0; right: 0;
+      max-height: calc(100vh - var(--header-h)); overflow-y: auto;
+      padding: 8px 24px 26px;
+      background: var(--paper);
+      border-top: 1px solid var(--line);
+      box-shadow: 0 28px 50px rgba(8, 30, 38, .22);
+      animation: menuDrop .26s ease both;
+    }
+    .mobile-nav[hidden] { display: none; }
+    .mobile-nav nav { display: flex; flex-direction: column; width: min(560px, 100%); margin-inline: auto; }
+    .mobile-link {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 16px 4px;
+      border-bottom: 1px solid var(--line);
+      font-family: var(--font-display); font-size: 1.4rem; font-weight: 600; line-height: 1.2;
+      text-decoration: none; color: var(--ink);
+    }
+    .mobile-link span {
+      font-family: var(--font-body); font-size: .68rem; font-weight: 700;
+      letter-spacing: .14em; color: var(--muted);
+    }
+    .mobile-link .icon { color: var(--muted); width: 20px; height: 20px; }
+    .mobile-nav .btn { width: 100%; margin-top: 20px; }
+    .menu-scrim { position: fixed; inset: 0; z-index: 45; background: rgba(8, 29, 37, .5); -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+    .menu-scrim[hidden] { display: none; }
+    @keyframes menuDrop { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* ===== Hero ===== */
+    .hero { position: relative; overflow: hidden; padding: clamp(44px, 6vw, 82px) 0 clamp(56px, 7vw, 92px); }
+    .hero::before {
+      content: ""; position: absolute; z-index: 0; pointer-events: none;
+      width: 760px; height: 760px; right: -190px; top: -300px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(242, 180, 90, .32) 0%, rgba(242, 180, 90, 0) 68%);
+    }
+    .hero::after {
+      content: ""; position: absolute; z-index: 0; pointer-events: none;
+      width: 560px; height: 560px; left: -290px; bottom: -330px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(125, 180, 174, .3) 0%, rgba(125, 180, 174, 0) 68%);
+    }
+    .hero-grid {
+      position: relative; z-index: 1;
+      display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, .96fr);
+      align-items: center; gap: clamp(32px, 4.8vw, 68px);
+    }
+    .eyebrow {
+      display: inline-flex; align-items: center; gap: 9px;
+      margin: 0 0 24px; padding: 8px 15px 8px 12px;
+      border: 1px solid rgba(23, 73, 90, .16); border-radius: 999px;
+      background: rgba(255, 250, 240, .66);
+      font-size: .74rem; line-height: 1.2; font-weight: 800; letter-spacing: .13em; text-transform: uppercase;
+      color: var(--ink);
+    }
+    .eyebrow-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--amber); box-shadow: 0 0 0 4px rgba(242, 180, 90, .25); flex: none; }
+    .hero h1 {
+      margin: 0 0 24px;
+      font-family: var(--font-display); font-weight: 600;
+      font-size: clamp(2.4rem, 9.5vw, 5.1rem);
+      line-height: .99; letter-spacing: -.03em;
+      color: var(--ink);
+    }
+    .hero h1 .line { display: block; }
+    .hero h1 em { font-style: italic; color: var(--amber-dark); }
+    .hero h1 .underline {
+      background-image: linear-gradient(transparent 76%, rgba(242, 180, 90, .62) 76%, rgba(242, 180, 90, .62) 94%, transparent 94%);
+      background-repeat: no-repeat; background-size: 100% .9em; background-position: 0 .08em;
+      padding: 0 .04em;
+    }
+    .hero-lead { margin: 0; max-width: 51ch; font-size: clamp(1.04rem, 1.35vw, 1.17rem); line-height: 1.72; color: #3f5a62; }
+    .hero-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 30px; }
+    .hero-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin-top: 26px; }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 9px;
+      padding: 8px 14px 8px 12px;
+      border: 1px solid var(--line); border-radius: 999px;
+      background: var(--card);
+      font-size: .82rem; font-weight: 700; line-height: 1.25; color: var(--ink);
+    }
+    .status-dot { width: 8px; height: 8px; border-radius: 50%; background: #c58829; box-shadow: 0 0 0 3px rgba(197, 136, 41, .17); flex: none; }
+    .status-pill.is-open .status-dot { background: #157a4d; box-shadow: 0 0 0 3px rgba(21, 122, 77, .17); }
+    .status-pill.is-closed .status-dot { background: #b4531f; box-shadow: 0 0 0 3px rgba(180, 83, 31, .16); }
+    .hero-address { display: inline-flex; align-items: center; gap: 7px; font-size: .86rem; font-weight: 500; color: var(--muted); }
+    .hero-address .icon { width: 18px; height: 18px; color: var(--ink); }
+
+    .hero-art { position: relative; width: 100%; max-width: 570px; justify-self: end; }
+    .hero-svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .stamp {
+      position: absolute; top: 0; right: 0;
+      width: clamp(92px, 23.5%, 130px); aspect-ratio: 1;
+      filter: drop-shadow(0 12px 20px rgba(13, 46, 57, .22));
+    }
+    .stamp svg { display: block; width: 100%; height: 100%; }
+    .stamp-text { font-family: var(--font-body); font-weight: 700; }
+    .art-card {
+      position: absolute; left: 0; bottom: 5.5%;
+      display: flex; align-items: center; gap: 12px;
+      padding: 11px 17px 11px 11px;
+      background: var(--card); border: 1px solid rgba(23, 73, 90, .1); border-radius: 18px;
+      box-shadow: 0 18px 38px rgba(13, 46, 57, .17);
+    }
+    .art-card-icon { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--amber); color: var(--ink-900); flex: none; }
+    .art-card-icon .icon { width: 22px; height: 22px; }
+    .art-card-title { display: block; font-family: var(--font-display); font-size: 1.06rem; font-weight: 700; line-height: 1.15; color: var(--ink); }
+    .art-card-sub { display: block; margin-top: 3px; font-size: .76rem; line-height: 1.2; color: var(--muted); white-space: nowrap; }
+
+    /* ===== Ticker ===== */
+    .ticker { position: relative; z-index: 2; overflow: hidden; background: var(--ink); color: var(--cream); border-top: 1px solid rgba(255, 255, 255, .06); border-bottom: 1px solid rgba(255, 255, 255, .08); }
+    .ticker-track { display: flex; width: max-content; will-change: transform; }
+    .ticker-group { display: flex; align-items: center; flex: none; padding-right: 30px; }
+    .ticker-item {
+      display: inline-flex; align-items: center; gap: 30px; padding-left: 30px;
+      font-family: var(--font-display); font-size: 1.14rem; font-style: italic; font-weight: 600; line-height: 1;
+      white-space: nowrap;
+    }
+    .ticker-item::after { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--amber); flex: none; }
+    .ticker-track { padding: 19px 0; }
+
+    /* ===== Story ===== */
+    .story { overflow: hidden; }
+    .story::before {
+      content: ""; position: absolute; z-index: 0; pointer-events: none;
+      width: 480px; height: 480px; right: -260px; top: 80px; border-radius: 50%;
+      background: radial-gradient(circle, rgba(110, 169, 167, .2) 0%, rgba(110, 169, 167, 0) 70%);
+    }
+    .story-grid { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); align-items: center; gap: clamp(40px, 6.2vw, 88px); }
+    .story-art { position: relative; width: 100%; max-width: 468px; border-radius: 34px; overflow: hidden; background: var(--ink-800); box-shadow: 0 32px 64px rgba(13, 46, 57, .2); justify-self: start; }
+    .story-svg { display: block; width: 100%; height: auto; }
+    .story-year { position: absolute; top: 26px; left: 30px; color: var(--cream); pointer-events: none; }
+    .story-year strong { display: block; font-family: var(--font-display); font-size: clamp(3.1rem, 5.2vw, 4.35rem); font-weight: 600; line-height: .88; letter-spacing: -.03em; color: var(--amber); }
+    .story-year span { display: block; max-width: 155px; margin-top: 11px; font-size: .68rem; font-weight: 800; line-height: 1.5; letter-spacing: .16em; text-transform: uppercase; color: var(--cream); opacity: .86; }
+    .story-copy .section-title { margin-bottom: 22px; }
+    .story-copy p:not(.kicker) { max-width: 56ch; margin: 0 0 16px; color: #3f5a62; line-height: 1.76; }
+    .story-copy .story-lead { font-size: clamp(1.06rem, 1.3vw, 1.16rem); color: var(--ink); }
+    .pillars { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 30px 0 0; padding: 27px 0 0; border-top: 1px solid var(--line); list-style: none; }
+    .pillar { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+    .pillar-icon { display: grid; place-items: center; width: 43px; height: 43px; border-radius: 14px; background: #f6ead4; color: var(--ink); flex: none; }
+    .pillar-icon .icon { width: 23px; height: 23px; }
+    .pillar strong { display: block; font-family: var(--font-display); font-size: 1.12rem; font-weight: 700; line-height: 1.2; color: var(--ink); }
+    .pillar div span { display: block; margin-top: 4px; font-size: .86rem; line-height: 1.5; color: var(--muted); }
+
+    /* ===== Menu ===== */
+    .menu-section { overflow: hidden; background: var(--ink); color: var(--cream); }
+    .menu-section::before {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(circle at 8% 4%, rgba(242, 180, 90, .15) 0%, rgba(242, 180, 90, 0) 34%),
+        radial-gradient(circle at 94% 96%, rgba(125, 180, 174, .2) 0%, rgba(125, 180, 174, 0) 36%);
+    }
+    .menu-section::after {
+      content: ""; position: absolute; right: -150px; top: -190px; width: 480px; height: 480px; border-radius: 50%;
+      border: 1.5px dashed rgba(247, 234, 210, .13); pointer-events: none;
+    }
+    .menu-section .container { position: relative; z-index: 1; }
+    .menu-head { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: end; gap: 22px clamp(32px, 6vw, 80px); margin-bottom: clamp(34px, 4.5vw, 54px); }
+    .menu-intro { justify-self: end; max-width: 45ch; margin: 0 0 4px; font-size: 1.04rem; line-height: 1.72; color: #c9dbd9; }
+    .menu-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(16px, 2.1vw, 26px); align-items: stretch; }
+    .menu-card {
+      --card-accent: var(--amber); --card-soft: var(--amber-soft);
+      position: relative; display: flex; flex-direction: column;
+      padding: clamp(24px, 2.3vw, 32px);
+      background: var(--card); color: var(--ink); border-radius: 28px;
+      box-shadow: var(--shadow-card);
+      overflow: hidden;
+    }
+    .menu-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 6px; background: var(--card-accent); }
+    .menu-card--doces { --card-accent: #e8a083; --card-soft: #f8dacd; }
+    .menu-card--bebidas { --card-accent: #8cbab4; --card-soft: #d9ebe6; }
+    .menu-card-top { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+    .menu-icon { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 17px; background: var(--card-soft); color: var(--ink); }
+    .menu-icon .icon { width: 27px; height: 27px; }
+    .menu-number { font-family: var(--font-display); font-size: 1.05rem; font-style: italic; font-weight: 600; color: rgba(23, 73, 90, .42); }
+    .menu-card h3 { margin: 0; font-family: var(--font-display); font-size: clamp(1.85rem, 2.5vw, 2.2rem); font-weight: 600; line-height: 1; letter-spacing: -.012em; }
+    .menu-sub { margin: 8px 0 0; font-size: .9rem; color: var(--muted); }
+    .menu-list { list-style: none; margin: 21px 0 0; padding: 0; }
+    .menu-item { padding: 14px 0; border-bottom: 1px solid rgba(23, 73, 90, .11); }
+    .menu-item:first-child { border-top: 1px solid rgba(23, 73, 90, .11); }
+    .menu-item:last-child { border-bottom: 0; }
+    .item-row { display: flex; align-items: baseline; gap: 9px; }
+    .item-name { margin: 0; font-family: var(--font-body); font-size: 1rem; font-weight: 700; line-height: 1.35; color: var(--ink); }
+    .item-dots { flex: 1 1 16px; min-width: 12px; border-bottom: 2px dotted rgba(23, 73, 90, .26); transform: translateY(-4px); }
+    .item-price { flex: none; font-family: var(--font-display); font-size: 1.24rem; font-weight: 700; line-height: 1; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .item-price .currency { margin-right: 2px; font-family: var(--font-body); font-size: .68em; font-weight: 700; letter-spacing: .03em; opacity: .72; }
+    .item-desc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 7px 0 0; font-size: .85rem; line-height: 1.45; color: var(--muted); }
+    .item-badge { display: inline-flex; align-items: center; padding: 3px 8px 4px; border-radius: 999px; background: var(--amber); color: var(--ink-900); font-size: .64rem; font-weight: 800; line-height: 1; letter-spacing: .08em; text-transform: uppercase; }
+    .item-only { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: #93451f; }
+    .item-only::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; flex: none; }
+    .menu-foot { margin-top: auto; padding-top: 18px; }
+    .menu-note { display: flex; align-items: flex-start; gap: 9px; margin: 0; font-size: .82rem; line-height: 1.5; color: var(--muted); }
+    .menu-note .icon { width: 18px; height: 18px; margin-top: 1px; color: var(--ink); }
+    .menu-note--amber { padding: 12px 14px; border-radius: 14px; background: #fbe7c8; color: #6b3e1f; font-weight: 600; }
+    .menu-note--amber .icon { color: #93451f; }
+
+    .menu-cta {
+      display: flex; align-items: center; justify-content: space-between; gap: 22px 32px;
+      margin-top: clamp(24px, 3vw, 36px); padding: 24px 28px;
+      border: 1px solid rgba(247, 234, 210, .18); border-radius: 24px;
+      background: rgba(255, 250, 240, .06);
+    }
+    .menu-cta-copy { display: flex; align-items: center; gap: 16px; }
+    .menu-cta-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: rgba(242, 180, 90, .16); color: var(--amber); flex: none; }
+    .menu-cta-icon .icon { width: 24px; height: 24px; }
+    .menu-cta-copy p { margin: 0; }
+    .menu-cta-copy strong { display: block; font-family: var(--font-display); font-size: 1.35rem; font-weight: 600; line-height: 1.2; color: var(--cream); }
+    .menu-cta-copy p > span { display: block; margin-top: 3px; font-size: .9rem; color: #c9dbd9; }
+
+    /* ===== Visit ===== */
+    .visit { background: var(--paper); }
+    .visit-head { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); align-items: end; gap: 18px clamp(32px, 6vw, 80px); margin-bottom: clamp(32px, 4.4vw, 50px); }
+    .visit-intro { justify-self: end; max-width: 42ch; margin: 0 0 4px; font-size: 1.04rem; line-height: 1.72; color: #3f5a62; }
+    .visit-grid { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr); gap: clamp(18px, 2.4vw, 28px); align-items: stretch; }
+
+    .hours-card {
+      display: flex; flex-direction: column;
+      padding: clamp(26px, 3vw, 38px);
+      background: var(--card); border: 1px solid rgba(23, 73, 90, .1); border-radius: var(--radius);
+      box-shadow: 0 20px 46px rgba(13, 46, 57, .08);
+    }
+    .card-head { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+    .card-icon { display: grid; place-items: center; width: 50px; height: 50px; border-radius: 16px; background: var(--amber-soft); color: var(--ink); flex: none; }
+    .card-icon .icon { width: 25px; height: 25px; }
+    .card-head h3 { margin: 0; font-family: var(--font-display); font-size: clamp(1.8rem, 2.6vw, 2.15rem); font-weight: 600; line-height: 1; letter-spacing: -.012em; }
+    .hours-card .status-pill { align-self: flex-start; margin-bottom: 16px; }
+    .hours-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; }
+    .hours-list li {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      padding: 13px 15px;
+      border-radius: 15px; background: #f7efdf;
+      transition: background-color .2s ease, box-shadow .2s ease;
+    }
+    .hours-day { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: .95rem; font-weight: 600; color: var(--ink); }
+    .hours-time { font-family: var(--font-display); font-size: 1.17rem; font-weight: 700; line-height: 1.2; color: var(--ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .today-tag { display: inline-flex; align-items: center; padding: 3px 8px 4px; border-radius: 999px; background: var(--ink); color: var(--cream); font-size: .62rem; font-weight: 800; line-height: 1; letter-spacing: .1em; text-transform: uppercase; }
+    .today-tag[hidden] { display: none; }
+    .hours-list li.is-today { background: #fbe7c5; box-shadow: inset 0 0 0 1.5px rgba(204, 138, 45, .55); }
+    .hours-list li.is-closed .hours-time { font-family: var(--font-body); font-size: .8rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: #93451f; }
+    .hours-foot { display: flex; align-items: center; gap: 8px; margin: auto 0 0; padding-top: 20px; font-size: .84rem; line-height: 1.5; color: var(--muted); }
+    .hours-foot .icon { width: 18px; height: 18px; color: var(--ink); }
+    .hours-foot strong { color: var(--ink); }
+
+    .place-card {
+      display: flex; flex-direction: column; overflow: hidden;
+      background: var(--ink); color: var(--cream); border-radius: var(--radius);
+      box-shadow: 0 26px 56px rgba(13, 46, 57, .2);
+    }
+    .map-wrap { line-height: 0; background: #0e3542; }
+    .map-svg { display: block; width: 100%; height: auto; }
+    .place-body { display: flex; flex-direction: column; justify-content: center; flex: 1; padding: clamp(24px, 3vw, 34px) clamp(26px, 3.2vw, 38px) clamp(26px, 3.2vw, 38px); }
+    .place-body .kicker { margin-bottom: 10px; }
+    .place-body h3 { margin: 0; font-family: var(--font-display); font-size: clamp(1.85rem, 3vw, 2.45rem); font-weight: 600; line-height: 1.08; letter-spacing: -.015em; color: var(--cream); }
+    .place-body address p { margin: 7px 0 0; font-size: 1.02rem; font-weight: 500; color: #c9dbd9; }
+    .place-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 22px; }
+    .place-note { display: inline-flex; align-items: center; gap: 7px; font-size: .86rem; color: #c9dbd9; }
+    .place-note .icon { width: 18px; height: 18px; color: var(--amber); }
+
+    /* ===== Final CTA ===== */
+    .cta-section { padding: 0 0 clamp(70px, 8vw, 104px); background: var(--paper); }
+    .cta-card {
+      position: relative; overflow: hidden;
+      display: grid; grid-template-columns: minmax(0, 1.35fr) auto; align-items: center; gap: 26px 44px;
+      padding: clamp(30px, 5vw, 56px);
+      border-radius: 36px; background: var(--amber); color: var(--ink-900);
+      box-shadow: 0 26px 50px rgba(120, 72, 15, .18);
+    }
+    .cta-card::before {
+      content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 10px;
+      background: repeating-linear-gradient(90deg, var(--ink) 0 22px, transparent 22px 34px, var(--terra) 34px 56px, transparent 56px 68px);
+      opacity: .85;
+    }
+    .cta-deco { position: absolute; right: -54px; bottom: -96px; width: clamp(240px, 32vw, 390px); height: auto; color: var(--ink-900); opacity: .12; pointer-events: none; }
+    .cta-copy, .cta-action { position: relative; z-index: 1; }
+    .cta-card .kicker { color: #6b3a12; }
+    .cta-card h2 { margin: 0 0 14px; max-width: 18ch; font-family: var(--font-display); font-size: clamp(2.05rem, 4.2vw, 3.3rem); font-weight: 600; line-height: 1.02; letter-spacing: -.022em; color: var(--ink-900); text-wrap: balance; }
+    .cta-card p:not(.kicker) { max-width: 53ch; margin: 0; font-size: 1.02rem; line-height: 1.68; color: #2f3f3c; }
+    .cta-action { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+    .cta-phone { font-family: var(--font-display); font-size: 1.15rem; font-weight: 700; color: var(--ink-900); text-decoration: none; border-bottom: 1.5px solid rgba(12, 43, 53, .34); padding-bottom: 2px; }
+    .cta-phone:hover { border-bottom-color: var(--ink-900); }
+
+    /* ===== Footer ===== */
+    .site-footer { background: var(--ink-900); color: #c9dbd9; padding: clamp(48px, 6vw, 70px) 0 26px; }
+    .footer-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, .65fr) minmax(0, 1fr); gap: 36px clamp(32px, 6vw, 80px); padding-bottom: 40px; border-bottom: 1px solid rgba(247, 234, 210, .14); }
+    .footer-brand-top { display: flex; align-items: center; gap: 13px; text-decoration: none; width: fit-content; margin-bottom: 16px; }
+    .footer-brand-top img { width: 52px; height: 52px; border-radius: 14px; box-shadow: 0 0 0 1px rgba(247, 234, 210, .18); }
+    .footer-brand-top span { font-family: var(--font-display); font-size: 1.75rem; font-weight: 600; line-height: 1; letter-spacing: -.015em; color: var(--cream); }
+    .footer-brand p { max-width: 38ch; margin: 0; font-size: .95rem; line-height: 1.72; }
+    .footer-title { margin: 4px 0 16px; font-size: .72rem; font-weight: 800; letter-spacing: .17em; text-transform: uppercase; color: var(--amber); }
+    .footer-list { list-style: none; display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; font-size: .95rem; line-height: 1.55; }
+    .footer-list a { text-decoration: none; transition: color .2s ease; }
+    .footer-list a:hover { color: var(--amber); }
+    .footer-list .icon { width: 17px; height: 17px; margin-right: 6px; color: var(--amber); vertical-align: -3px; }
+    .footer-bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding-top: 24px; padding-right: 78px; font-size: .83rem; color: #a9c1c3; }
+    .footer-bottom p { margin: 0; }
+    .back-top { display: inline-flex; align-items: center; gap: 8px; color: var(--cream); font-weight: 700; text-decoration: none; }
+    .back-top .icon { width: 17px; height: 17px; }
+    .back-top:hover { color: var(--amber); }
+
+    /* ===== Floating WhatsApp ===== */
+    .whatsapp-float {
+      position: fixed; right: 20px; bottom: 20px; z-index: 80;
+      display: inline-flex; align-items: center; justify-content: center;
+      width: 58px; height: 58px; border-radius: 50%;
+      background: var(--wa); color: #fff;
+      box-shadow: 0 14px 30px rgba(7, 38, 24, .3), 0 0 0 5px rgba(255, 250, 240, .72);
+      text-decoration: none;
+      transition: transform .22s ease, background-color .22s ease, box-shadow .22s ease;
+    }
+    .whatsapp-float .icon { width: 29px; height: 29px; }
+    .whatsapp-float::before {
+      content: "Fale com a gente"; position: absolute; right: calc(100% + 14px); top: 50%;
+      transform: translateY(-50%) translateX(6px);
+      padding: 8px 13px; border-radius: 999px;
+      background: var(--ink-900); color: var(--cream);
+      font-size: .78rem; font-weight: 700; white-space: nowrap;
+      opacity: 0; pointer-events: none;
+      transition: opacity .2s ease, transform .2s ease;
+      box-shadow: 0 10px 22px rgba(7, 30, 38, .2);
+    }
+    .whatsapp-float:hover { background: var(--wa-dark); transform: translateY(-3px); }
+    .whatsapp-float:hover::before, .whatsapp-float:focus-visible::before { opacity: 1; transform: translateY(-50%) translateX(0); }
+
+    /* ===== Motion ===== */
+    @keyframes riseIn { from { opacity: 0; transform: translateY(22px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes artIn { from { opacity: 0; transform: translateY(24px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+    @media (prefers-reduced-motion: no-preference) {
+      .js .hero-copy > * { animation: riseIn .78s cubic-bezier(.2, .7, .2, 1) both; }
+      .js .hero-copy > :nth-child(1) { animation-delay: .04s; }
+      .js .hero-copy > :nth-child(2) { animation-delay: .11s; }
+      .js .hero-copy > :nth-child(3) { animation-delay: .18s; }
+      .js .hero-copy > :nth-child(4) { animation-delay: .25s; }
+      .js .hero-copy > :nth-child(5) { animation-delay: .32s; }
+      .js .hero-art { animation: artIn .95s cubic-bezier(.2, .7, .2, 1) both .12s; }
+      .stamp svg { animation: spin 34s linear infinite; }
+      .ticker-track { animation: marquee 30s linear infinite; }
+      .ticker:hover .ticker-track { animation-play-state: paused; }
+      .menu-card, .hours-card, .place-card, .cta-card { transition: transform .3s ease, box-shadow .3s ease; }
+    }
+
+    /* ===== Responsive ===== */
+    @media (max-width: 1060px) {
+      .desktop-nav { gap: 20px; }
+      .brand img { width: 192px; }
+      .header-inner { gap: 16px; }
+    }
+    @media (max-width: 980px) {
+      :root { --header-h: 74px; }
+      .desktop-nav { display: none; }
+      .menu-toggle { display: inline-flex; }
+      .brand img { width: 186px; }
+      .hero { padding-top: clamp(34px, 5vw, 54px); }
+      .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 26px; }
+      .hero-copy { max-width: 680px; }
+      .hero h1 { font-size: clamp(2.55rem, 8.7vw, 4.9rem); }
+      .hero-art { justify-self: center; max-width: 510px; margin-top: 0; }
+      .story-grid { grid-template-columns: minmax(0, 1fr); gap: 42px; }
+      .story-art { max-width: 470px; justify-self: center; }
+      .story-copy { max-width: 700px; }
+      .menu-head, .visit-head { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 16px; }
+      .menu-intro, .visit-intro { justify-self: start; max-width: 54ch; }
+      .menu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .menu-card--bebidas { grid-column: 1 / -1; }
+      .menu-card--bebidas .menu-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 26px; }
+      .menu-card--bebidas .menu-item { border-top: 1px solid rgba(23, 73, 90, .11); border-bottom: 0; }
+      .menu-card--bebidas .menu-foot { margin-top: 4px; }
+      .visit-grid { grid-template-columns: minmax(0, 1fr); }
+      .hours-card { max-width: none; }
+      .place-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
+      .map-wrap { height: 100%; display: flex; align-items: stretch; background: #0e3542; }
+      .map-svg { height: 100%; width: 100%; object-fit: cover; }
+      .footer-grid { grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); }
+      .footer-brand { grid-column: 1 / -1; }
+    }
+    @media (max-width: 760px) {
+      .container { width: min(1180px, 100% - 40px); }
+      .cta-card { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+      .cta-action { align-items: flex-start; }
+      .menu-cta { flex-direction: column; align-items: flex-start; padding: 22px; }
+      .menu-cta .btn { width: 100%; }
+      .place-card { display: flex; }
+      .map-wrap { height: auto; }
+      .map-svg { height: auto; }
+      .menu-card--bebidas .menu-list { display: block; }
+      .menu-card--bebidas .menu-item:last-child { border-bottom: 0; }
+    }
+    @media (max-width: 640px) {
+      .header-cta { display: none; }
+      .hero-actions { flex-direction: column; align-items: stretch; margin-top: 26px; }
+      .hero-actions .btn { width: 100%; }
+      .hero-meta { align-items: flex-start; flex-direction: column; gap: 11px; margin-top: 22px; }
+      .menu-grid { grid-template-columns: minmax(0, 1fr); }
+      .menu-card--bebidas { grid-column: auto; }
+      .pillars { grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 26px; padding-top: 24px; }
+      .pillar { flex-direction: row; align-items: flex-start; gap: 14px; }
+      .footer-grid { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+      .footer-brand { grid-column: auto; }
+      .cta-action { align-items: stretch; }
+      .cta-action .btn { width: 100%; white-space: normal; }
+      .cta-phone { align-self: center; }
+    }
+    @media (max-width: 480px) {
+      .container { width: min(1180px, 100% - 32px); }
+      .brand img { width: 164px; }
+      .mobile-nav { padding-inline: 16px; }
+      .hero h1 { font-size: clamp(2.3rem, 10.8vw, 3.4rem); letter-spacing: -.028em; }
+      .eyebrow { margin-bottom: 20px; font-size: .67rem; letter-spacing: .1em; padding-right: 12px; }
+      .hero-lead { font-size: 1.01rem; }
+      .hero-art { max-width: 420px; }
+      .stamp { width: 92px; top: -8px; right: -2px; }
+      .art-card { left: 0; bottom: 2%; padding: 9px 13px 9px 9px; gap: 10px; border-radius: 16px; }
+      .art-card-icon { width: 37px; height: 37px; }
+      .art-card-title { font-size: .98rem; }
+      .art-card-sub { font-size: .7rem; }
+      .ticker-track { padding: 16px 0; }
+      .ticker-item { font-size: 1.04rem; }
+      .story-art { border-radius: 28px; }
+      .story-year { top: 20px; left: 22px; }
+      .menu-card { border-radius: 24px; }
+      .item-name { font-size: .97rem; }
+      .item-price { font-size: 1.18rem; }
+      .status-pill { font-size: .78rem; }
+      .hours-list li { padding: 12px 13px; }
+      .hours-time { font-size: 1.08rem; }
+      .cta-card { border-radius: 28px; }
+      .footer-bottom { align-items: flex-start; flex-direction: column; padding-right: 68px; }
+      .whatsapp-float { right: 14px; bottom: 14px; width: 54px; height: 54px; }
+      .whatsapp-float::before { display: none; }
+    }
+    @media (max-width: 380px) {
+      .story-year { top: 17px; left: 20px; }
+      .story-year strong { font-size: 2.6rem; }
+      .story-year span { max-width: none; margin-top: 8px; font-size: .56rem; letter-spacing: .1em; white-space: nowrap; }
+    }
+    @media (max-width: 360px) {
+      .brand img { width: 148px; }
+      .hero h1 { font-size: 2.16rem; }
+      .item-price { font-size: 1.08rem; }
+      .item-name { font-size: .92rem; }
+      .art-card-sub { white-space: normal; }
+      .menu-cta .btn { gap: 8px; padding-inline: 14px; font-size: .89rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; }
+      .ticker { overflow-x: auto; scrollbar-width: none; }
+      .ticker::-webkit-scrollbar { display: none; }
+    }
+  </style>
+</head>
+<body id="topo">
+
+  <!-- Ícones (SVG local, sem dependências externas) -->
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-whatsapp" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
+    </symbol>
+    <symbol id="i-wheat" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 21V8"/>
+        <path d="M12 8C12 5.8 10.5 4 8.5 3.5 8.3 5.5 9.8 7.4 12 8Z"/>
+        <path d="M12 8c0-2.2 1.5-4 3.5-4.5-.2 2-1.7 3.9-3.5 4.5Z"/>
+        <path d="M12 13c-2.7.2-4.8-1.2-5.7-4 2.8-.3 4.9 1.1 5.7 4Z"/>
+        <path d="M12 13c2.7.2 4.8-1.2 5.7-4-2.8-.3-4.9 1.1-5.7 4Z"/>
+        <path d="M12 18c-2.7.2-4.8-1.2-5.7-4 2.8-.3 4.9 1.1 5.7 4Z"/>
+        <path d="M12 18c2.7.2 4.8-1.2 5.7-4-2.8-.3-4.9 1.1-5.7 4Z"/>
+      </g>
+    </symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 21c-3.9 0-6.5-2.6-6.5-6 0-2.6 1.5-4.4 3.1-6 .4 1.5 1.3 2.5 2.5 3C11 9.5 12.1 6.4 14.2 3c.3 3.2 4.3 5.9 4.3 11 0 4-2.7 7-6.5 7Z"/>
+        <path d="M12 21c-1.6 0-2.8-1.2-2.8-2.8 0-1.5 1.1-2.5 2.8-4.6 1.7 2.1 2.8 3.1 2.8 4.6 0 1.6-1.2 2.8-2.8 2.8Z"/>
+      </g>
+    </symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M3 8.5c2.1-2.4 4.2-2.4 6.3 0s4.2 2.4 6.3 0 4.2-2.4 6.3 0"/>
+        <path d="M3 13c2.1-2.4 4.2-2.4 6.3 0s4.2 2.4 6.3 0 4.2-2.4 6.3 0"/>
+        <path d="M3 17.5c2.1-2.4 4.2-2.4 6.3 0s4.2 2.4 6.3 0 4.2-2.4 6.3 0"/>
+      </g>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="12" cy="12" r="8.5"/>
+        <path d="M12 7.5V12l3 1.8"/>
+      </g>
+    </symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M20 10.2c0 5.2-8 10.8-8 10.8s-8-5.6-8-10.8a8 8 0 1 1 16 0Z"/>
+        <circle cx="12" cy="10.2" r="2.8"/>
+      </g>
+    </symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 12h14M13 6l6 6-6 6"/>
+      </g>
+    </symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 5v14M6 13l6 6 6-6"/>
+      </g>
+    </symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 19V5M6 11l6-6 6 6"/>
+      </g>
+    </symbol>
+    <symbol id="i-heart" viewBox="0 0 24 24">
+      <path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" d="M12 20.4S4 15.6 4 9.9A4.3 4.3 0 0 1 12 7.4a4.3 4.3 0 0 1 8 2.5c0 5.7-8 10.5-8 10.5Z"/>
+    </symbol>
+    <symbol id="i-coffee" viewBox="0 0 24 24">
+      <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4.5 9.5h11.8v4.6a4.6 4.6 0 0 1-4.6 4.6H9.1a4.6 4.6 0 0 1-4.6-4.6V9.5Z"/>
+        <path d="M16.3 10.7h1.5a2.5 2.5 0 0 1 0 5h-1.5"/>
+        <path d="M8 6.5c0-1 .8-1.2.8-2.2M12 6.5c0-1 .8-1.2.8-2.2"/>
+      </g>
+    </symbol>
+  </svg>
+
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <!-- ===== Cabeçalho ===== -->
+  <header class="site-header" id="cabecalho">
+    <div class="container header-inner">
+      <a class="brand" href="#topo" aria-label="Forno Marejá — voltar ao início">
+        <img src="marca/logo.svg" width="330" height="72" alt="Forno Marejá">
+      </a>
+
+      <nav class="desktop-nav" aria-label="Navegação principal">
+        <a href="#cardapio">Cardápio</a>
+        <a href="#historia">Nossa história</a>
+        <a href="#visite">Horário</a>
+        <a href="#visite">Onde fica</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn-amber btn-sm header-cta" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener">
+          <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+          <span>Encomendar</span>
+        </a>
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Abrir menu" aria-expanded="false" aria-controls="menu-mobile">
+          <span class="menu-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        </button>
+      </div>
+    </div>
+
+    <div class="mobile-nav" id="menu-mobile" hidden>
+      <nav aria-label="Navegação móvel">
+        <a class="mobile-link" href="#cardapio">Cardápio <span aria-hidden="true">01</span></a>
+        <a class="mobile-link" href="#historia">Nossa história <span aria-hidden="true">02</span></a>
+        <a class="mobile-link" href="#visite">Horário e endereço <span aria-hidden="true">03</span></a>
+        <a class="btn btn-primary" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener">
+          <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+          Chamar no WhatsApp
+        </a>
+      </nav>
+    </div>
+  </header>
+  <div class="menu-scrim" id="menu-scrim" hidden></div>
+
+  <main id="conteudo">
+
+    <!-- ===== Hero ===== -->
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow"><span class="eyebrow-dot" aria-hidden="true"></span>Padaria de bairro · beira da praia</p>
+          <h1 id="hero-title">
+            <span class="line">Pão de verdade,</span>
+            <span class="line"><em>assado na lenha</em>,</span>
+            <span class="line"><span class="underline">à beira-mar.</span></span>
+          </h1>
+          <p class="hero-lead">Somos a Forno Marejá. Desde 2019, eu e minha irmã fazemos pão de fermentação natural no forno a lenha, numa padaria de bairro na beira da praia.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener">
+              <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+              Chamar no WhatsApp
+            </a>
+            <a class="btn btn-ghost" href="#cardapio">
+              Ver o cardápio
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-down"></use></svg>
+            </a>
+          </div>
+          <div class="hero-meta">
+            <span class="status-pill" data-status-pill>
+              <span class="status-dot" aria-hidden="true"></span>
+              <span data-status-text>Terça a domingo, a partir das 7h</span>
+            </span>
+            <span class="hero-address">
+              <svg class="icon" aria-hidden="true"><use href="#i-pin"></use></svg>
+              Rua das Gaivotas, 118 · Praia do Sossego
+            </span>
+          </div>
+        </div>
+
+        <div class="hero-art">
+          <svg class="hero-svg" viewBox="0 0 600 600" role="img" aria-labelledby="hero-art-title hero-art-desc">
+            <title id="hero-art-title">Pão artesanal à beira-mar</title>
+            <desc id="hero-art-desc">Ilustração de um pão de casca dourada sobre uma tábua de madeira, com o mar, o sol e espigas de trigo ao fundo.</desc>
+            <defs>
+              <clipPath id="heroDiscClip"><circle cx="300" cy="282" r="232"/></clipPath>
+              <linearGradient id="heroLoafGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f9d48f"/>
+                <stop offset=".5" stop-color="#edb05e"/>
+                <stop offset=".82" stop-color="#d68a41"/>
+                <stop offset="1" stop-color="#b9652f"/>
+              </linearGradient>
+              <linearGradient id="heroBoardGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#d38c52"/>
+                <stop offset="1" stop-color="#a95c30"/>
+              </linearGradient>
+            </defs>
+
+            <!-- órbita pontilhada -->
+            <circle cx="300" cy="282" r="251" fill="none" stroke="#17495a" stroke-opacity=".18" stroke-width="2" stroke-dasharray="1 12" stroke-linecap="round"/>
+
+            <!-- cena do sol e do mar -->
+            <g clip-path="url(#heroDiscClip)">
+              <circle cx="300" cy="282" r="232" fill="#f2b45a"/>
+              <circle cx="300" cy="282" r="186" fill="none" stroke="#f8cd8b" stroke-width="1.5" opacity=".85"/>
+              <circle cx="300" cy="282" r="142" fill="none" stroke="#f8cd8b" stroke-width="1.5" opacity=".85"/>
+              <circle cx="398" cy="180" r="58" fill="#f9d99f" opacity=".9"/>
+              <g fill="none" stroke="#17495a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" opacity=".72">
+                <path d="M150 166c8-8 15-8 22 0 7-8 14-8 22 0"/>
+                <path d="M212 140c5-5 10-5 15 0 5-5 10-5 15 0"/>
+              </g>
+              <path d="M40 422c66-26 120 10 186-4s122 16 190 0 94 12 144-2v170H40Z" fill="#9bc7be"/>
+              <path d="M40 454c70-26 128 14 204-2s138 18 212 0 96 14 144 0v140H40Z" fill="#57989d"/>
+              <path d="M40 490c72-24 130 12 202-4s140 18 214 0 94 10 144-2v110H40Z" fill="#17495a"/>
+              <g fill="none" stroke="#f7ead2" stroke-width="4" stroke-linecap="round" opacity=".8">
+                <path d="M118 450c12-8 24-8 36 0s24 8 36 0"/>
+                <path d="M422 458c12-8 24-8 36 0s24 8 36 0"/>
+                <path d="M236 516c12-8 24-8 36 0s24 8 36 0"/>
+                <path d="M402 510c10-7 20-7 30 0s20 7 30 0"/>
+                <path d="M108 508c10-7 20-7 30 0s20 7 30 0"/>
+              </g>
+              <g fill="none" stroke="#f8d596" stroke-width="5" stroke-linecap="round" opacity=".9">
+                <path d="M192 405h48"/>
+                <path d="M208 425h38"/>
+                <path d="M196 445h30"/>
+              </g>
+            </g>
+            <circle cx="300" cy="282" r="232" fill="none" stroke="#17495a" stroke-opacity=".22" stroke-width="2"/>
+
+            <!-- espigas de trigo -->
+            <g>
+              <path d="M160 492C126 430 96 370 68 304" fill="none" stroke="#17495a" stroke-width="4" stroke-linecap="round"/>
+              <g fill="#17495a">
+                <ellipse cx="112" cy="432" rx="13" ry="6" transform="rotate(-58 112 432)"/>
+                <ellipse cx="99" cy="406" rx="13" ry="6" transform="rotate(-48 99 406)"/>
+                <ellipse cx="86" cy="380" rx="12" ry="5.5" transform="rotate(-62 86 380)"/>
+                <ellipse cx="77" cy="354" rx="12" ry="5.5" transform="rotate(-48 77 354)"/>
+                <ellipse cx="68" cy="328" rx="11" ry="5" transform="rotate(-62 68 328)"/>
+                <ellipse cx="73" cy="310" rx="11" ry="5" transform="rotate(-22 73 310)"/>
+                <ellipse cx="135" cy="426" rx="12" ry="5.5" transform="rotate(30 135 426)"/>
+                <ellipse cx="122" cy="400" rx="12" ry="5.5" transform="rotate(38 122 400)"/>
+                <ellipse cx="109" cy="374" rx="11" ry="5" transform="rotate(22 109 374)"/>
+                <ellipse cx="100" cy="348" rx="11" ry="5" transform="rotate(36 100 348)"/>
+                <ellipse cx="91" cy="322" rx="10" ry="4.5" transform="rotate(22 91 322)"/>
+              </g>
+            </g>
+            <g>
+              <path d="M446 492C478 432 508 376 534 312" fill="none" stroke="#17495a" stroke-width="4" stroke-linecap="round"/>
+              <g fill="#17495a">
+                <ellipse cx="488" cy="438" rx="13" ry="6" transform="rotate(54 488 438)"/>
+                <ellipse cx="500" cy="412" rx="13" ry="6" transform="rotate(46 500 412)"/>
+                <ellipse cx="512" cy="386" rx="12" ry="5.5" transform="rotate(58 512 386)"/>
+                <ellipse cx="521" cy="360" rx="12" ry="5.5" transform="rotate(46 521 360)"/>
+                <ellipse cx="530" cy="334" rx="11" ry="5" transform="rotate(58 530 334)"/>
+                <ellipse cx="528" cy="316" rx="11" ry="5" transform="rotate(20 528 316)"/>
+                <ellipse cx="464" cy="432" rx="12" ry="5.5" transform="rotate(-32 464 432)"/>
+                <ellipse cx="477" cy="406" rx="12" ry="5.5" transform="rotate(-38 477 406)"/>
+                <ellipse cx="489" cy="380" rx="11" ry="5" transform="rotate(-22 489 380)"/>
+                <ellipse cx="498" cy="354" rx="11" ry="5" transform="rotate(-36 498 354)"/>
+                <ellipse cx="507" cy="328" rx="10" ry="4.5" transform="rotate(-22 507 328)"/>
+              </g>
+            </g>
+
+            <!-- vapores -->
+            <g fill="none" stroke="#fff7e8" stroke-width="7" stroke-linecap="round" opacity=".92">
+              <path d="M236 278c-14-22 16-34 4-58-8-16 2-28 10-38"/>
+              <path d="M300 268c-16-25 18-38 6-65-8-18 3-30 12-40"/>
+              <path d="M364 278c-13-21 15-32 5-55-8-16 1-26 9-35"/>
+            </g>
+
+            <!-- cabo da tábua -->
+            <path d="M418 490L548 547c9 4 6 17-4 14l-132-40Z" fill="#a85c31"/>
+            <path d="M446 502 540 544" stroke="#d18a51" stroke-width="4" stroke-linecap="round" opacity=".55"/>
+            <circle cx="529" cy="550" r="5.5" fill="#0d2e39" opacity=".32"/>
+
+            <!-- sombra e tábua -->
+            <ellipse cx="296" cy="538" rx="194" ry="22" fill="#0d2e39" opacity=".16"/>
+            <ellipse cx="294" cy="492" rx="198" ry="40" fill="#9a4f29"/>
+            <ellipse cx="294" cy="482" rx="198" ry="40" fill="url(#heroBoardGrad)"/>
+            <path d="M122 470c42-28 114-36 172-36s130 8 172 36" fill="none" stroke="#efb77e" stroke-width="2.5" stroke-linecap="round" opacity=".55"/>
+            <ellipse cx="296" cy="478" rx="152" ry="20" fill="#7a3e20" opacity=".3"/>
+
+            <!-- pão -->
+            <g>
+              <path d="M144 432c-2-68 40-120 112-138 20-5 56-5 76 0 72 18 114 70 112 138 0 36-58 58-150 58s-150-20-150-58Z" fill="url(#heroLoafGrad)" stroke="#8a421f" stroke-opacity=".45" stroke-width="3"/>
+              <path d="M149 446c20 30 82 46 147 45 66 0 126-18 143-48-10 38-68 60-144 60-77 0-136-22-146-57Z" fill="#9b4a21" opacity=".33"/>
+              <path d="M176 396c14-41 48-71 96-84" fill="none" stroke="#fce3ae" stroke-width="11" opacity=".55" stroke-linecap="round"/>
+              <g fill="none" stroke-linecap="round">
+                <path d="M186 400c24-38 58-61 98-70" stroke="#96451f" stroke-width="17" opacity=".75"/>
+                <path d="M186 400c24-38 58-61 98-70" stroke="#fbe4b7" stroke-width="10"/>
+                <path d="M250 412c34-40 78-63 126-69" stroke="#96451f" stroke-width="17" opacity=".75"/>
+                <path d="M250 412c34-40 78-63 126-69" stroke="#fbe4b7" stroke-width="10"/>
+                <path d="M330 416c28-25 60-41 96-48" stroke="#96451f" stroke-width="15" opacity=".75"/>
+                <path d="M330 416c28-25 60-41 96-48" stroke="#fbe4b7" stroke-width="9"/>
+              </g>
+              <g fill="#fff4dc">
+                <circle cx="180" cy="428" r="2.6" opacity=".7"/>
+                <circle cx="300" cy="354" r="2.2" opacity=".65"/>
+                <circle cx="407" cy="392" r="2.8" opacity=".65"/>
+                <circle cx="215" cy="432" r="2" opacity=".6"/>
+                <circle cx="363" cy="342" r="2.3" opacity=".65"/>
+                <circle cx="388" cy="424" r="2.4" opacity=".6"/>
+                <circle cx="162" cy="442" r="2" opacity=".5"/>
+              </g>
+            </g>
+
+            <!-- detalhes soltos -->
+            <g stroke="#c25b2e" stroke-width="3" stroke-linecap="round" opacity=".75">
+              <path d="M56 90v16M48 98h16"/>
+              <path d="M548 188v14M541 195h14"/>
+            </g>
+            <circle cx="552" cy="468" r="5" fill="#17495a" opacity=".5"/>
+            <circle cx="38" cy="504" r="4" fill="#f2b45a"/>
+          </svg>
+
+          <div class="stamp" aria-hidden="true">
+            <svg viewBox="0 0 140 140">
+              <circle cx="70" cy="70" r="68" fill="#17495a"/>
+              <circle cx="70" cy="70" r="59" fill="none" stroke="#f7ead2" stroke-opacity=".28" stroke-width="1"/>
+              <defs>
+                <path id="stampPath" d="M70 70m-48 0a48 48 0 1 1 96 0a48 48 0 1 1 -96 0"/>
+              </defs>
+              <text class="stamp-text" fill="#f7ead2" font-size="9.6" letter-spacing="1.45">
+                <textPath href="#stampPath" startOffset="0">FERMENTAÇÃO NATURAL • FORNO A LENHA •</textPath>
+              </text>
+              <g transform="translate(70 70)">
+                <path d="M-17 7a17 17 0 0 1 34 0Z" fill="#f2b45a"/>
+                <path d="M-7.5 7c0-5 2-9 4.2-11.2M0 7V-10M7.5 7c0-5-2-9-4.2-11.2" fill="none" stroke="#17495a" stroke-width="2.4" stroke-linecap="round"/>
+                <path d="M-18 15c3.2-3 6.4-3 9.6 0s6.4 3 9.6 0 6.4-3 9.6 0 4.8 2 7.2 1" fill="none" stroke="#f7ead2" stroke-width="2.7" stroke-linecap="round"/>
+              </g>
+            </svg>
+          </div>
+
+          <div class="art-card" aria-hidden="true">
+            <span class="art-card-icon"><svg class="icon"><use href="#i-flame"></use></svg></span>
+            <span>
+              <span class="art-card-title">Forno a lenha</span>
+              <span class="art-card-sub">Pão de fermentação natural</span>
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Faixa rolante ===== -->
+    <div class="ticker" aria-hidden="true">
+      <div class="ticker-track">
+        <div class="ticker-group">
+          <span class="ticker-item">Fermentação natural</span>
+          <span class="ticker-item">Forno a lenha</span>
+          <span class="ticker-item">Pão da casa</span>
+          <span class="ticker-item">Desde 2019</span>
+          <span class="ticker-item">Beira da praia</span>
+        </div>
+        <div class="ticker-group">
+          <span class="ticker-item">Fermentação natural</span>
+          <span class="ticker-item">Forno a lenha</span>
+          <span class="ticker-item">Pão da casa</span>
+          <span class="ticker-item">Desde 2019</span>
+          <span class="ticker-item">Beira da praia</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== História ===== -->
+    <section class="section story" id="historia" aria-labelledby="story-title">
+      <div class="container story-grid">
+        <div class="story-art">
+          <svg class="story-svg" viewBox="0 -65 520 665" role="img" aria-labelledby="story-art-title story-art-desc">
+            <title id="story-art-title">Forno a lenha aceso</title>
+            <desc id="story-art-desc">Ilustração de um forno de padaria em arco, com fogo aceso e lenha, ladeado por espigas de trigo.</desc>
+            <defs>
+              <linearGradient id="storyDomeGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f1b878"/>
+                <stop offset="1" stop-color="#d98745"/>
+              </linearGradient>
+              <radialGradient id="storyGlow" cx=".5" cy=".85" r=".75">
+                <stop offset="0" stop-color="#f9cf83" stop-opacity=".95"/>
+                <stop offset=".55" stop-color="#ee8a45" stop-opacity=".55"/>
+                <stop offset="1" stop-color="#ee8a45" stop-opacity="0"/>
+              </radialGradient>
+              <clipPath id="storyDomeClip"><path d="M82 470V284c0-108 76-180 178-180s178 72 178 180v186Z"/></clipPath>
+              <clipPath id="storyMouthClip"><path d="M172 470V348c0-50 36-84 88-84s88 34 88 84v122Z"/></clipPath>
+            </defs>
+
+            <circle cx="430" cy="86" r="130" fill="#1a5060" opacity=".7"/>
+            <circle cx="430" cy="86" r="94" fill="none" stroke="#f7ead2" stroke-width="1.5" stroke-dasharray="2 10" opacity=".35"/>
+            <g fill="#f2b45a" opacity=".9">
+              <path d="M398 64c2 10 6 14 16 16-10 2-14 6-16 16-2-10-6-14-16-16 10-2 14-6 16-16Z"/>
+              <circle cx="464" cy="142" r="4"/>
+            </g>
+
+            <!-- trigo -->
+            <g>
+              <path d="M74 518C58 468 44 418 34 368" fill="none" stroke="#f2b45a" stroke-width="4" stroke-linecap="round"/>
+              <g fill="#f2b45a">
+                <ellipse cx="63" cy="464" rx="13" ry="6" transform="rotate(-66 63 464)"/>
+                <ellipse cx="55" cy="436" rx="13" ry="6" transform="rotate(-52 55 436)"/>
+                <ellipse cx="47" cy="410" rx="12" ry="5.5" transform="rotate(-66 47 410)"/>
+                <ellipse cx="40" cy="384" rx="11" ry="5" transform="rotate(-52 40 384)"/>
+                <ellipse cx="38" cy="362" rx="11" ry="5" transform="rotate(-18 38 362)"/>
+                <ellipse cx="80" cy="466" rx="12" ry="5.5" transform="rotate(26 80 466)" opacity=".8"/>
+                <ellipse cx="67" cy="438" rx="12" ry="5.5" transform="rotate(34 67 438)" opacity=".8"/>
+                <ellipse cx="57" cy="410" rx="11" ry="5" transform="rotate(22 57 410)" opacity=".8"/>
+                <ellipse cx="50" cy="384" rx="11" ry="5" transform="rotate(34 50 384)" opacity=".8"/>
+              </g>
+            </g>
+            <g>
+              <path d="M446 518C462 468 476 418 486 368" fill="none" stroke="#f2b45a" stroke-width="4" stroke-linecap="round"/>
+              <g fill="#f2b45a">
+                <ellipse cx="457" cy="464" rx="13" ry="6" transform="rotate(66 457 464)"/>
+                <ellipse cx="465" cy="436" rx="13" ry="6" transform="rotate(52 465 436)"/>
+                <ellipse cx="473" cy="410" rx="12" ry="5.5" transform="rotate(66 473 410)"/>
+                <ellipse cx="480" cy="384" rx="11" ry="5" transform="rotate(52 480 384)"/>
+                <ellipse cx="482" cy="362" rx="11" ry="5" transform="rotate(18 482 362)"/>
+                <ellipse cx="440" cy="466" rx="12" ry="5.5" transform="rotate(-26 440 466)" opacity=".8"/>
+                <ellipse cx="453" cy="438" rx="12" ry="5.5" transform="rotate(-34 453 438)" opacity=".8"/>
+                <ellipse cx="463" cy="410" rx="11" ry="5" transform="rotate(-22 463 410)" opacity=".8"/>
+                <ellipse cx="470" cy="384" rx="11" ry="5" transform="rotate(-34 470 384)" opacity=".8"/>
+              </g>
+            </g>
+
+            <ellipse cx="260" cy="540" rx="206" ry="18" fill="#081f27" opacity=".55"/>
+
+            <!-- cúpula do forno -->
+            <path d="M82 470V284c0-108 76-180 178-180s178 72 178 180v186Z" fill="url(#storyDomeGrad)"/>
+            <g clip-path="url(#storyDomeClip)" fill="none" stroke="#b56536" stroke-width="2" opacity=".32">
+              <path d="M74 300c60-96 124-136 186-136s126 40 186 136"/>
+              <path d="M70 356c40-58 102-92 190-92s150 34 190 92"/>
+              <path d="M70 412c40-36 100-56 190-56s150 20 190 56"/>
+              <path d="M180 116v364M260 104v378M340 116v364" opacity=".6"/>
+            </g>
+            <path d="M126 296c12-70 66-130 134-148" fill="none" stroke="#f9d29d" stroke-width="8" stroke-linecap="round" opacity=".55"/>
+
+            <!-- boca do forno -->
+            <path d="M154 470V342c0-60 44-98 106-98s106 38 106 98v128Z" fill="#f4c585"/>
+            <path d="M154 470V342c0-60 44-98 106-98s106 38 106 98v128" fill="none" stroke="#a3552d" stroke-width="3" opacity=".35"/>
+            <path d="M172 470V348c0-50 36-84 88-84s88 34 88 84v122Z" fill="#0b2832"/>
+            <g clip-path="url(#storyMouthClip)">
+              <ellipse cx="260" cy="450" rx="112" ry="76" fill="url(#storyGlow)"/>
+              <rect x="188" y="438" width="146" height="20" rx="10" fill="#7a3c1e"/>
+              <rect x="196" y="424" width="128" height="18" rx="9" fill="#9c5129" transform="rotate(-7 260 433)"/>
+              <circle cx="198" cy="448" r="8" fill="#c97a3c"/>
+              <circle cx="316" cy="443" r="7" fill="#b86a35"/>
+              <path d="M260 438c-34-22-29-58-2-96 3 26 24 38 24 64 14-12 20-28 18-48 30 34 36 68 2 88-14 8-28 6-42-8Z" fill="#ec7638"/>
+              <path d="M259 438c-19-14-16-36 0-58 3 18 16 26 14 42 9-7 12-17 11-28 16 19 17 38 0 48-8 5-17 4-25-4Z" fill="#f3a441"/>
+              <path d="M260 438c-10-8-8-20 0-32 3 10 9 14 8 23 5-4 7-9 6-15 9 10 9 21 0 26-4 3-9 3-14-2Z" fill="#fbe2a6"/>
+              <g fill="#f8c675">
+                <circle cx="226" cy="344" r="2.5"/><circle cx="294" cy="362" r="2"/>
+                <circle cx="276" cy="322" r="2"/><circle cx="238" cy="378" r="1.8"/>
+              </g>
+            </g>
+            <path d="M172 470V348c0-50 36-84 88-84s88 34 88 84v122" fill="none" stroke="#f2b45a" stroke-width="2.5" opacity=".45"/>
+
+            <!-- base -->
+            <rect x="56" y="468" width="408" height="52" rx="16" fill="#f7ead2"/>
+            <rect x="56" y="468" width="408" height="18" rx="9" fill="#fff6e3"/>
+            <path d="M92 498h336" stroke="#17495a" stroke-width="2" opacity=".15" stroke-linecap="round"/>
+            <g fill="#17495a" opacity=".22"><circle cx="122" cy="502" r="3"/><circle cx="398" cy="502" r="3"/></g>
+
+            <!-- ondas -->
+            <g fill="none" stroke="#f7ead2" stroke-width="3" stroke-linecap="round" opacity=".25">
+              <path d="M40 566c16-10 32-10 48 0s32 10 48 0 32-10 48 0 32 10 48 0 32-10 48 0 32 10 48 0 32-10 48 0 32 10 48 0 32-10 48 0"/>
+              <path d="M40 584c16-10 32-10 48 0s32 10 48 0 32-10 48 0 32 10 48 0 32-10 48 0 32 10 48 0 32-10 48 0 32 10 48 0 32-10 48 0"/>
+            </g>
+          </svg>
+          <div class="story-year">
+            <strong>2019</strong>
+            <span>o ano em que tudo começou</span>
+          </div>
+        </div>
+
+        <div class="story-copy">
+          <p class="kicker">Nossa história</p>
+          <h2 class="section-title" id="story-title">Duas irmãs, um forno a lenha e o mar logo ali.</h2>
+          <p class="story-lead">A Forno Marejá nasceu em 2019, eu e minha irmã, como uma padaria de bairro na beira da praia. Desde então, o pão de fermentação natural assado no forno a lenha é o nosso jeito de receber quem passa por aqui.</p>
+          <p>Tudo é feito com calma, do começo ao fim. É essa paciência que dá ao nosso pão marejá a casca grossa e o sabor de pão de verdade — o da casa, para levar quentinho e dividir à mesa.</p>
+          <ul class="pillars" role="list">
+            <li class="pillar">
+              <span class="pillar-icon" aria-hidden="true"><svg class="icon"><use href="#i-wheat"></use></svg></span>
+              <div>
+                <strong>Fermentação natural</strong>
+                <span>O pão cresce devagar, no seu tempo.</span>
+              </div>
+            </li>
+            <li class="pillar">
+              <span class="pillar-icon" aria-hidden="true"><svg class="icon"><use href="#i-flame"></use></svg></span>
+              <div>
+                <strong>Forno a lenha</strong>
+                <span>O calor do fogo em cada fornada.</span>
+              </div>
+            </li>
+            <li class="pillar">
+              <span class="pillar-icon" aria-hidden="true"><svg class="icon"><use href="#i-wave"></use></svg></span>
+              <div>
+                <strong>Beira da praia</strong>
+                <span>Um cantinho de bairro na Praia do Sossego.</span>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Cardápio ===== -->
+    <section class="section menu-section on-dark" id="cardapio" aria-labelledby="menu-title">
+      <div class="container">
+        <div class="menu-head">
+          <div>
+            <p class="kicker kicker--light">Cardápio</p>
+            <h2 class="section-title" id="menu-title">Do forno para a sua mesa.</h2>
+          </div>
+          <p class="menu-intro">Pães de fermentação natural, doces e bebidas para acompanhar. Escolha os seus favoritos e fale com a gente para encomendar.</p>
+        </div>
+
+        <div class="menu-grid">
+          <!-- Pães -->
+          <article class="menu-card menu-card--paes" aria-labelledby="cat-paes">
+            <div class="menu-card-top">
+              <span class="menu-icon" aria-hidden="true"><svg class="icon"><use href="#i-wheat"></use></svg></span>
+              <span class="menu-number" aria-hidden="true">01</span>
+            </div>
+            <h3 id="cat-paes">Pães</h3>
+            <p class="menu-sub">Para levar quentinho.</p>
+            <ul class="menu-list" role="list">
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Pão marejá</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 22,00</span>
+                </div>
+                <p class="item-desc"><span class="item-badge">O da casa</span> Casca grossa</p>
+              </li>
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Pão de campanha</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 24,50</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Baguete</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 9,00</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Focaccia de alecrim</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 18,00</span>
+                </div>
+                <p class="item-desc"><span class="item-only">Só sexta e sábado</span></p>
+              </li>
+            </ul>
+            <div class="menu-foot">
+              <p class="menu-note"><svg class="icon" aria-hidden="true"><use href="#i-wheat"></use></svg> Pão de fermentação natural, assado no forno a lenha.</p>
+            </div>
+          </article>
+
+          <!-- Doces -->
+          <article class="menu-card menu-card--doces" aria-labelledby="cat-doces">
+            <div class="menu-card-top">
+              <span class="menu-icon" aria-hidden="true"><svg class="icon"><use href="#i-heart"></use></svg></span>
+              <span class="menu-number" aria-hidden="true">02</span>
+            </div>
+            <h3 id="cat-doces">Doces</h3>
+            <p class="menu-sub">Para adoçar o dia.</p>
+            <ul class="menu-list" role="list">
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Bolo de fubá com goiabada</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 32,00</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Pão doce de coco</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 7,50</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Cookie de cacau</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 8,00</span>
+                </div>
+              </li>
+            </ul>
+            <div class="menu-foot">
+              <p class="menu-note menu-note--amber"><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg> Encomenda de bolo: avisar com 1 dia de antecedência.</p>
+            </div>
+          </article>
+
+          <!-- Bebidas -->
+          <article class="menu-card menu-card--bebidas" aria-labelledby="cat-bebidas">
+            <div class="menu-card-top">
+              <span class="menu-icon" aria-hidden="true"><svg class="icon"><use href="#i-coffee"></use></svg></span>
+              <span class="menu-number" aria-hidden="true">03</span>
+            </div>
+            <h3 id="cat-bebidas">Para beber</h3>
+            <p class="menu-sub">Para acompanhar.</p>
+            <ul class="menu-list" role="list">
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Café coado</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 6,00</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Café com leite</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 8,50</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="item-row">
+                  <h4 class="item-name">Suco de caju</h4>
+                  <span class="item-dots" aria-hidden="true"></span>
+                  <span class="item-price"><span class="currency">R$</span> 10,00</span>
+                </div>
+              </li>
+            </ul>
+            <div class="menu-foot">
+              <p class="menu-note"><svg class="icon" aria-hidden="true"><use href="#i-wave"></use></svg> Para beber com calma, olhando o mar.</p>
+            </div>
+          </article>
+        </div>
+
+        <div class="menu-cta">
+          <div class="menu-cta-copy">
+            <span class="menu-cta-icon" aria-hidden="true"><svg class="icon"><use href="#i-whatsapp"></use></svg></span>
+            <p>
+              <strong>Quer encomendar?</strong>
+              <span>Chame a gente no WhatsApp e combine os detalhes.</span>
+            </p>
+          </div>
+          <a class="btn btn-amber" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener">
+            <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+            Encomendar pelo WhatsApp
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Horário e endereço ===== -->
+    <section class="section visit" id="visite" aria-labelledby="visit-title">
+      <div class="container">
+        <div class="visit-head">
+          <div>
+            <p class="kicker">Planeje a visita</p>
+            <h2 class="section-title" id="visit-title">Passa na padaria?</h2>
+          </div>
+          <p class="visit-intro">A gente abre cedo, às 7h. Veja o melhor dia e venha buscar o seu pão quentinho.</p>
+        </div>
+
+        <div class="visit-grid">
+          <!-- Horário -->
+          <article class="hours-card" aria-labelledby="hours-title">
+            <div class="card-head">
+              <span class="card-icon" aria-hidden="true"><svg class="icon"><use href="#i-clock"></use></svg></span>
+              <h3 id="hours-title">Horário</h3>
+            </div>
+            <span class="status-pill" data-status-pill>
+              <span class="status-dot" aria-hidden="true"></span>
+              <span data-status-text>Terça a domingo, a partir das 7h</span>
+            </span>
+            <ul class="hours-list" role="list">
+              <li data-days="2 3 4 5">
+                <span class="hours-day">Terça a sexta <span class="today-tag" hidden>hoje</span></span>
+                <span class="hours-time">7h às 19h</span>
+              </li>
+              <li data-days="6">
+                <span class="hours-day">Sábado <span class="today-tag" hidden>hoje</span></span>
+                <span class="hours-time">7h às 14h</span>
+              </li>
+              <li data-days="0">
+                <span class="hours-day">Domingo <span class="today-tag" hidden>hoje</span></span>
+                <span class="hours-time">7h às 12h</span>
+              </li>
+              <li data-days="1" class="is-closed">
+                <span class="hours-day">Segunda <span class="today-tag" hidden>hoje</span></span>
+                <span class="hours-time">Fechado</span>
+              </li>
+            </ul>
+            <p class="hours-foot"><svg class="icon" aria-hidden="true"><use href="#i-flame"></use></svg> <span><strong>Forno aceso</strong> de terça a domingo, a partir das 7h.</span></p>
+          </article>
+
+          <!-- Endereço -->
+          <article class="place-card" aria-labelledby="place-title">
+            <div class="map-wrap">
+              <svg class="map-svg" viewBox="0 0 640 280" role="img" aria-labelledby="map-title map-desc">
+                <title id="map-title">Mapa ilustrativo da localização</title>
+                <desc id="map-desc">Ilustração de um mapa com a Rua das Gaivotas e um alfinete marcando o número 118, perto do mar.</desc>
+                <defs>
+                  <clipPath id="mapClip"><rect width="640" height="280"/></clipPath>
+                  <path id="mapStreetPath" d="M-20 224C120 228 230 200 332 168C436 136 530 114 660 100"/>
+                </defs>
+                <g clip-path="url(#mapClip)">
+                  <rect width="640" height="280" fill="#0e3542"/>
+                  <circle cx="566" cy="44" r="38" fill="#f2b45a" opacity=".18"/>
+                  <g opacity=".92">
+                    <rect x="52" y="34" width="78" height="52" rx="11" fill="#19505f"/>
+                    <rect x="64" y="46" width="16" height="15" rx="4" fill="#f2b45a" opacity=".5"/>
+                    <rect x="90" y="46" width="16" height="15" rx="4" fill="#f2b45a" opacity=".3"/>
+                    <rect x="152" y="20" width="92" height="58" rx="11" fill="#1b5666"/>
+                    <rect x="166" y="33" width="18" height="15" rx="4" fill="#f2b45a" opacity=".42"/>
+                    <rect x="194" y="33" width="18" height="15" rx="4" fill="#f2b45a" opacity=".28"/>
+                    <rect x="464" y="20" width="72" height="44" rx="11" fill="#1a5261"/>
+                    <rect x="476" y="32" width="16" height="14" rx="4" fill="#f2b45a" opacity=".4"/>
+                    <circle cx="598" cy="158" r="28" fill="#1c5867"/>
+                    <circle cx="598" cy="158" r="10" fill="#f2b45a" opacity=".35"/>
+                    <circle cx="62" cy="150" r="26" fill="#1b5362"/>
+                    <circle cx="62" cy="150" r="9" fill="#8cbab4" opacity=".45"/>
+                  </g>
+
+                  <!-- mar e faixa de areia -->
+                  <path d="M0 244c80 14 160 8 236-8 110-24 190-38 270-46 56-6 94-6 134-2v92H0Z" fill="#2f7b85"/>
+                  <path d="M0 262c90 12 170 2 250-10 100-15 190-32 270-36 50-3 86-2 120 6v58H0Z" fill="#17495a"/>
+                  <path d="M0 244c80 14 160 8 236-8 110-24 190-38 270-46 56-6 94-6 134-2" fill="none" stroke="#f2d8a7" stroke-width="9" opacity=".85"/>
+                  <g fill="none" stroke="#f7ead2" stroke-width="2.5" stroke-linecap="round" opacity=".5">
+                    <path d="M70 262c8-6 16-6 24 0s16 6 24 0"/>
+                    <path d="M430 244c8-6 16-6 24 0s16 6 24 0"/>
+                    <path d="M520 258c8-6 16-6 24 0s16 6 24 0"/>
+                    <path d="M250 266c8-6 16-6 24 0s16 6 24 0"/>
+                  </g>
+
+                  <!-- rua -->
+                  <use href="#mapStreetPath" fill="none" stroke="#0a2731" stroke-width="46" stroke-linecap="round" opacity=".55"/>
+                  <use href="#mapStreetPath" fill="none" stroke="#f3e4c8" stroke-width="42" stroke-linecap="round"/>
+                  <use href="#mapStreetPath" fill="none" stroke="#17495a" stroke-width="2.2" stroke-dasharray="10 12" opacity=".42"/>
+                  <text font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="12.5" font-weight="700" letter-spacing="2" fill="#17495a" stroke="#f3e4c8" stroke-width="6" stroke-linejoin="round" paint-order="stroke" opacity=".9">
+                    <textPath href="#mapStreetPath" startOffset="8%">RUA DAS GAIVOTAS</textPath>
+                  </text>
+
+                  <!-- alfinete -->
+                  <ellipse cx="332" cy="176" rx="26" ry="7" fill="#0a2731" opacity=".45"/>
+                  <path d="M332 70c-25 0-45 19-45 43 0 31 45 68 45 68s45-37 45-68c0-24-20-43-45-43Z" fill="#f2b45a" stroke="#fff6e3" stroke-width="4"/>
+                  <circle cx="332" cy="113" r="23" fill="#17495a"/>
+                  <text x="332" y="118.5" text-anchor="middle" font-family="Inter, 'Segoe UI', Arial, sans-serif" font-size="15" font-weight="800" fill="#fff6e3">118</text>
+                </g>
+              </svg>
+            </div>
+            <div class="place-body">
+              <p class="kicker kicker--light">Onde fica</p>
+              <h3 id="place-title">Rua das Gaivotas, 118</h3>
+              <address>
+                <p>Praia do Sossego</p>
+              </address>
+              <div class="place-actions">
+                <a class="btn btn-light" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener">
+                  <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+                  Chamar no WhatsApp
+                </a>
+                <span class="place-note"><svg class="icon" aria-hidden="true"><use href="#i-wave"></use></svg> pertinho do mar</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Chamada final ===== -->
+    <section class="cta-section" aria-labelledby="cta-title">
+      <div class="container">
+        <div class="cta-card">
+          <svg class="cta-deco" viewBox="0 0 320 320" aria-hidden="true">
+            <g fill="none" stroke="currentColor" stroke-width="3">
+              <circle cx="160" cy="160" r="154"/>
+              <circle cx="160" cy="160" r="112"/>
+              <circle cx="160" cy="160" r="70"/>
+              <path d="M-20 208c30-22 60-22 90 0s60 22 90 0 60-22 90 0 60 22 90 0" stroke-linecap="round"/>
+              <path d="M-20 238c30-22 60-22 90 0s60 22 90 0 60-22 90 0 60 22 90 0" stroke-linecap="round"/>
+            </g>
+          </svg>
+          <div class="cta-copy">
+            <p class="kicker">Encomendas e recados</p>
+            <h2 id="cta-title">Quer garantir seu pão ou encomendar um bolo?</h2>
+            <p>Chame a gente no WhatsApp. Para encomenda de bolo, é só avisar com 1 dia de antecedência.</p>
+          </div>
+          <div class="cta-action">
+            <a class="btn btn-dark btn-lg" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener">
+              <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+              Chamar no WhatsApp
+            </a>
+            <a class="cta-phone" href="tel:+5500900000118">(00) 90000-0118</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== Rodapé ===== -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="footer-brand-top" href="#topo" aria-label="Forno Marejá — voltar ao início">
+            <img src="marca/icone.svg" width="52" height="52" alt="">
+            <span>Forno Marejá</span>
+          </a>
+          <p>Padaria de bairro na beira da praia. Pão de fermentação natural, assado no forno a lenha desde 2019.</p>
+        </div>
+
+        <nav aria-label="Navegação do rodapé">
+          <h3 class="footer-title">Explore</h3>
+          <ul class="footer-list" role="list">
+            <li><a href="#cardapio">Cardápio</a></li>
+            <li><a href="#historia">Nossa história</a></li>
+            <li><a href="#visite">Horário e endereço</a></li>
+            <li><a href="#topo">Voltar ao início</a></li>
+          </ul>
+        </nav>
+
+        <div>
+          <h3 class="footer-title">Fale com a gente</h3>
+          <ul class="footer-list" role="list">
+            <li>
+              <a href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener">
+                <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>(00) 90000-0118
+              </a>
+            </li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-pin"></use></svg>Rua das Gaivotas, 118 · Praia do Sossego</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>Ter–sex 7h–19h · Sáb 7h–14h · Dom 7h–12h</li>
+            <li><svg class="icon" aria-hidden="true"><use href="#i-heart"></use></svg>Encomenda de bolo com 1 dia de antecedência</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p>© <span id="ano">2026</span> Forno Marejá. Feito com fermento, fogo e calma.</p>
+        <a class="back-top" href="#topo">Voltar ao topo <svg class="icon" aria-hidden="true"><use href="#i-arrow-up"></use></svg></a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Botão flutuante de WhatsApp -->
+  <a class="whatsapp-float" href="https://wa.me/5500900000118?text=Ol%C3%A1%2C%20Forno%20Marej%C3%A1%21%20Gostaria%20de%20fazer%20uma%20encomenda." target="_blank" rel="noopener" aria-label="Chamar a Forno Marejá no WhatsApp (abre em nova aba)">
+    <svg class="icon" aria-hidden="true"><use href="#i-whatsapp"></use></svg>
+  </a>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* Cabeçalho com sombra ao rolar */
+      var header = document.querySelector('.site-header');
+      function updateHeader() {
+        if (header) header.classList.toggle('is-scrolled', window.scrollY > 8);
+      }
+      updateHeader();
+      window.addEventListener('scroll', updateHeader, { passive: true });
+
+      /* Menu mobile */
+      var toggle = document.getElementById('menu-toggle');
+      var menu = document.getElementById('menu-mobile');
+      var scrim = document.getElementById('menu-scrim');
+
+      function setMenu(open) {
+        if (!toggle || !menu || !scrim) return;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.setAttribute('aria-label', open ? 'Fechar menu' : 'Abrir menu');
+        menu.hidden = !open;
+        scrim.hidden = !open;
+        document.body.classList.toggle('menu-open', open);
+      }
+
+      if (toggle && menu && scrim) {
+        toggle.addEventListener('click', function () {
+          setMenu(toggle.getAttribute('aria-expanded') !== 'true');
+        });
+        scrim.addEventListener('click', function () { setMenu(false); });
+        menu.querySelectorAll('a').forEach(function (link) {
+          link.addEventListener('click', function () { setMenu(false); });
+        });
+        document.addEventListener('keydown', function (event) {
+          if (event.key === 'Escape' && toggle.getAttribute('aria-expanded') === 'true') {
+            setMenu(false);
+            toggle.focus();
+          }
+        });
+        window.addEventListener('resize', function () {
+          if (window.innerWidth > 980 && toggle.getAttribute('aria-expanded') === 'true') setMenu(false);
+        });
+      }
+
+      /* Horário de funcionamento */
+      var schedule = {
+        0: { open: 7 * 60, close: 12 * 60, label: 'domingo' },
+        2: { open: 7 * 60, close: 19 * 60, label: 'terça' },
+        3: { open: 7 * 60, close: 19 * 60, label: 'quarta' },
+        4: { open: 7 * 60, close: 19 * 60, label: 'quinta' },
+        5: { open: 7 * 60, close: 19 * 60, label: 'sexta' },
+        6: { open: 7 * 60, close: 14 * 60, label: 'sábado' }
+      };
+
+      function nextOpenDay(fromDay) {
+        for (var i = 1; i <= 7; i++) {
+          var day = (fromDay + i) % 7;
+          if (schedule[day]) return schedule[day];
+        }
+        return schedule[2];
+      }
+
+      var now = new Date();
+      var today = now.getDay();
+      var minutes = now.getHours() * 60 + now.getMinutes();
+      var todaySchedule = schedule[today];
+      var isOpen = false;
+      var statusText = '';
+
+      if (todaySchedule) {
+        if (minutes >= todaySchedule.open && minutes < todaySchedule.close) {
+          isOpen = true;
+          statusText = 'Aberto agora · fecha às ' + (todaySchedule.close / 60) + 'h';
+        } else if (minutes < todaySchedule.open) {
+          statusText = 'Fechado agora · abre hoje às ' + (todaySchedule.open / 60) + 'h';
+        } else {
+          var nextAfterToday = nextOpenDay(today);
+          statusText = 'Fechado agora · abre ' + nextAfterToday.label + ' às ' + (nextAfterToday.open / 60) + 'h';
+        }
+      } else {
+        var nextAfterClosed = nextOpenDay(today);
+        statusText = 'Fechado hoje · abre ' + nextAfterClosed.label + ' às ' + (nextAfterClosed.open / 60) + 'h';
+      }
+
+      document.querySelectorAll('[data-status-text]').forEach(function (el) {
+        el.textContent = statusText;
+      });
+      document.querySelectorAll('[data-status-pill]').forEach(function (pill) {
+        pill.classList.toggle('is-open', isOpen);
+        pill.classList.toggle('is-closed', !isOpen);
+      });
+
+      /* Destaque do dia atual na lista de horários */
+      document.querySelectorAll('.hours-list li').forEach(function (item) {
+        var days = (item.getAttribute('data-days') || '').split(' ').map(Number);
+        var isToday = days.indexOf(today) !== -1;
+        item.classList.toggle('is-today', isToday);
+        if (isToday) item.setAttribute('aria-current', 'date');
+        var tag = item.querySelector('.today-tag');
+        if (tag) tag.hidden = !isToday;
+      });
+
+      /* Ano no rodapé */
+      var year = document.getElementById('ano');
+      if (year) year.textContent = String(new Date().getFullYear());
+    })();
+  </script>
+</body>
+</html>

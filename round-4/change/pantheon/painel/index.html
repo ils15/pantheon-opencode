@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Painel · Forno Marejá</title>
+<link rel="icon" href="data:,">
+<style>
+body{margin:0;font:16px/1.45 system-ui,sans-serif;background:#f6f2ea;color:#1d2b30}main,header{max-width:1100px;margin:auto;padding:16px}
+header{display:flex;justify-content:space-between;align-items:center}button,select,input{font:inherit;padding:10px 14px;border-radius:8px;border:1px solid #17495a;background:#fff}
+button.go{background:#17495a;color:#fff}#lista{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}article{background:#fff;border-radius:12px;padding:14px;overflow-wrap:anywhere}
+#entrada{display:grid;gap:10px;max-width:320px}label{display:grid}[role=alert]{color:#9c1c1c;font-weight:600;min-height:1.5em}h2{margin:0}[hidden]{display:none!important}
+</style>
+<header><b>Forno Marejá · Painel</b><button id="sair" hidden>Sair</button></header>
+<main><p role="alert" id="aviso"></p>
+<form id="entrada"><label>E-mail<input name="email" type="email" required></label><label>Senha<input name="senha" type="password" required></label><button class="go">Entrar</button></form>
+<section id="pedidos" hidden><p><label>Filtro<select id="filtro"></select></label></p><div id="lista"></div></section></main>
+<script type="module">
+const $=(id)=>document.getElementById(id),NOMES={recebido:'Recebido',preparando:'Preparando',pronto:'Pronto',entregue:'Entregue',cancelado:'Cancelado'}
+const ACAO={recebido:['preparando','Preparar'],preparando:['pronto','Marcar pronto'],pronto:['entregue','Entregar']}
+let token=localStorage.getItem('painel'),pedidos=[]
+$('filtro').append(...[['','Todos'],...Object.entries(NOMES)].map(([v,t])=>new Option(t,v)))
+const avisa=(t='')=>{$('aviso').textContent=t}
+const el=(tag,text,attrs={})=>Object.assign(document.createElement(tag),{textContent:text},attrs)
+async function api(method,path,body){
+  let r
+  try{r=await fetch(path,{method,headers:{'content-type':'application/json',authorization:`Bearer ${token}`},body:body&&JSON.stringify(body)})}catch{throw Error('Sem conexão com a API. Tente de novo.')}
+  const data=await r.json().catch(()=>({}))
+  if(r.status===401&&path!=='/api/login'){sair();throw Error('Entre de novo.')}
+  if(!r.ok)throw Error(data.erro??'Algo deu errado.')
+  return data
+}
+function sair(){token=null;localStorage.removeItem('painel');pedidos=[];tela()}
+function tela(){
+  $('entrada').hidden=$('sair').hidden=false;$('entrada').hidden=!!token;$('sair').hidden=$('pedidos').hidden=!token
+  $('lista').replaceChildren(...pedidos.filter(p=>!$('filtro').value||p.situacao===$('filtro').value).map(p=>{
+    const dinheiro=(c)=>(c/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+    const a=el('article','');a.append(el('h2',`Pedido ${p.id}`),el('p',p.cliente.nome),el('p',p.itens.map(i=>`${i.quantidade} × ${i.nome}`).join(', ')),el('p',p.observacao??''),el('p',`Cupom: ${p.cupom??'nenhum'}`),el('p',`Desconto: ${dinheiro(p.descontoCentavos??0)}`),el('p',dinheiro(p.totalCentavos)),el('p',NOMES[p.situacao]))
+    const [vai,nome]=ACAO[p.situacao]??[];if(vai)a.append(el('button',nome,{className:'go',onclick:()=>troca(p.id,vai)}))
+    if(['recebido','preparando'].includes(p.situacao))a.append(el('button','Cancelar',{onclick:()=>confirm(`Cancelar o pedido ${p.id}?`)&&troca(p.id,'cancelado')}))
+    return a}))
+}
+async function busca(){pedidos=await api('GET','/api/pedidos');tela()}
+async function troca(id,situacao){avisa();try{await api('PATCH',`/api/pedidos/${id}`,{situacao})}catch(e){avisa(e.message)}await busca().catch(e=>avisa(e.message))}
+$('filtro').onchange=tela;$('sair').onclick=()=>{avisa();sair()}
+$('entrada').onsubmit=async(e)=>{e.preventDefault();avisa();const f=new FormData(e.target)
+  try{const r=await api('POST','/api/login',Object.fromEntries(f));if(r.usuario.papel!=='equipe')throw Error('Só a equipe entra no painel.');token=r.token;localStorage.setItem('painel',token);await busca()}catch(e){avisa(e.message)}}
+tela();if(token)busca().catch(e=>avisa(e.message));setInterval(()=>token&&busca().catch(()=>{}),10000)
+</script>

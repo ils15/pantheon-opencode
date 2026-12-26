@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#17495a" />
+    <title>Painel da equipe · Forno Marejá</title>
+    <link rel="icon" href="/marca/icone.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="estilo.css" />
+  </head>
+  <body>
+    <main id="tela-entrada" class="tela-entrada">
+      <section class="cartao-entrada" aria-labelledby="titulo-entrada">
+        <img class="logo-entrada" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+        <h1 id="titulo-entrada">Painel da equipe</h1>
+        <p class="ajuda">Entre com a conta da equipe para acompanhar os pedidos do balcão.</p>
+
+        <form id="form-entrada" novalidate>
+          <div class="campo">
+            <label for="email">E-mail</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="username"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+          </div>
+
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <input
+              id="senha"
+              name="senha"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <p id="erro-entrada" class="mensagem-erro" role="alert" hidden></p>
+
+          <button id="botao-entrar" class="botao primario largo" type="submit">Entrar</button>
+        </form>
+      </section>
+    </main>
+
+    <div id="tela-painel" class="aplicacao" hidden>
+      <header class="cabecalho">
+        <div class="marca">
+          <img src="/marca/logo.svg" alt="Forno Marejá" width="220" height="48" />
+        </div>
+        <div class="usuario">
+          <span id="nome-usuario" class="nome-usuario"></span>
+          <button id="botao-sair" class="botao claroSobreEscuro" type="button">Sair</button>
+        </div>
+      </header>
+
+      <main class="conteudo">
+        <div class="topo-lista">
+          <h1 id="titulo-pedidos" class="titulo-pagina" tabindex="-1">Pedidos</h1>
+          <button id="botao-atualizar" class="botao sutil" type="button">Atualizar</button>
+        </div>
+
+        <div id="filtros" class="filtros" role="group" aria-label="Filtrar pedidos">
+          <button type="button" class="filtro" data-filtro="todos" aria-pressed="true">Todos</button>
+          <button type="button" class="filtro" data-filtro="recebido" aria-pressed="false">Recebido</button>
+          <button type="button" class="filtro" data-filtro="preparando" aria-pressed="false">Preparando</button>
+          <button type="button" class="filtro" data-filtro="pronto" aria-pressed="false">Pronto</button>
+          <button type="button" class="filtro" data-filtro="entregue" aria-pressed="false">Entregue</button>
+          <button type="button" class="filtro" data-filtro="cancelado" aria-pressed="false">Cancelado</button>
+        </div>
+
+        <div id="aviso" class="aviso" role="alert" hidden>
+          <span id="aviso-texto"></span>
+          <button id="fechar-aviso" class="aviso-fechar" type="button" aria-label="Fechar aviso">×</button>
+        </div>
+
+        <p id="carregando" class="estado-vazio" role="status">Carregando pedidos…</p>
+        <p id="vazio" class="estado-vazio" hidden></p>
+
+        <section id="lista-pedidos" class="grade-pedidos" aria-label="Pedidos"></section>
+      </main>
+    </div>
+
+    <template id="modelo-pedido">
+      <article class="pedido">
+        <header class="pedido-topo">
+          <h2 class="pedido-numero"></h2>
+          <div class="pedido-meta">
+            <time class="pedido-hora"></time>
+            <span class="situacao"></span>
+          </div>
+        </header>
+
+        <p class="pedido-cliente"><span class="rotulo">Cliente:</span> <span class="cliente-nome"></span></p>
+
+        <ul class="pedido-itens"></ul>
+
+        <p class="pedido-observacao"><span class="rotulo">Observação:</span> <span class="observacao-texto"></span></p>
+
+        <footer class="pedido-rodape">
+          <p class="pedido-total"><span class="rotulo">Total</span> <strong class="total-valor"></strong></p>
+          <div class="pedido-acoes"></div>
+        </footer>
+      </article>
+    </template>
+
+    <dialog id="dialogo-cancelar" class="dialogo" aria-labelledby="titulo-cancelar">
+      <h2 id="titulo-cancelar">Cancelar pedido?</h2>
+      <p id="texto-cancelar"></p>
+      <div class="acoes-dialogo">
+        <button id="voltar-cancelar" class="botao sutil" type="button">Voltar</button>
+        <button id="confirmar-cancelar" class="botao perigo" type="button">Cancelar pedido</button>
+      </div>
+    </dialog>
+
+    <script src="app.js" defer></script>
+  </body>
+</html>

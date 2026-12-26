@@ -1,0 +1,34 @@
+{
+  "id": "/app/",
+  "name": "Forno Marejá",
+  "short_name": "Forno Marejá",
+  "description": "Cardápio e encomendas da padaria Forno Marejá.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#fbf4e6",
+  "theme_color": "#17495a",
+  "icons": [
+    {
+      "src": "/marca/icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/marca/icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/marca/icone.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

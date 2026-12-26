@@ -1,0 +1,401 @@
+:root {
+  --azul: #17495a;
+  --azul-forte: #0f3441;
+  --azul-luz: #e4eef2;
+  --mel: #f2b45a;
+  --creme: #f7ead2;
+  --fundo: #f6efe3;
+  --papel: #fffdf9;
+  --tinta: #1b2a31;
+  --tinta-suave: #4c5d64;
+  --borda: #ddd0ba;
+  --borda-campo: #7b8d94;
+  --vermelho: #9c251b;
+  --vermelho-fundo: #fdecea;
+  --raio: 14px;
+  --sombra: 0 1px 2px rgba(23, 73, 90, .08), 0 8px 22px rgba(23, 73, 90, .08);
+  --fonte: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html { -webkit-text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  font-family: var(--fonte);
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--tinta);
+  background: var(--fundo);
+}
+
+[hidden] { display: none !important; }
+
+h1, h2, p, ul { margin: 0; }
+
+button, input { font: inherit; color: inherit; }
+
+button { cursor: pointer; }
+
+:focus-visible { outline: 3px solid #0c6b86; outline-offset: 2px; }
+
+/* ---------- Topo ---------- */
+
+.topo {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  padding: 10px clamp(16px, 4vw, 40px);
+  background: var(--creme);
+  border-bottom: 1px solid var(--borda);
+}
+
+.logo { display: block; height: 46px; width: auto; }
+
+.topo-acoes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.usuario {
+  font-weight: 600;
+  color: var(--azul);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Conteúdo ---------- */
+
+.conteudo {
+  width: 100%;
+  max-width: 1560px;
+  margin: 0 auto;
+  padding: clamp(18px, 3vw, 32px) clamp(16px, 4vw, 40px) 56px;
+}
+
+/* ---------- Botões ---------- */
+
+.botao {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 10px 20px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.2;
+  background: transparent;
+  transition: background-color .12s ease, border-color .12s ease, color .12s ease;
+  touch-action: manipulation;
+}
+
+.botao[aria-disabled="true"] {
+  opacity: .55;
+  cursor: progress;
+}
+
+.botao-principal { background: var(--azul); color: #fff; }
+.botao-principal:hover:not([aria-disabled="true"]) { background: var(--azul-forte); }
+
+.botao-claro { color: var(--azul); border-color: var(--azul); }
+.botao-claro:hover:not([aria-disabled="true"]) { background: rgba(23, 73, 90, .08); }
+
+.botao-perigo { color: var(--vermelho); border-color: currentColor; }
+.botao-perigo:hover:not([aria-disabled="true"]) { background: var(--vermelho-fundo); }
+
+.botao-largo { width: 100%; margin-top: 20px; min-height: 52px; font-size: 1.05rem; }
+
+/* ---------- Entrada ---------- */
+
+.entrada {
+  max-width: 430px;
+  margin: clamp(16px, 7vh, 72px) auto 0;
+  background: var(--papel);
+  border: 1px solid var(--borda);
+  border-radius: 18px;
+  padding: clamp(22px, 4vw, 34px);
+  box-shadow: var(--sombra);
+}
+
+.entrada h1 {
+  font-size: 1.65rem;
+  color: var(--azul);
+  letter-spacing: -.01em;
+}
+
+.subtitulo {
+  margin-top: 6px;
+  color: var(--tinta-suave);
+}
+
+.campo { margin-top: 18px; }
+
+.campo label {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 700;
+  color: var(--azul);
+}
+
+.campo input {
+  width: 100%;
+  min-height: 50px;
+  padding: 10px 14px;
+  border: 2px solid var(--borda-campo);
+  border-radius: 10px;
+  background: #fff;
+  font-size: 1.05rem;
+}
+
+.campo input:focus {
+  border-color: var(--azul);
+  outline: 3px solid #0c6b86;
+  outline-offset: 1px;
+}
+
+#entrada-erro { margin-top: 16px; }
+
+/* ---------- Avisos ---------- */
+
+.aviso {
+  padding: 12px 14px;
+  border-radius: 10px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.aviso-erro {
+  background: var(--vermelho-fundo);
+  border: 1px solid #e0a49d;
+  color: #7a1d15;
+}
+
+#painel-aviso { margin-bottom: 16px; }
+
+/* ---------- Painel ---------- */
+
+.painel-cabecalho {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.painel-cabecalho h1 {
+  font-size: 1.55rem;
+  color: var(--azul);
+}
+
+.atualizado {
+  color: var(--tinta-suave);
+  font-size: .92rem;
+}
+
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.filtro {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 2px solid var(--borda-campo);
+  background: var(--papel);
+  color: var(--tinta);
+  font-weight: 600;
+}
+
+.filtro:hover { border-color: var(--azul); }
+
+.filtro[aria-pressed="true"] {
+  background: var(--azul);
+  border-color: var(--azul);
+  color: #fff;
+}
+
+/* ---------- Grade de pedidos ---------- */
+
+.grade-pedidos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  gap: 18px;
+  align-items: start;
+}
+
+.pedido {
+  --situacao: var(--azul);
+  --situacao-fundo: var(--azul-luz);
+  display: flex;
+  flex-direction: column;
+  background: var(--papel);
+  border: 1px solid var(--borda);
+  border-top: 6px solid var(--situacao);
+  border-radius: var(--raio);
+  box-shadow: var(--sombra);
+  padding: 16px 18px 18px;
+}
+
+.pedido[data-situacao="recebido"] { --situacao: #236b93; --situacao-fundo: #e6f1f8; }
+.pedido[data-situacao="preparando"] { --situacao: #8a5200; --situacao-fundo: #fff0d3; }
+.pedido[data-situacao="pronto"] { --situacao: #1d6a43; --situacao-fundo: #e2f3e8; }
+.pedido[data-situacao="entregue"] { --situacao: #4c5d64; --situacao-fundo: #eceff1; }
+.pedido[data-situacao="cancelado"] { --situacao: #9c251b; --situacao-fundo: #fdecea; }
+
+.pedido-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pedido-titulo {
+  font-size: 1.3rem;
+  color: var(--azul);
+  border-radius: 4px;
+}
+
+.selo {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--situacao-fundo);
+  color: var(--situacao);
+  font-size: .9rem;
+  font-weight: 800;
+  letter-spacing: .01em;
+  white-space: nowrap;
+}
+
+.pedido-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.pedido-cliente { overflow-wrap: anywhere; }
+
+.pedido-cliente .rotulo,
+.pedido-observacao .rotulo {
+  color: var(--tinta-suave);
+  font-weight: 600;
+}
+
+.pedido-quando {
+  color: var(--tinta-suave);
+  font-size: .9rem;
+  white-space: nowrap;
+}
+
+.pedido-itens {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+
+.pedido-itens li {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 0;
+  border-top: 1px dashed #e4d9c6;
+}
+
+.pedido-itens li:first-child { border-top: 0; }
+
+.item-qtd {
+  flex: 0 0 auto;
+  min-width: 2.4em;
+  font-weight: 800;
+  color: var(--azul);
+  font-variant-numeric: tabular-nums;
+}
+
+.item-nome { overflow-wrap: anywhere; }
+
+.pedido-observacao {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-left: 4px solid var(--mel);
+  background: #fff7e7;
+  border-radius: 0 8px 8px 0;
+  overflow-wrap: anywhere;
+}
+
+.pedido-rodape {
+  margin-top: auto;
+  padding-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pedido-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--tinta-suave);
+  font-weight: 600;
+}
+
+.pedido-total strong {
+  color: var(--azul);
+  font-size: 1.35rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pedido-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.pedido-acoes .botao { flex: 1 1 auto; }
+
+.vazio {
+  margin-top: 4px;
+  padding: 44px 16px;
+  text-align: center;
+  color: var(--tinta-suave);
+  background: var(--papel);
+  border: 1px dashed #c9bba4;
+  border-radius: var(--raio);
+  font-size: 1.05rem;
+}
+
+/* ---------- Telas menores (tablet em pé, celular) ---------- */
+
+@media (max-width: 620px) {
+  body { font-size: 16px; }
+  .logo { height: 38px; }
+  .entrada { margin-top: 16px; }
+  .pedido-titulo { font-size: 1.2rem; }
+  .pedido-total strong { font-size: 1.25rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}

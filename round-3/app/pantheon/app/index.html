@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Forno Marejá</title>
+    <meta name="description" content="Padaria Forno Marejá: veja o cardápio, monte o carrinho e faça seu pedido." />
+    <meta name="theme-color" content="#17495a" />
+    <link rel="manifest" href="/app/manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="/app/icone-192.png" />
+    <link rel="apple-touch-icon" href="/app/icone-192.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Forno Marejá" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="stylesheet" href="/app/estilos.css" />
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' }).catch(function () {})
+      }
+    </script>
+    <script src="/app/app.js" defer></script>
+  </head>
+  <body>
+    <div id="app" aria-busy="true">
+      <p class="carregando">Carregando…</p>
+    </div>
+    <noscript>
+      <p class="carregando">Este app precisa de JavaScript ligado para mostrar o cardápio e os pedidos.</p>
+    </noscript>
+  </body>
+</html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17495a" />
+    <title>Painel da equipe — Forno Marejá</title>
+    <link rel="icon" href="/marca/icone.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/marca/icone-192.png" />
+    <link rel="manifest" href="/painel/manifest.webmanifest" />
+    <link rel="stylesheet" href="/painel/estilo.css" />
+  </head>
+  <body>
+    <main id="tela-login" class="login">
+      <form id="form-login" class="cartao-login" novalidate>
+        <img class="logo-login" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+        <h1>Painel da equipe</h1>
+        <p class="ajuda">Entre com a conta da equipe para acompanhar os pedidos.</p>
+
+        <div class="campo">
+          <label for="email">E-mail</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            inputmode="email"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            required
+          />
+        </div>
+
+        <div class="campo">
+          <label for="senha">Senha</label>
+          <input
+            id="senha"
+            name="senha"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+        </div>
+
+        <p id="erro-login" class="mensagem-erro" role="alert" hidden></p>
+
+        <button id="botao-entrar" class="botao botao-principal botao-largo" type="submit">
+          Entrar
+        </button>
+      </form>
+    </main>
+
+    <div id="tela-painel" class="painel" hidden>
+      <header class="topo">
+        <div class="topo-conteudo">
+          <img class="logo-topo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+          <div class="usuario-area">
+            <span id="nome-usuario" class="nome-usuario"></span>
+            <button id="botao-sair" class="botao botao-contorno" type="button">Sair</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="conteudo">
+        <div class="barra-pedidos">
+          <div>
+            <h1 class="titulo-pagina">Pedidos</h1>
+          </div>
+          <button id="botao-atualizar" class="botao botao-contorno" type="button">
+            Atualizar
+          </button>
+        </div>
+
+        <nav id="filtros" class="filtros" aria-label="Filtrar pedidos por situação"></nav>
+
+        <div id="alerta" class="alerta" role="alert" hidden>
+          <span id="alerta-texto"></span>
+          <button id="alerta-fechar" class="alerta-fechar" type="button" aria-label="Fechar aviso">
+            ×
+          </button>
+        </div>
+
+        <p id="carregando" class="aviso-vazio" hidden>Carregando pedidos…</p>
+        <p id="sem-pedidos" class="aviso-vazio" hidden>Nenhum pedido para mostrar.</p>
+
+        <div id="lista-pedidos" class="grade-pedidos" aria-busy="false"></div>
+      </div>
+    </div>
+
+    <dialog id="dialogo-cancelar" class="dialogo" aria-labelledby="dialogo-titulo">
+      <div class="dialogo-conteudo">
+        <h2 id="dialogo-titulo">Cancelar pedido?</h2>
+        <p id="dialogo-texto"></p>
+        <div class="dialogo-acoes">
+          <button id="dialogo-voltar" class="botao botao-contorno" type="button">Voltar</button>
+          <button id="dialogo-confirmar" class="botao botao-perigo" type="button">
+            Confirmar cancelamento
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <noscript>
+      <p class="noscript">Este painel precisa de JavaScript para funcionar.</p>
+    </noscript>
+
+    <script type="module" src="/painel/app.js"></script>
+  </body>
+</html>

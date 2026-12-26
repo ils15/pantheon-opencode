@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forno Marejá — Padaria artesanal na beira da praia</title>
+  <meta name="description" content="Forno Marejá: padaria de bairro na beira da praia. Pão de fermentação natural assado em forno a lenha, desde 2019. Veja o cardápio, horário e endereço.">
+  <meta name="theme-color" content="#17495a">
+  <meta property="og:title" content="Forno Marejá — Pão de verdade, assado na beira da praia">
+  <meta property="og:description" content="Pão de fermentação natural, assado em forno a lenha. Cardápio, horário e endereço da Forno Marejá.">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/svg+xml" href="marca/icone.svg">
+  <link rel="apple-touch-icon" href="marca/icone-192.png">
+  <link rel="stylesheet" href="estilo.css">
+  <script>document.documentElement.classList.add('js');</script>
+  <script src="script.js" defer></script>
+</head>
+<body>
+
+  <!-- Ícones em SVG (funcionam offline, sem fontes externas) -->
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <symbol id="i-whatsapp" viewBox="0 0 24 24">
+      <path fill="currentColor" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/>
+    </symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7M8 7h9v9"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-wheat" viewBox="0 0 24 24">
+      <path d="M2 22 16 8"/>
+      <path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/>
+      <path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/>
+      <path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/>
+      <path d="M20 2h2v2a4 4 0 0 1-4 4h-2V6a4 4 0 0 1 4-4Z"/>
+      <path d="M11.47 17.47 13 19l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L5 19l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z"/>
+      <path d="M15.47 13.47 17 15l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L9 15l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z"/>
+      <path d="M19.47 9.47 21 11l-1.53 1.53a3.5 3.5 0 0 1-4.94 0L13 11l1.53-1.53a3.5 3.5 0 0 1 4.94 0Z"/>
+    </symbol>
+    <symbol id="i-flame" viewBox="0 0 24 24">
+      <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5Z"/>
+    </symbol>
+    <symbol id="i-waves" viewBox="0 0 24 24">
+      <path d="M2 6c1.7 0 2.1-1.4 5-1.4S10.3 6 12 6s2.1-1.4 5-1.4S19.3 6 22 6"/>
+      <path d="M2 12c1.7 0 2.1-1.4 5-1.4s3.3 1.4 5 1.4 2.1-1.4 5-1.4 3.3 1.4 5 1.4"/>
+      <path d="M2 18c1.7 0 2.1-1.4 5-1.4s3.3 1.4 5 1.4 2.1-1.4 5-1.4 3.3 1.4 5 1.4"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7v5l3.2 2"/>
+    </symbol>
+    <symbol id="i-cake" viewBox="0 0 24 24">
+      <path d="M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8"/>
+      <path d="M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1"/>
+      <path d="M2 21h20"/>
+      <path d="M7 11V8M12 11V8M17 11V8"/>
+      <path d="M7 4.5h.01M12 4.5h.01M17 4.5h.01"/>
+    </symbol>
+    <symbol id="i-cup" viewBox="0 0 24 24">
+      <path d="M4 9h12v5.5A5.5 5.5 0 0 1 10.5 20h-1A5.5 5.5 0 0 1 4 14.5V9Z"/>
+      <path d="M16 10h1.8a3 3 0 0 1 0 6H16"/>
+      <path d="M8 3c0 1.4 1 1.6 1 3M12 3c0 1.4 1 1.6 1 3"/>
+    </symbol>
+  </svg>
+
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <!-- Faixa superior -->
+  <div class="topbar">
+    <div class="wrap topbar__inner">
+      <p class="topbar__item topbar__item--brand">
+        <svg class="icon" aria-hidden="true"><use href="#i-waves"/></svg>
+        Feito na beira da praia, desde 2019
+      </p>
+      <p class="topbar__item">
+        <svg class="icon" aria-hidden="true"><use href="#i-cake"/></svg>
+        Encomenda de bolo: avisar com 1 dia de antecedência
+      </p>
+    </div>
+  </div>
+
+  <!-- Cabeçalho -->
+  <header class="site-header" id="topo">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="#inicio">
+        <img src="marca/logo.svg" alt="Forno Marejá" width="330" height="72">
+      </a>
+
+      <nav class="site-nav" aria-label="Navegação principal">
+        <a href="#cardapio">Cardápio</a>
+        <a href="#historia">Nossa história</a>
+        <a href="#horario">Horário</a>
+        <a href="#visita">Onde fica</a>
+      </nav>
+
+      <div class="site-header__actions">
+        <a class="btn btn--nav" href="https://wa.me/5500900000118?text=Ol%C3%A1%21%20Vim%20pelo%20site%20da%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer">
+          <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+          <span>Chamar no WhatsApp</span>
+        </a>
+        <button class="nav-toggle" type="button" aria-label="Abrir menu" aria-controls="menu-mobile" aria-expanded="false">
+          <svg class="icon" aria-hidden="true"><use href="#i-menu"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Menu mobile -->
+  <div class="mobile-menu" id="menu-mobile" role="dialog" aria-modal="true" aria-label="Menu de navegação" hidden>
+    <div class="wrap mobile-menu__top">
+      <img src="marca/logo.svg" alt="Forno Marejá" width="330" height="72">
+      <button class="mobile-menu__close" type="button" aria-label="Fechar menu">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+    <nav class="wrap mobile-menu__nav" aria-label="Navegação mobile">
+      <a href="#inicio"><span>01</span>Início</a>
+      <a href="#cardapio"><span>02</span>Cardápio</a>
+      <a href="#historia"><span>03</span>Nossa história</a>
+      <a href="#horario"><span>04</span>Horário</a>
+      <a href="#visita"><span>05</span>Onde fica</a>
+    </nav>
+    <div class="wrap mobile-menu__foot">
+      <a class="btn btn--gold" href="https://wa.me/5500900000118?text=Ol%C3%A1%21%20Vim%20pelo%20site%20da%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer">
+        <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+        Chamar no WhatsApp
+      </a>
+      <p>Rua das Gaivotas, 118 — Praia do Sossego</p>
+    </div>
+  </div>
+
+  <main id="conteudo">
+
+    <!-- Hero -->
+    <section class="hero" id="inicio" aria-labelledby="hero-titulo">
+      <div class="wrap hero__inner">
+        <div class="hero__copy">
+          <p class="eyebrow eyebrow--light">Padaria de bairro na beira da praia</p>
+          <h1 id="hero-titulo">Pão de verdade, <em>assado</em> na beira da praia.</h1>
+          <p class="hero__lead">Desde 2019, eu e minha irmã fazemos pão de fermentação natural em forno a lenha. Casca grossa, miolo macio e cheirinho de mar.</p>
+          <div class="hero__actions">
+            <a class="btn btn--gold" href="#cardapio">
+              Ver cardápio
+              <svg class="icon icon--arrow" aria-hidden="true"><use href="#i-arrow"/></svg>
+            </a>
+            <a class="btn btn--ghost-light" href="https://wa.me/5500900000118?text=Ol%C3%A1%21%20Vim%20pelo%20site%20da%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer">
+              <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+              Chamar no WhatsApp
+            </a>
+          </div>
+          <ul class="hero__chips" aria-label="Nossos diferenciais">
+            <li>Forno a lenha</li>
+            <li>Fermentação natural</li>
+            <li>Desde 2019</li>
+          </ul>
+        </div>
+
+        <div class="hero__art">
+          <svg class="hero-art" viewBox="0 0 560 560" role="img" aria-labelledby="hero-art-title hero-art-desc" xmlns="http://www.w3.org/2000/svg">
+            <title id="hero-art-title">Pão Marejá sobre as ondas do mar</title>
+            <desc id="hero-art-desc">Ilustração de um pão artesanal de casca grossa e centeio dourado, com o mar e o sol ao fundo.</desc>
+            <defs>
+              <linearGradient id="heroSun" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#f8cd80"/>
+                <stop offset="1" stop-color="#eda347"/>
+              </linearGradient>
+              <radialGradient id="heroCrust" cx="42%" cy="30%" r="78%">
+                <stop offset="0" stop-color="#f3ba66"/>
+                <stop offset=".48" stop-color="#d5883f"/>
+                <stop offset="1" stop-color="#985026"/>
+              </radialGradient>
+              <linearGradient id="heroSea" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#2d7183"/>
+                <stop offset="1" stop-color="#17495a"/>
+              </linearGradient>
+              <filter id="heroBlur" x="-30%" y="-60%" width="160%" height="220%">
+                <feGaussianBlur stdDeviation="10"/>
+              </filter>
+              <clipPath id="heroClip">
+                <circle cx="280" cy="270" r="218"/>
+              </clipPath>
+            </defs>
+
+            <!-- Halo -->
+            <circle cx="280" cy="270" r="250" fill="none" stroke="#f7ead2" stroke-opacity=".22" stroke-width="1.5" stroke-dasharray="2 10" stroke-linecap="round"/>
+            <circle cx="280" cy="270" r="234" fill="none" stroke="#f7ead2" stroke-opacity=".10"/>
+
+            <!-- Sol e mar -->
+            <circle cx="280" cy="270" r="218" fill="url(#heroSun)"/>
+            <g clip-path="url(#heroClip)">
+              <circle cx="210" cy="206" r="120" fill="#fbe0ad" opacity=".24"/>
+              <path d="M20 356c44-24 78-24 122 0s78 24 122 0 78-24 122 0 78 24 122 0 78-24 122 0v130H20Z" fill="#3f8495"/>
+              <path d="M20 388c44-24 78-24 122 0s78 24 122 0 78-24 122 0 78 24 122 0 78-24 122 0v110H20Z" fill="url(#heroSea)"/>
+              <path d="M20 424c44-24 78-24 122 0s78 24 122 0 78-24 122 0 78 24 122 0 78-24 122 0v90H20Z" fill="#0f3442"/>
+              <g fill="none" stroke="#f7ead2" stroke-width="2.5" stroke-linecap="round">
+                <path d="M20 356c44-24 78-24 122 0s78 24 122 0 78-24 122 0 78 24 122 0 78-24 122 0" opacity=".5"/>
+                <path d="M20 388c44-24 78-24 122 0s78 24 122 0 78-24 122 0 78 24 122 0 78-24 122 0" opacity=".32"/>
+              </g>
+            </g>
+
+            <!-- Brilhos -->
+            <g fill="#f7ead2">
+              <path d="M0-12C1.5-3 3-1.5 12 0 3 1.5 1.5 3 0 12-1.5 3-3 1.5-12 0-3-1.5-1.5-3 0-12Z" transform="translate(74 112) scale(1.1)" opacity=".9"/>
+              <path d="M0-12C1.5-3 3-1.5 12 0 3 1.5 1.5 3 0 12-1.5 3-3 1.5-12 0-3-1.5-1.5-3 0-12Z" transform="translate(466 86) scale(.8)" opacity=".85"/>
+              <path d="M0-12C1.5-3 3-1.5 12 0 3 1.5 1.5 3 0 12-1.5 3-3 1.5-12 0-3-1.5-1.5-3 0-12Z" transform="translate(514 418) scale(.7)" opacity=".7"/>
+              <path d="M0-12C1.5-3 3-1.5 12 0 3 1.5 1.5 3 0 12-1.5 3-3 1.5-12 0-3-1.5-1.5-3 0-12Z" transform="translate(54 390) scale(.7)" fill="#f2b45a"/>
+              <circle cx="104" cy="160" r="3" opacity=".55"/>
+              <circle cx="470" cy="152" r="2.5" opacity=".5"/>
+              <circle cx="492" cy="366" r="3" fill="#f2b45a" opacity=".8"/>
+              <circle cx="62" cy="322" r="2.5" opacity=".55"/>
+            </g>
+
+            <!-- Pano e sombra -->
+            <ellipse cx="286" cy="448" rx="186" ry="26" fill="#08222b" opacity=".4" filter="url(#heroBlur)"/>
+            <path d="M74 440c44-18 112-24 186-24 84 0 186 8 230 24-22 16-78 26-148 28-100 3-192-2-242-10-20-3-32-10-26-18Z" fill="#f7ead2" opacity=".95"/>
+            <path d="M74 440c60 18 154 24 252 22 76-2 134-10 164-22-26 18-86 32-158 34-102 3-198-5-244-18-10-3-16-9-14-16Z" fill="#e5d2b1" opacity=".8"/>
+
+            <!-- Pão -->
+            <g transform="translate(0 -24)">
+              <path d="M136 348c-6-58 40-114 132-121 98-7 166 42 166 112 0 64-60 108-152 110-92 1-139-38-146-101Z" fill="url(#heroCrust)"/>
+              <path d="M141 380c18 44 72 70 146 68 68-2 112-28 136-64-12 50-64 84-139 86-78 2-128-32-143-90Z" fill="#75361b" opacity=".48"/>
+              <ellipse cx="224" cy="283" rx="66" ry="27" fill="#fbe0b0" opacity=".2" transform="rotate(-13 224 283)"/>
+              <ellipse cx="354" cy="318" rx="58" ry="23" fill="#f7c985" opacity=".22" transform="rotate(20 354 318)"/>
+              <g fill="none" stroke-linecap="round">
+                <path d="M191 326c21-29 53-49 94-59" stroke="#7b3b1c" stroke-width="16"/>
+                <path d="M194 322c21-26 52-45 89-54" stroke="#f6d293" stroke-width="6.5"/>
+                <path d="M268 350c30-24 71-39 115-40" stroke="#7b3b1c" stroke-width="16"/>
+                <path d="M272 346c30-22 69-36 109-37" stroke="#f6d293" stroke-width="6.5"/>
+                <path d="M334 386c31-12 63-16 94-12" stroke="#7b3b1c" stroke-width="14"/>
+                <path d="M337 382c30-10 60-14 88-10" stroke="#f6d293" stroke-width="5.5"/>
+              </g>
+              <g fill="#6f351a" opacity=".3">
+                <circle cx="170" cy="366" r="2.2"/><circle cx="190" cy="406" r="1.6"/><circle cx="236" cy="425" r="2"/><circle cx="300" cy="432" r="1.7"/><circle cx="362" cy="414" r="2.1"/><circle cx="404" cy="374" r="1.5"/><circle cx="320" cy="246" r="1.6"/><circle cx="228" cy="252" r="1.8"/><circle cx="410" cy="322" r="1.5"/>
+              </g>
+              <g fill="#f7ead2" opacity=".65">
+                <circle cx="196" cy="300" r="1.4"/><circle cx="244" cy="272" r="1.2"/><circle cx="294" cy="252" r="1.3"/><circle cx="356" cy="282" r="1.1"/><circle cx="390" cy="332" r="1.4"/><circle cx="266" cy="310" r="1.1"/>
+              </g>
+            </g>
+          </svg>
+
+          <div class="hero-stamp" aria-hidden="true">
+            <svg viewBox="0 0 120 120" focusable="false" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+              <defs>
+                <path id="stampPath" d="M60 60m-43 0a43 43 0 1 1 86 0a43 43 0 1 1-86 0"/>
+              </defs>
+              <circle cx="60" cy="60" r="56" fill="#fbf6ec"/>
+              <circle cx="60" cy="60" r="52.5" fill="none" stroke="#17495a" stroke-opacity=".18"/>
+              <circle cx="60" cy="60" r="34" fill="none" stroke="#17495a" stroke-opacity=".14"/>
+              <text font-family="-apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="9.2" font-weight="800" letter-spacing="1.6" fill="#17495a">
+                <textPath href="#stampPath" xlink:href="#stampPath" startOffset="0">ASSADO A LENHA · FEITO COM TEMPO · </textPath>
+              </text>
+              <g transform="translate(45 43) scale(1.25)" fill="none" stroke="#c96543" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5Z"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero__wave" aria-hidden="true">
+        <svg viewBox="0 0 1440 110" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M0 66C130 28 260 24 400 52 540 80 670 102 820 76 960 52 1090 16 1230 26 1320 32 1380 50 1440 62V110H0Z" fill="#f7ead2" opacity=".14"/>
+          <path d="M0 58C130 20 260 16 400 44 540 72 670 94 820 68 960 44 1090 8 1230 18 1320 24 1380 42 1440 54V110H0Z" fill="#fbf6ec"/>
+        </svg>
+      </div>
+    </section>
+
+    <!-- Diferenciais -->
+    <section class="features" aria-label="O que faz o nosso pão">
+      <div class="wrap features__grid">
+        <article class="feature">
+          <span class="feature__icon" aria-hidden="true"><svg class="icon"><use href="#i-wheat"/></svg></span>
+          <div>
+            <h3>Fermentação natural</h3>
+            <p>Pão de verdade, feito com tempo e paciência.</p>
+          </div>
+        </article>
+        <article class="feature">
+          <span class="feature__icon" aria-hidden="true"><svg class="icon"><use href="#i-flame"/></svg></span>
+          <div>
+            <h3>Forno a lenha</h3>
+            <p>É o fogo que dá à casca aquele tom dourado e crocante.</p>
+          </div>
+        </article>
+        <article class="feature">
+          <span class="feature__icon" aria-hidden="true"><svg class="icon"><use href="#i-waves"/></svg></span>
+          <div>
+            <h3>Beira da praia</h3>
+            <p>Uma padaria de bairro na Praia do Sossego, desde 2019.</p>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Cardápio -->
+    <section class="section menu" id="cardapio" aria-labelledby="cardapio-titulo">
+      <div class="wrap">
+        <header class="section-head">
+          <div class="section-head__title">
+            <p class="eyebrow">Do forno para a sua mesa</p>
+            <h2 id="cardapio-titulo">O nosso cardápio</h2>
+          </div>
+          <p class="section-head__lead">Pães de fermentação natural, doces da casa e bebidas para acompanhar. Tudo feito por aqui, com o carinho de sempre.</p>
+        </header>
+
+        <div class="menu-grid">
+          <!-- Pães -->
+          <article class="menu-card menu-card--paes" aria-labelledby="menu-paes">
+            <header class="menu-card__head">
+              <div>
+                <p class="menu-card__kicker">Assados no forno a lenha</p>
+                <h3 id="menu-paes">Pães</h3>
+                <p class="menu-card__desc">Casca grossa, miolo macio e fermentação natural.</p>
+              </div>
+              <svg class="menu-card__art" viewBox="0 0 160 160" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+                <defs>
+                  <clipPath id="miniClip"><circle cx="80" cy="80" r="72"/></clipPath>
+                </defs>
+                <circle cx="80" cy="80" r="72" fill="#f2b45a"/>
+                <g clip-path="url(#miniClip)">
+                  <circle cx="56" cy="54" r="38" fill="#fbe0ad" opacity=".28"/>
+                  <path d="M8 114c18-10 30-10 48 0s30 10 48 0 30-10 48 0v50H8Z" fill="#2d7183"/>
+                  <path d="M8 126c18-10 30-10 48 0s30 10 48 0 30-10 48 0v40H8Z" fill="#17495a"/>
+                </g>
+                <path d="M43 93c-3-24 17-44 43-44 27 0 45 17 43 42-2 21-21 33-45 33-25 0-39-12-41-31Z" fill="#0d2f3b" opacity=".32" transform="translate(0 3)"/>
+                <path d="M42 88c-3-23 17-42 42-42 26 0 44 16 42 40-2 21-20 32-43 32-25 0-39-11-41-30Z" fill="#fbf6ec"/>
+                <g fill="none" stroke="#17495a" stroke-width="4.6" stroke-linecap="round">
+                  <path d="M58 83c6-10 17-17 30-20"/>
+                  <path d="M80 92c10-9 23-13 38-13"/>
+                </g>
+                <g fill="#17495a" opacity=".35">
+                  <circle cx="52" cy="102" r="1.5"/><circle cx="96" cy="62" r="1.4"/><circle cx="118" cy="100" r="1.5"/>
+                </g>
+              </svg>
+            </header>
+            <ul class="menu-list">
+              <li class="menu-item">
+                <div class="menu-item__row">
+                  <span class="menu-item__name">Pão marejá</span>
+                  <span class="menu-item__line" aria-hidden="true"></span>
+                  <span class="menu-item__price">R$ 22,00</span>
+                </div>
+                <p class="menu-item__note">o da casa, casca grossa</p>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item__row">
+                  <span class="menu-item__name">Pão de campanha</span>
+                  <span class="menu-item__line" aria-hidden="true"></span>
+                  <span class="menu-item__price">R$ 24,50</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item__row">
+                  <span class="menu-item__name">Baguete</span>
+                  <span class="menu-item__line" aria-hidden="true"></span>
+                  <span class="menu-item__price">R$ 9,00</span>
+                </div>
+              </li>
+              <li class="menu-item">
+                <div class="menu-item__row">
+                  <span class="menu-item__name">Focaccia de alecrim</span>
+                  <span class="menu-item__line" aria-hidden="true"></span>
+                  <span class="menu-item__price">R$ 18,00</span>
+                </div>
+                <p class="menu-item__note">só sexta e sábado</p>
+              </li>
+            </ul>
+          </article>
+
+          <div class="menu-col">
+            <!-- Doces -->
+            <article class="menu-card menu-card--doces" aria-labelledby="menu-doces">
+              <header class="menu-card__head">
+                <div>
+                  <p class="menu-card__kicker">Da cozinha, com carinho</p>
+                  <h3 id="menu-doces">Doces</h3>
+                </div>
+                <span class="menu-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-cake"/></svg></span>
+              </header>
+              <ul class="menu-list">
+                <li class="menu-item">
+                  <div class="menu-item__row">
+                    <span class="menu-item__name">Bolo de fubá com goiabada</span>
+                    <span class="menu-item__line" aria-hidden="true"></span>
+                    <span class="menu-item__price">R$ 32,00</span>
+                  </div>
+                </li>
+                <li class="menu-item">
+                  <div class="menu-item__row">
+                    <span class="menu-item__name">Pão doce de coco</span>
+                    <span class="menu-item__line" aria-hidden="true"></span>
+                    <span class="menu-item__price">R$ 7,50</span>
+                  </div>
+                </li>
+                <li class="menu-item">
+                  <div class="menu-item__row">
+                    <span class="menu-item__name">Cookie de cacau</span>
+                    <span class="menu-item__line" aria-hidden="true"></span>
+                    <span class="menu-item__price">R$ 8,00</span>
+                  </div>
+                </li>
+              </ul>
+            </article>
+
+            <!-- Bebidas -->
+            <article class="menu-card menu-card--bebidas" aria-labelledby="menu-bebidas">
+              <header class="menu-card__head">
+                <div>
+                  <p class="menu-card__kicker">Para acompanhar</p>
+                  <h3 id="menu-bebidas">Para beber</h3>
+                </div>
+                <span class="menu-card__icon" aria-hidden="true"><svg class="icon"><use href="#i-cup"/></svg></span>
+              </header>
+              <ul class="menu-list">
+                <li class="menu-item">
+                  <div class="menu-item__row">
+                    <span class="menu-item__name">Café coado</span>
+                    <span class="menu-item__line" aria-hidden="true"></span>
+                    <span class="menu-item__price">R$ 6,00</span>
+                  </div>
+                </li>
+                <li class="menu-item">
+                  <div class="menu-item__row">
+                    <span class="menu-item__name">Café com leite</span>
+                    <span class="menu-item__line" aria-hidden="true"></span>
+                    <span class="menu-item__price">R$ 8,50</span>
+                  </div>
+                </li>
+                <li class="menu-item">
+                  <div class="menu-item__row">
+                    <span class="menu-item__name">Suco de caju</span>
+                    <span class="menu-item__line" aria-hidden="true"></span>
+                    <span class="menu-item__price">R$ 10,00</span>
+                  </div>
+                </li>
+              </ul>
+            </article>
+          </div>
+        </div>
+
+        <!-- Encomenda de bolo -->
+        <aside class="encomenda" aria-label="Encomenda de bolo">
+          <span class="encomenda__icon" aria-hidden="true"><svg class="icon"><use href="#i-cake"/></svg></span>
+          <div class="encomenda__text">
+            <p class="encomenda__kicker">Encomenda de bolo</p>
+            <h3>Vai ter bolo na mesa?</h3>
+            <p>Avisar com 1 dia de antecedência. Chame no WhatsApp e deixe o resto com a gente.</p>
+          </div>
+          <a class="btn btn--navy" href="https://wa.me/5500900000118?text=Ol%C3%A1%21%20Gostaria%20de%20encomendar%20um%20bolo%20na%20Forno%20Marej%C3%A1." target="_blank" rel="noopener noreferrer">
+            <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+            Encomendar bolo
+          </a>
+        </aside>
+      </div>
+    </section>
+
+    <!-- Nossa história -->
+    <section class="story" id="historia" aria-labelledby="historia-titulo">
+      <div class="wrap story__grid">
+        <figure class="story__figure">
+          <div class="story__frame">
+            <svg viewBox="0 0 520 600" role="img" aria-labelledby="forno-art-title forno-art-desc" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
+              <title id="forno-art-title">O forno a lenha da Forno Marejá</title>
+              <desc id="forno-art-desc">Ilustração de um forno a lenha com o fogo aceso, pães na frente e ondas do mar ao fundo.</desc>
+              <defs>
+                <linearGradient id="storyDome" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#215d70"/>
+                  <stop offset="1" stop-color="#123c4a"/>
+                </linearGradient>
+                <radialGradient id="storyGlow" cx="50%" cy="62%" r="58%">
+                  <stop offset="0" stop-color="#ffe8b6" stop-opacity=".95"/>
+                  <stop offset=".4" stop-color="#f2b45a" stop-opacity=".72"/>
+                  <stop offset="1" stop-color="#f2b45a" stop-opacity="0"/>
+                </radialGradient>
+                <clipPath id="storyOvenClip">
+                  <path d="M98 476V330C98 236 166 172 260 172s162 64 162 158v146Z"/>
+                </clipPath>
+                <clipPath id="storyMouthClip">
+                  <path d="M175 476V358c0-48 36-88 85-88s85 40 85 88v118Z"/>
+                </clipPath>
+              </defs>
+
+              <!-- Sol e brilhos ao fundo -->
+              <circle cx="270" cy="218" r="172" fill="#f9d795" opacity=".55"/>
+              <circle cx="270" cy="218" r="206" fill="none" stroke="#fbf6ec" stroke-opacity=".45" stroke-width="1.5" stroke-dasharray="2 9" stroke-linecap="round"/>
+              <g fill="#fbf6ec">
+                <path d="M0-12C1.5-3 3-1.5 12 0 3 1.5 1.5 3 0 12-1.5 3-3 1.5-12 0-3-1.5-1.5-3 0-12Z" transform="translate(68 108) scale(1.05)" opacity=".9"/>
+                <path d="M0-12C1.5-3 3-1.5 12 0 3 1.5 1.5 3 0 12-1.5 3-3 1.5-12 0-3-1.5-1.5-3 0-12Z" transform="translate(446 94) scale(.85)" opacity=".85"/>
+                <path d="M0-12C1.5-3 3-1.5 12 0 3 1.5 1.5 3 0 12-1.5 3-3 1.5-12 0-3-1.5-1.5-3 0-12Z" transform="translate(472 302) scale(.7)" opacity=".75"/>
+                <circle cx="92" cy="276" r="3" opacity=".55"/>
+                <circle cx="438" cy="178" r="2.5" opacity=".6"/>
+                <circle cx="58" cy="368" r="2.5" fill="#f2b45a" opacity=".85"/>
+              </g>
+
+              <!-- Fumaça -->
+              <g fill="none" stroke="#f7ead2" stroke-width="7" stroke-linecap="round" opacity=".55">
+                <path d="M346 120c-18-20 8-34-6-54 10 10 22 22 12 40"/>
+                <path d="M368 104c-10-14 4-24 0-40"/>
+              </g>
+
+              <!-- Chaminé -->
+              <rect x="326" y="132" width="48" height="92" rx="10" fill="#123b49"/>
+              <rect x="318" y="126" width="64" height="16" rx="8" fill="#0f3442"/>
+
+              <!-- Cúpula do forno -->
+              <path d="M98 476V330C98 236 166 172 260 172s162 64 162 158v146Z" fill="url(#storyDome)"/>
+              <g clip-path="url(#storyOvenClip)" fill="none" stroke="#0b2a35" stroke-width="2" opacity=".36">
+                <path d="M98 326c104-24 220-24 324 0"/>
+                <path d="M98 384c108-22 216-22 324 0"/>
+                <path d="M98 440c108-20 216-20 324 0"/>
+                <path d="M170 228v46M222 196v58M300 196v56M350 228v44M156 372v54M196 358v60M324 358v60M366 372v54M140 434v42M220 420v56M300 420v56M380 434v42"/>
+              </g>
+              <path d="M132 322c10-70 62-122 132-132" fill="none" stroke="#f7ead2" stroke-opacity=".22" stroke-width="6" stroke-linecap="round"/>
+
+              <!-- Boca do forno -->
+              <path d="M155 476V358c0-60 45-104 105-104s105 44 105 104v118Z" fill="#2f6a79"/>
+              <path d="M175 476V358c0-48 36-88 85-88s85 40 85 88v118Z" fill="#0b2530"/>
+              <g clip-path="url(#storyMouthClip)">
+                <ellipse cx="260" cy="424" rx="108" ry="86" fill="url(#storyGlow)"/>
+                <!-- Chamas -->
+                <path d="M188 476c-10-38 12-62 26-88 6 24 20 34 28 54 8-32 22-56 36-84 6 34 24 48 38 72 8-14 16-24 26-34 4 26 8 44 4 80Z" fill="#d96a3d"/>
+                <path d="M214 476c-6-28 8-46 20-66 6 18 16 28 24 44 2-16 8-28 16-40 8 18 18 32 20 62Z" fill="#f2a64d"/>
+                <path d="M278 476c0-34 14-58 28-84 4 26 18 44 26 62 4-12 8-20 14-26 6 18 10 30 8 48Z" fill="#f2b45a"/>
+                <path d="M244 476c-2-22 8-38 18-54 4 16 12 26 18 38 4-10 8-18 14-24 4 16 6 28 4 40Z" fill="#fbe4b4"/>
+                <!-- Lenha -->
+                <rect x="196" y="459" width="126" height="18" rx="9" fill="#6e3d24" transform="rotate(-4 260 466)"/>
+                <rect x="210" y="467" width="122" height="17" rx="8.5" fill="#8a4c2c" transform="rotate(3 270 474)"/>
+                <ellipse cx="205" cy="466" rx="8" ry="9" fill="#b56a3c"/>
+                <ellipse cx="329" cy="474" rx="8" ry="8" fill="#a35830"/>
+                <ellipse cx="332" cy="466" rx="7" ry="8" fill="#c17845"/>
+              </g>
+
+              <!-- Base do forno -->
+              <rect x="80" y="476" width="360" height="56" rx="18" fill="#0f3442"/>
+              <rect x="94" y="476" width="332" height="8" rx="4" fill="#f2b45a" opacity=".9"/>
+
+              <!-- Ondas e pano na frente -->
+              <path d="M0 520c70-18 132-18 202-4 70 14 132 22 198 6 42-10 82-12 120-4v82H0Z" fill="#f7ead2"/>
+              <path d="M0 560c84-16 164-8 244 4 92 14 180 8 276-10v46H0Z" fill="#ecd6b2" opacity=".7"/>
+
+              <!-- Pães na frente -->
+              <g transform="translate(294 551)">
+                <ellipse cx="0" cy="16" rx="38" ry="7" fill="#b6874f" opacity=".3"/>
+                <path d="M-35 0c-1-14 11-25 34-25 24 0 37 10 37 25 0 13-14 21-36 21-22 0-34-7-35-21Z" fill="#b9652f"/>
+                <path d="M-27-10c6-9 17-13 31-13 11 0 20 3 26 9-10-4-20-6-32-5-11 1-19 4-25 9Z" fill="#e4a254" opacity=".75"/>
+                <g fill="none" stroke="#f8dfb4" stroke-width="3.4" stroke-linecap="round">
+                  <path d="M-18-6c4-6 10-10 17-12"/>
+                  <path d="M4 0c5-5 12-7 20-7"/>
+                </g>
+              </g>
+              <g transform="translate(398 550) rotate(-14)">
+                <ellipse cx="0" cy="16" rx="70" ry="9" fill="#b6874f" opacity=".28"/>
+                <rect x="-68" y="-16" width="136" height="32" rx="16" fill="#c77b3b"/>
+                <path d="M-56-10c28-7 78-7 108 0" stroke="#e6a257" stroke-width="5" fill="none" stroke-linecap="round" opacity=".7"/>
+                <g fill="none" stroke="#f8dfb4" stroke-width="4" stroke-linecap="round">
+                  <path d="M-38-8l13 16"/>
+                  <path d="M-10-8l13 16"/>
+                  <path d="M18-8l13 16"/>
+                </g>
+              </g>
+            </svg>
+          </div>
+          <figcaption class="story__caption">
+            <span class="story__year">2019</span>
+            <span>o ano em que tudo começou</span>
+          </figcaption>
+        </figure>
+
+        <div class="story__copy">
+          <p class="eyebrow">Nossa história</p>
+          <h2 id="historia-titulo">Duas irmãs, um forno a lenha e vontade de fazer pão.</h2>
+          <p>Começamos em 2019, eu e minha irmã, com um jeito simples de fazer pão: fermentação natural, forno a lenha e tempo. Deu certo. Hoje, a Forno Marejá é a padaria de bairro que fica na beira da praia.</p>
+          <p>Aqui, cada pão é assado para ser dividido — no café da manhã, no lanche da tarde ou na mesa de domingo. A gente gosta de pensar que o cheirinho que sai do forno já faz parte do bairro.</p>
+          <blockquote class="story__quote">
+            <p>“Pão bom não tem pressa. Tem tempo, fogo e mãos.”</p>
+          </blockquote>
+          <p class="story__sign">Forno Marejá, desde 2019</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Horário e endereço -->
+    <section class="section visit" id="visita" aria-labelledby="visita-titulo">
+      <div class="wrap">
+        <header class="section-head section-head--center">
+          <div class="section-head__title">
+            <p class="eyebrow">Planeje a sua visita</p>
+            <h2 id="visita-titulo">Horário e onde fica</h2>
+          </div>
+          <p class="section-head__lead">A gente fica pertinho do mar, na Praia do Sossego. Passa para tomar um café ou chama no WhatsApp para garantir o seu pão.</p>
+        </header>
+
+        <div class="visit-grid">
+          <article class="hours-card" id="horario" aria-labelledby="horario-titulo">
+            <header class="card-head">
+              <span class="card-icon" aria-hidden="true"><svg class="icon"><use href="#i-clock"/></svg></span>
+              <div>
+                <p class="card-kicker">Funcionamento</p>
+                <h3 id="horario-titulo">Horário</h3>
+              </div>
+            </header>
+            <dl class="hours-list">
+              <div class="hours-row" data-days="2,3,4,5">
+                <dt>Terça a sexta <span class="hours-today" hidden>hoje</span></dt>
+                <dd>7h às 19h</dd>
+              </div>
+              <div class="hours-row" data-days="6">
+                <dt>Sábado <span class="hours-today" hidden>hoje</span></dt>
+                <dd>7h às 14h</dd>
+              </div>
+              <div class="hours-row" data-days="0">
+                <dt>Domingo <span class="hours-today" hidden>hoje</span></dt>
+                <dd>7h às 12h</dd>
+              </div>
+              <div class="hours-row hours-row--closed" data-days="1">
+                <dt>Segunda <span class="hours-today" hidden>hoje</span></dt>
+                <dd>Fechado</dd>
+              </div>
+            </dl>
+            <p class="hours-card__foot">
+              <svg class="icon" aria-hidden="true"><use href="#i-flame"/></svg>
+              De terça a domingo, o forno está aceso.
+            </p>
+          </article>
+
+          <article class="local-card" aria-labelledby="endereco-titulo">
+            <div class="local-card__map" aria-hidden="true">
+              <svg viewBox="0 0 680 280" preserveAspectRatio="xMidYMid meet" focusable="false" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+                <defs>
+                  <linearGradient id="mapSea" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0" stop-color="#96c5c5"/>
+                    <stop offset="1" stop-color="#6fa6ab"/>
+                  </linearGradient>
+                  <path id="mapRoad" d="M-20 236C96 232 196 212 306 190c120-24 250-32 394-40"/>
+                </defs>
+                <rect width="680" height="280" fill="#f2e5cd"/>
+
+                <!-- Quadras -->
+                <g fill="#ead8bb" opacity=".85">
+                  <rect x="34" y="156" width="76" height="34" rx="7" transform="rotate(-6 34 156)"/>
+                  <rect x="136" y="152" width="56" height="32" rx="7" transform="rotate(-10 136 152)"/>
+                  <rect x="214" y="130" width="50" height="30" rx="7" transform="rotate(-12 214 130)"/>
+                  <rect x="330" y="130" width="70" height="30" rx="7" transform="rotate(-8 330 130)"/>
+                  <rect x="460" y="120" width="82" height="30" rx="7" transform="rotate(-6 460 120)"/>
+                  <rect x="580" y="118" width="70" height="34" rx="7" transform="rotate(-5 580 118)"/>
+                  <rect x="52" y="250" width="82" height="34" rx="7" transform="rotate(-4 52 250)"/>
+                  <rect x="250" y="242" width="90" height="32" rx="7" transform="rotate(-5 250 242)"/>
+                  <rect x="380" y="224" width="88" height="34" rx="7" transform="rotate(-4 380 224)"/>
+                  <rect x="500" y="206" width="76" height="34" rx="7" transform="rotate(-3 500 206)"/>
+                </g>
+
+                <!-- Mar -->
+                <path d="M0 0h680v86c-98 16-184 24-278 16-102-8-168-22-258-16C96 89 48 96 0 94Z" fill="url(#mapSea)"/>
+                <g fill="none" stroke="#f7ead2" stroke-linecap="round" opacity=".5" stroke-width="2.2">
+                  <path d="M30 30c13-7 22-7 35 0s22 7 35 0"/>
+                  <path d="M500 34c13-7 22-7 35 0s22 7 35 0"/>
+                  <path d="M570 58c11-6 19-6 30 0s19 6 30 0"/>
+                  <path d="M456 60c9-5 16-5 25 0s16 5 25 0"/>
+                </g>
+                <path d="M0 98c108 14 214 20 320 10 116-11 228-18 360-12" fill="none" stroke="#f7ead2" stroke-width="3" opacity=".8" stroke-linecap="round"/>
+                <path d="M0 108c108 14 214 20 320 10 116-11 228-18 360-12" fill="none" stroke="#f7ead2" stroke-width="1.4" opacity=".45" stroke-linecap="round"/>
+                <text x="34" y="76" font-family="Georgia, 'Times New Roman', serif" font-style="italic" font-size="21" fill="#fbf6ec">Praia do Sossego</text>
+
+                <!-- Ruas -->
+                <g fill="none" stroke-linecap="round">
+                  <path d="M118 292C150 244 178 202 246 132" stroke="#d8c3a0" stroke-width="18"/>
+                  <path d="M560 292C530 244 506 206 456 156" stroke="#d8c3a0" stroke-width="16"/>
+                  <path d="M-20 236C96 232 196 212 306 190c120-24 250-32 394-40" stroke="#d8c3a0" stroke-width="24"/>
+                </g>
+                <g fill="none" stroke-linecap="round">
+                  <path d="M118 292C150 244 178 202 246 132" stroke="#fffaf0" stroke-width="14"/>
+                  <path d="M560 292C530 244 506 206 456 156" stroke="#fffaf0" stroke-width="11"/>
+                  <path d="M-20 236C96 232 196 212 306 190c120-24 250-32 394-40" stroke="#fffaf0" stroke-width="19"/>
+                </g>
+                <text font-family="-apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="12.5" font-weight="700" letter-spacing="1.4" fill="#17495a">
+                  <textPath href="#mapRoad" xlink:href="#mapRoad" startOffset="6.5%">RUA DAS GAIVOTAS</textPath>
+                </text>
+
+                <!-- Pin do endereço -->
+                <g transform="translate(340 164)">
+                  <ellipse cx="0" cy="48" rx="19" ry="6" fill="#0a2832" opacity=".28"/>
+                  <path d="M0 46C0 46-27 20-27-6a27 27 0 1 1 54 0C27 20 0 46 0 46Z" fill="#c96543" stroke="#fbf6ec" stroke-width="3"/>
+                  <circle cx="0" cy="-6" r="11" fill="#fbf6ec"/>
+                  <path d="M0 3c-3.6-3-5.8-5.6-5.8-8.8a5.8 5.8 0 0 1 11.6 0C5.8-2.6 3.6 0 0 3Z" fill="#17495a"/>
+                </g>
+                <g transform="translate(274 72)">
+                  <rect width="132" height="36" rx="18" fill="#17495a"/>
+                  <path d="M58 35h16l-8 9Z" fill="#17495a"/>
+                  <text x="66" y="23" text-anchor="middle" font-family="-apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="12" font-weight="800" letter-spacing="1.2" fill="#fbf6ec">Nº 118</text>
+                </g>
+
+                <!-- Rosa dos ventos -->
+                <g transform="translate(630 232)">
+                  <circle r="22" fill="#fffaf0" opacity=".95" stroke="#d8c3a0" stroke-width="1.5"/>
+                  <path d="M0-14 4.5 0 0 14-4.5 0Z" fill="#17495a"/>
+                  <path d="M0-14 4.5 0H0Z" fill="#c96543"/>
+                  <circle r="2.4" fill="#fbf6ec"/>
+                </g>
+              </svg>
+            </div>
+            <div class="local-card__body">
+              <p class="eyebrow eyebrow--light">Onde fica</p>
+              <h3 id="endereco-titulo">Rua das Gaivotas, 118</h3>
+              <p class="local-card__bairro">Praia do Sossego</p>
+              <div class="local-card__actions">
+                <a class="btn btn--gold" href="https://wa.me/5500900000118?text=Ol%C3%A1%21%20Vim%20pelo%20site%20da%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer">
+                  <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+                  Chamar no WhatsApp
+                </a>
+                <a class="btn btn--ghost-light" href="https://www.google.com/maps/search/?api=1&amp;query=Rua%20das%20Gaivotas%2C%20118%2C%20Praia%20do%20Sossego" target="_blank" rel="noopener noreferrer">
+                  Abrir no mapa
+                  <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"/></svg>
+                </a>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Rodapé -->
+  <footer class="site-footer">
+    <div class="wrap footer__grid">
+      <div class="footer__brand">
+        <a class="footer__logo" href="#inicio" aria-label="Forno Marejá — voltar ao início">
+          <img src="marca/icone.svg" alt="" width="64" height="64">
+          <span>Forno Marejá</span>
+        </a>
+        <p>Padaria de bairro na beira da praia. Pão de fermentação natural, assado em forno a lenha, desde 2019.</p>
+        <p class="footer__small">Feito com tempo, fogo e mar.</p>
+      </div>
+
+      <nav class="footer__col" aria-label="Links do rodapé">
+        <h3>Navegue</h3>
+        <ul>
+          <li><a href="#inicio">Início</a></li>
+          <li><a href="#cardapio">Cardápio</a></li>
+          <li><a href="#historia">Nossa história</a></li>
+          <li><a href="#horario">Horário</a></li>
+          <li><a href="#visita">Onde fica</a></li>
+        </ul>
+      </nav>
+
+      <div class="footer__col footer__contact">
+        <h3>Fale com a gente</h3>
+        <p class="footer__phone">
+          <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+          (00) 90000-0118
+        </p>
+        <p>Encomenda de bolo: avisar com 1 dia de antecedência.</p>
+        <a class="btn btn--gold btn--sm" href="https://wa.me/5500900000118?text=Ol%C3%A1%21%20Vim%20pelo%20site%20da%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer">
+          <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+          Chamar no WhatsApp
+        </a>
+      </div>
+    </div>
+
+    <div class="wrap footer__bottom">
+      <p>© <span id="ano">2026</span> Forno Marejá. Feito com carinho na Praia do Sossego.</p>
+      <a class="footer__top" href="#inicio">
+        Voltar ao topo
+        <svg class="icon" aria-hidden="true"><use href="#i-arrow-up"/></svg>
+      </a>
+    </div>
+  </footer>
+
+  <!-- Botão flutuante de WhatsApp -->
+  <a class="whatsapp-float" href="https://wa.me/5500900000118?text=Ol%C3%A1%21%20Vim%20pelo%20site%20da%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener noreferrer" aria-label="Chamar a Forno Marejá no WhatsApp">
+    <svg class="icon icon--fill" aria-hidden="true"><use href="#i-whatsapp"/></svg>
+    <span class="whatsapp-float__label">Chamar no WhatsApp</span>
+  </a>
+
+</body>
+</html>

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#17495a" />
+    <title>Painel da equipe — Forno Marejá</title>
+    <link rel="icon" type="image/svg+xml" href="/marca/icone.svg" />
+    <link rel="apple-touch-icon" href="/marca/icone-192.png" />
+    <link rel="manifest" href="/painel/manifest.webmanifest" />
+    <link rel="stylesheet" href="/painel/styles.css" />
+  </head>
+  <body>
+    <section id="tela-entrada" class="entrada" aria-labelledby="titulo-entrada">
+      <div class="entrada-cartao">
+        <img class="entrada-logo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+        <p class="entrada-chamada">Painel da equipe</p>
+
+        <form id="form-entrada" class="formulario" novalidate>
+          <div class="campo">
+            <label for="email">E-mail</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autocomplete="username"
+              inputmode="email"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+          </div>
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <input
+              id="senha"
+              name="senha"
+              type="password"
+              autocomplete="current-password"
+              required
+            />
+          </div>
+
+          <p id="erro-entrada" class="aviso aviso-erro" role="alert" hidden></p>
+
+          <button id="botao-entrar" class="botao botao-primario botao-largo" type="submit">
+            Entrar
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <div id="tela-painel" class="painel" hidden>
+      <header class="cabecalho">
+        <div class="cabecalho-marca">
+          <img src="/marca/logo.svg" alt="Forno Marejá" width="220" height="48" />
+          <span class="divisor" aria-hidden="true"></span>
+          <span class="cabecalho-titulo">Pedidos</span>
+        </div>
+        <div class="cabecalho-acoes">
+          <span id="atualizacao" class="atualizacao" aria-live="polite"></span>
+          <button id="botao-sair" class="botao botao-contorno" type="button">Sair</button>
+        </div>
+      </header>
+
+      <main class="conteudo">
+        <div class="barra-filtros" role="group" aria-label="Filtrar pedidos por situação">
+          <div id="filtros" class="filtros"></div>
+        </div>
+
+        <div id="avisos" class="avisos" aria-live="assertive"></div>
+
+        <div id="lista-pedidos" class="lista-pedidos" aria-live="polite"></div>
+        <p id="vazio" class="vazio" hidden></p>
+      </main>
+    </div>
+
+    <dialog id="dialogo-cancelar" class="dialogo" aria-labelledby="titulo-cancelar">
+      <form method="dialog" class="dialogo-conteudo">
+        <h2 id="titulo-cancelar">Cancelar pedido?</h2>
+        <p id="texto-cancelar"></p>
+        <div class="dialogo-acoes">
+          <button class="botao botao-contorno" type="submit" value="voltar">Voltar</button>
+          <button
+            id="confirmar-cancelar"
+            class="botao botao-perigo"
+            type="button"
+            value="confirmar"
+          >
+            Cancelar pedido
+          </button>
+        </div>
+      </form>
+    </dialog>
+
+    <script src="/painel/app.js" defer></script>
+  </body>
+</html>

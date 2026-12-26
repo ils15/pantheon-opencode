@@ -1,0 +1,35 @@
+{
+  "id": "/app/",
+  "name": "Forno Marejá",
+  "short_name": "Forno Marejá",
+  "description": "Cardápio e encomendas da Forno Marejá.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/app/",
+  "scope": "/app/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7ead2",
+  "theme_color": "#17495a",
+  "categories": ["food", "shopping"],
+  "icons": [
+    {
+      "src": "/app/icons/icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app/icons/icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app/icons/icone.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

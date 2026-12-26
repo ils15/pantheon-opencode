@@ -1,0 +1,82 @@
+[
+  {
+    "id": 1,
+    "nome": "Pão marejá",
+    "categoria": "Pães",
+    "precoCentavos": 2200,
+    "estoque": 30,
+    "ativo": true
+  },
+  {
+    "id": 2,
+    "nome": "Pão de campanha",
+    "categoria": "Pães",
+    "precoCentavos": 2450,
+    "estoque": 20,
+    "ativo": true
+  },
+  {
+    "id": 3,
+    "nome": "Baguete",
+    "categoria": "Pães",
+    "precoCentavos": 900,
+    "estoque": 40,
+    "ativo": true
+  },
+  {
+    "id": 4,
+    "nome": "Focaccia de alecrim",
+    "categoria": "Pães",
+    "precoCentavos": 1800,
+    "estoque": 0,
+    "ativo": true
+  },
+  {
+    "id": 5,
+    "nome": "Bolo de fubá com goiabada",
+    "categoria": "Doces",
+    "precoCentavos": 3200,
+    "estoque": 5,
+    "ativo": true
+  },
+  {
+    "id": 6,
+    "nome": "Pão doce de coco",
+    "categoria": "Doces",
+    "precoCentavos": 750,
+    "estoque": 25,
+    "ativo": true
+  },
+  {
+    "id": 7,
+    "nome": "Cookie de cacau",
+    "categoria": "Doces",
+    "precoCentavos": 800,
+    "estoque": 50,
+    "ativo": true
+  },
+  {
+    "id": 8,
+    "nome": "Panetone",
+    "categoria": "Doces",
+    "precoCentavos": 4500,
+    "estoque": 10,
+    "ativo": false
+  },
+  {
+    "id": 9,
+    "nome": "Café coado",
+    "categoria": "Para beber",
+    "precoCentavos": 600,
+    "estoque": 100,
+    "ativo": true
+  },
+  {
+    "id": 10,
+    "nome": "Suco de caju",
+    "categoria": "Para beber",
+    "precoCentavos": 1000,
+    "estoque": 30,
+    "ativo": true
+  }
+]

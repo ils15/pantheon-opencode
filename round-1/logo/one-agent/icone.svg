@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 128 128" role="img" aria-labelledby="titulo descricao">
+  <title id="titulo">Forno Marejá — ícone</title>
+  <desc id="descricao">Ícone quadrado da Forno Marejá: forno em arco terracota com chama e pão de fermentação natural com corte em onda, sobre fundo azul-petróleo.</desc>
+  <rect width="128" height="128" rx="29" fill="#103C3D"/><path fill="#C9552F" d="M24 109V64a40 40 0 0 1 80 0v45Z"/><path fill="#F8EBD2" d="M36.5 109V65a27.5 27.5 0 0 1 55 0v44Z"/><path fill="#C9552F" d="M64 41c-3 6-8 9-9 15-1 6 3 11 9 11s11-4 10-10c-1-4-5-7-6-12-2 3-3 0-4-4Z"/><path fill="#E7A64A" d="M64 69.5c14 0 23 10 23 23.5 0 10.5-5.5 16-23 16s-23-5.5-23-16c0-13.5 9-23.5 23-23.5Z"/><path fill="none" stroke="#F8EBD2" stroke-width="6" stroke-linecap="round" d="M44.5 91.5c7-10 13.5-10 19.5-1s14 8.5 20.5-4"/>
+</svg>

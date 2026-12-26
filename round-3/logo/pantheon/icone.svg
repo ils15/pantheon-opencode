@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="titulo-icone descricao-icone">
+  <title id="titulo-icone">Forno Marejá — ícone</title>
+  <desc id="descricao-icone">Ícone quadrado do Forno Marejá: arco de forno a lenha com chama, pão de fermentação natural e onda do mar, em creme, laranja, dourado e verde-água sobre fundo escuro.</desc>
+  <rect id="fundo-icone" width="512" height="512" rx="112" fill="#211510"/>
+  <rect id="moldura-icone" x="14" y="14" width="484" height="484" rx="98" fill="none" stroke="#3D2A1E" stroke-width="3"/>
+  <g id="marca-icone" transform="translate(6.4 -4) scale(2.08)">
+    <g id="simbolo-icone" fill="none" stroke-linecap="round" stroke-linejoin="round">
+        <path id="arco-icone" d="M48 172V116a72 72 0 0 1 144 0v56" stroke="#F6EDDD" stroke-width="15.5"/>
+        <path id="chama-icone" d="M120 58c3 12 19 22 19 36 0 10-9 17-20 17-12 0-20-8-19-18 1-9 9-14 12-21 2 5 5 8 10 10-2-8-3-16-2-24Z" fill="#F28B45" stroke="none"/>
+        <g id="pao-icone">
+          <ellipse cx="120" cy="148" rx="48" ry="26" fill="#E9AE57" stroke="#F6EDDD" stroke-width="8"/>
+          <g fill="#FFF6E4" stroke="none" transform="translate(120 147) scale(1.04) translate(-120 -147)">
+            <path d="M84 139c10-3 24 5 30 27-11-8-23-16-30-27Z"/>
+            <path d="M108 132c10-2 25 7 30 30-12-9-24-17-30-30Z"/>
+            <path d="M132 130c10-1 24 7 28 25-10-8-21-15-28-25Z"/>
+          </g>
+        </g>
+        <path id="mare-icone" d="M20 198q20-17 40 0t40 0 40 0 40 0 40 0" stroke="#7CCBC1" stroke-width="11.5"/>
+      </g>
+  </g>
+</svg>

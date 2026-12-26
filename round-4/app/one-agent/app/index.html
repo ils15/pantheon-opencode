@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Forno Marejá — Cardápio</title>
+    <meta name="description" content="Cardápio e encomendas da padaria Forno Marejá." />
+    <meta name="theme-color" content="#17495a" />
+    <meta name="color-scheme" content="light" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="./icons/icone.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icone-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icone-192.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Forno Marejá" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('./sw.js').catch(function (error) {
+          console.warn('Service worker não registrou:', error)
+        })
+      }
+    </script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <div class="topbar-inner">
+          <div class="brand">
+            <img src="./assets/logo.svg" alt="Forno Marejá" width="198" height="43" />
+          </div>
+          <span class="topbar-note">encomendas</span>
+        </div>
+      </header>
+
+      <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" hidden>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+          <path
+            d="M3 3l18 18M8.5 16.5a5 5 0 017 0M5 13a10 10 0 015.2-2.7M19 13a10 10 0 00-4.3-2.5M2 9.2A15 15 0 016.6 6.3M22 9.2a15 15 0 00-8.2-3.6"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+          />
+          <circle cx="12" cy="20" r="1" fill="currentColor" />
+        </svg>
+        <div class="offline-copy">
+          <strong>Sem internet</strong>
+          <span>O cardápio e o carrinho continuam aqui.</span>
+        </div>
+        <button type="button" class="offline-retry" data-action="retry-connection">Tentar conectar</button>
+      </div>
+
+      <main id="app" class="app-main" tabindex="-1"></main>
+
+      <nav id="bottom-nav" class="bottom-nav" aria-label="Navegação principal">
+        <button type="button" class="nav-btn is-active" data-view="menu" aria-current="page">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+            <path
+              d="M4 10.5c0-4 3.6-7 8-7s8 3 8 7v1H4v-1zM5 14.5h14a2 2 0 01-2 3H7a2 2 0 01-2-3zM8 19.5h8"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <path d="M8.5 9.5c0-1.7.9-3 1.8-3.7M12 9.5V5.2M15.5 9.5c0-1.7-.9-3-1.8-3.7" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          <span>Cardápio</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="cart">
+          <span class="nav-icon-wrap">
+            <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+              <path
+                d="M5 8h14l-1.2 11H6.2L5 8zM9 8V6.5a3 3 0 016 0V8"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path d="M9.5 12.2c1.6 1.6 3.4 1.6 5 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <span class="nav-badge" id="cart-badge" hidden aria-hidden="true">0</span>
+          </span>
+          <span>Carrinho</span>
+        </button>
+        <button type="button" class="nav-btn" data-view="orders">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+            <path
+              d="M6 3.5h12a1 1 0 011 1v16l-3-2-2 2-2-2-2 2-2-2-3 2v-16a1 1 0 011-1z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linejoin="round"
+            />
+            <path d="M9 8h6M9 11.5h6M9 15h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          </svg>
+          <span>Meus pedidos</span>
+        </button>
+      </nav>
+    </div>
+
+    <div id="modal-root"></div>
+    <div id="toast-root" class="toast-root" role="status" aria-live="polite"></div>
+
+    <noscript>Ative o JavaScript para ver o cardápio e fazer seu pedido.</noscript>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

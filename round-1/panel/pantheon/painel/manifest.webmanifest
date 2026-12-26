@@ -1,0 +1,23 @@
+{
+  "name": "Painel da equipe — Forno Marejá",
+  "short_name": "Painel Marejá",
+  "start_url": "/painel/",
+  "scope": "/painel/",
+  "display": "standalone",
+  "background_color": "#f7ead2",
+  "theme_color": "#17495a",
+  "icons": [
+    {
+      "src": "/marca/icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/marca/icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#17495a" />
+    <title>Painel — Forno Marejá</title>
+    <link rel="icon" href="/marca/icone.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/marca/icone-192.png" />
+    <link rel="stylesheet" href="/painel/estilo.css" />
+  </head>
+  <body>
+    <section id="tela-entrada" class="entrada" aria-labelledby="titulo-entrada">
+      <main class="entrada-cartao">
+        <img class="entrada-logo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+        <h1 id="titulo-entrada">Painel da equipe</h1>
+        <p class="entrada-ajuda">Entre com a conta da equipe para ver os pedidos.</p>
+        <form id="form-entrada">
+          <div class="campo">
+            <label for="email">E-mail</label>
+            <input
+              id="email"
+              name="email"
+              type="email"
+              autocomplete="username"
+              inputmode="email"
+              autocapitalize="none"
+              spellcheck="false"
+              required
+            />
+          </div>
+          <div class="campo">
+            <label for="senha">Senha</label>
+            <div class="campo-senha">
+              <input id="senha" name="senha" type="password" autocomplete="current-password" required />
+              <button
+                type="button"
+                id="mostrar-senha"
+                class="botao-olhar"
+                aria-label="Mostrar senha"
+                aria-pressed="false"
+              >
+                Mostrar
+              </button>
+            </div>
+          </div>
+          <p id="erro-entrada" class="erro-entrada" role="alert" hidden></p>
+          <button type="submit" id="botao-entrar" class="botao botao-principal botao-largo">Entrar</button>
+        </form>
+      </main>
+    </section>
+
+    <div id="tela-painel" hidden>
+      <header class="cabecalho">
+        <div class="cabecalho-interno">
+          <img class="cabecalho-logo" src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72" />
+          <div class="cabecalho-usuario">
+            <span id="nome-usuario" class="cabecalho-nome"></span>
+            <button type="button" id="botao-sair" class="botao botao-sair">Sair</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="conteudo">
+        <div class="barra">
+          <h1 id="titulo-pedidos" tabindex="-1">Pedidos</h1>
+          <div class="filtros" role="group" aria-label="Filtrar pedidos por situação">
+            <button type="button" class="filtro" data-filtro="todos" aria-pressed="true">Todos</button>
+            <button type="button" class="filtro" data-filtro="recebido" aria-pressed="false">Recebido</button>
+            <button type="button" class="filtro" data-filtro="preparando" aria-pressed="false">Preparando</button>
+            <button type="button" class="filtro" data-filtro="pronto" aria-pressed="false">Pronto</button>
+            <button type="button" class="filtro" data-filtro="entregue" aria-pressed="false">Entregue</button>
+            <button type="button" class="filtro" data-filtro="cancelado" aria-pressed="false">Cancelado</button>
+          </div>
+        </div>
+
+        <div id="aviso-painel" class="aviso aviso-erro" role="alert" hidden>
+          <p id="aviso-texto"></p>
+          <div class="aviso-acoes">
+            <button type="button" id="aviso-tentar" class="botao botao-pequeno" hidden>Tentar de novo</button>
+            <button type="button" id="aviso-fechar" class="botao-icone" aria-label="Fechar aviso">×</button>
+          </div>
+        </div>
+
+        <p id="resumo" class="resumo"></p>
+        <div id="lista-pedidos" class="pedidos"></div>
+        <p id="vazio" class="vazio" hidden></p>
+      </main>
+    </div>
+
+    <div id="anuncio" class="sr-only" aria-live="polite" aria-atomic="true"></div>
+
+    <script src="/painel/app.js" type="module"></script>
+  </body>
+</html>

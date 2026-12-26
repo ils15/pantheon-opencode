@@ -1,0 +1,176 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#17495a">
+  <meta name="description" content="Cardápio e encomendas da padaria Forno Marejá.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Forno Marejá">
+  <title>Forno Marejá — Padaria</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="/marca/icone.svg" type="image/svg+xml">
+  <link rel="icon" href="/marca/icone-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="/marca/icone-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app" id="app">
+    <div class="topo-fixo">
+      <header class="topo">
+        <div class="marca">
+          <img src="/marca/logo.svg" alt="Forno Marejá" width="330" height="72">
+        </div>
+        <span class="topo-selo" aria-hidden="true">Padaria artesanal</span>
+      </header>
+
+      <div id="faixa-offline" class="faixa-offline" role="status" aria-live="polite" hidden>
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 3l18 18"/>
+          <path d="M8.6 13.4a5 5 0 0 1 6.8 0"/>
+          <path d="M5.2 10a10 10 0 0 1 4.1-2.4M15.6 8.2A10 10 0 0 1 18.8 10"/>
+          <circle cx="12" cy="17" r="1.1" fill="currentColor" stroke="none"/>
+        </svg>
+        <div class="faixa-offline-texto">
+          <strong>Sem internet</strong>
+          <span>O cardápio e o carrinho continuam aqui.</span>
+        </div>
+      </div>
+    </div>
+
+    <main id="conteudo" class="conteudo">
+      <!-- Cardápio -->
+      <section id="tela-cardapio" class="tela" aria-labelledby="titulo-cardapio">
+        <div class="tela-cabecalho">
+          <div>
+            <p class="sobretitulo">Feito no forno, todo dia</p>
+            <h2 id="titulo-cardapio">Cardápio</h2>
+          </div>
+        </div>
+        <p id="aviso-cardapio" class="aviso-cardapio" hidden></p>
+        <div id="lista-cardapio" class="cardapio"></div>
+      </section>
+
+      <!-- Carrinho -->
+      <section id="tela-carrinho" class="tela" aria-labelledby="titulo-carrinho" hidden>
+        <div class="tela-cabecalho">
+          <div>
+            <p class="sobretitulo">Sua encomenda</p>
+            <h2 id="titulo-carrinho">Carrinho</h2>
+          </div>
+          <button type="button" class="btn-texto" data-nav="cardapio">Continuar comprando</button>
+        </div>
+
+        <div id="carrinho-vazio" class="vazio" hidden>
+          <img class="vazio-icone" src="/marca/icone.svg" alt="" width="64" height="64">
+          <h3>Seu carrinho está vazio</h3>
+          <p>Escolha o que você quer levar do forno para casa.</p>
+          <button type="button" class="btn-primario" data-nav="cardapio">Ver cardápio</button>
+        </div>
+
+        <div id="carrinho-cheio" hidden>
+          <ul id="itens-carrinho" class="lista-carrinho" aria-label="Itens do carrinho"></ul>
+
+          <div class="campo-observacao">
+            <label for="observacao">Observação (opcional)</label>
+            <textarea id="observacao" rows="2" maxlength="240" placeholder="Ex.: sem cortar, embalagem para presente"></textarea>
+          </div>
+
+          <div class="resumo-carrinho">
+            <div class="linha-total">
+              <span>Total</span>
+              <strong id="total-carrinho">R$ 0,00</strong>
+            </div>
+            <button type="button" id="btn-fazer-pedido" class="btn-primario grande" data-action="fazer-pedido">Fazer pedido</button>
+            <p class="dica">Entrar ou criar conta é só na hora de confirmar o pedido.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Conta -->
+      <section id="tela-conta" class="tela" aria-labelledby="titulo-conta" hidden>
+        <div class="cartao-conta">
+          <img class="conta-icone" src="/marca/icone.svg" alt="" width="64" height="64">
+          <p class="sobretitulo">Quase lá</p>
+          <h2 id="titulo-conta">Conta</h2>
+          <p id="conta-intro" class="conta-intro">Entre ou crie sua conta para fazer o pedido.</p>
+
+          <form id="form-conta" novalidate>
+            <div class="campo">
+              <label for="campo-nome">Nome</label>
+              <input id="campo-nome" name="nome" type="text" autocomplete="name" placeholder="Como podemos te chamar?">
+              <span class="ajuda">Para entrar, pode deixar em branco. Para criar conta, conte seu nome.</span>
+            </div>
+            <div class="campo">
+              <label for="campo-email">E-mail</label>
+              <input id="campo-email" name="email" type="email" autocomplete="email" inputmode="email" placeholder="voce@exemplo.com">
+            </div>
+            <div class="campo">
+              <label for="campo-senha">Senha</label>
+              <input id="campo-senha" name="senha" type="password" autocomplete="current-password" placeholder="Pelo menos 8 letras ou números">
+              <span class="ajuda">A senha precisa de pelo menos 8 letras ou números.</span>
+            </div>
+            <p id="erro-conta" class="erro" role="alert" hidden></p>
+            <div class="botoes-conta">
+              <button type="button" id="btn-entrar" class="btn-primario" data-action="entrar">Entrar</button>
+              <button type="button" id="btn-criar-conta" class="btn-secundario-forte" data-action="criar-conta">Criar conta</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <!-- Meus pedidos -->
+      <section id="tela-pedidos" class="tela" aria-labelledby="titulo-pedidos" hidden>
+        <div class="tela-cabecalho">
+          <div>
+            <p class="sobretitulo" id="pedidos-saudacao" hidden></p>
+            <h2 id="titulo-pedidos">Meus pedidos</h2>
+          </div>
+          <div class="acoes-pedidos" id="acoes-pedidos" hidden>
+            <button type="button" class="btn-secundario pequeno" data-action="atualizar-pedidos">Atualizar</button>
+            <button type="button" class="btn-texto" data-action="sair">Sair</button>
+          </div>
+        </div>
+        <div id="lista-pedidos" class="lista-pedidos"></div>
+      </section>
+    </main>
+
+    <nav class="abas" aria-label="Navegação principal">
+      <button type="button" class="aba" data-nav="cardapio">
+        <span class="aba-icone" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="3.5" width="16" height="17" rx="3"/>
+            <path d="M8 8.5h8M8 12h8M8 15.5h5"/>
+          </svg>
+        </span>
+        <span>Cardápio</span>
+      </button>
+      <button type="button" class="aba" data-nav="carrinho">
+        <span class="aba-icone" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5.5 8h13l1 12.5h-15L5.5 8Z"/>
+            <path d="M9 8V6.2a3 3 0 0 1 6 0V8"/>
+          </svg>
+          <span class="selo-carrinho" id="selo-carrinho" hidden>0</span>
+        </span>
+        <span>Carrinho</span>
+      </button>
+      <button type="button" class="aba" data-nav="pedidos">
+        <span class="aba-icone" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="23" height="23" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6.5 3h11v18l-2.8-1.8L12 21l-2.7-1.8L6.5 21V3Z"/>
+            <path d="M9.5 8h5M9.5 11.5h5M9.5 15h3"/>
+          </svg>
+        </span>
+        <span>Meus pedidos</span>
+      </button>
+    </nav>
+
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <script src="app.js" defer></script>
+</body>
+</html>

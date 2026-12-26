@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Forno Marejá</title>
+    <meta
+      name="description"
+      content="Cardápio e encomendas da padaria Forno Marejá. Monte seu carrinho e faça seu pedido."
+    />
+    <meta name="theme-color" content="#17495a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Forno Marejá" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" href="../marca/icone.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="../marca/icone-192.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="pular" href="#conteudo">Pular para o conteúdo</a>
+
+    <header class="topo">
+      <a class="marca" id="link-marca" href="./" aria-label="Forno Marejá, ir para o cardápio">
+        <img src="../marca/logo.svg" alt="Forno Marejá" width="176" height="38" />
+      </a>
+      <nav class="acoes-topo" aria-label="Navegação principal">
+        <button type="button" id="btn-pedidos" class="btn-topo">Meus pedidos</button>
+        <button type="button" id="btn-carrinho" class="btn-topo btn-carrinho">
+          Carrinho
+          <span id="contador-carrinho" class="contador" aria-hidden="true" hidden>0</span>
+        </button>
+      </nav>
+    </header>
+
+    <main id="conteudo" tabindex="-1"></main>
+
+    <div id="sem-internet" class="banner-offline" role="status" aria-live="polite" hidden>
+      Sem internet
+    </div>
+    <div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

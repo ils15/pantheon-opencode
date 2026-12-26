@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Forno Marejá — Padaria artesanal na Praia do Sossego</title>
+  <meta name="description" content="Padaria de bairro na beira da praia. Pão de fermentação natural assado em forno a lenha, doces e café. Cardápio, horário, endereço e WhatsApp.">
+  <meta name="theme-color" content="#17495a">
+  <meta property="og:title" content="Forno Marejá — Padaria artesanal na Praia do Sossego">
+  <meta property="og:description" content="Pão de fermentação natural assado em forno a lenha. Desde 2019, na beira da praia.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="marca/icone-512.png">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%20role%3D%22img%22%20aria-label%3D%22Forno%20Marej%C3%A1%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%2317495a%22%2F%3E%3Cpath%20d%3D%22M12%2045a20%2020%200%200%201%2040%200z%22%20fill%3D%22%23f2b45a%22%2F%3E%3Cpath%20d%3D%22M22%2045c0-7%203-13%206-16M32%2045V27M42%2045c0-7-3-13-6-16%22%20fill%3D%22none%22%20stroke%3D%22%2317495a%22%20stroke-width%3D%223%22%20stroke-linecap%3D%22round%22%2F%3E%3Cpath%20d%3D%22M8%2052c4-4%208-4%2012%200s8%204%2012%200%208-4%2012%200%208%204%2012%200%22%20fill%3D%22none%22%20stroke%3D%22%23f7ead2%22%20stroke-width%3D%223.5%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+  <link rel="apple-touch-icon" href="marca/icone-192.png">
+  <style>
+    /* ===== Base ===== */
+    :root {
+      --teal: #17495a;
+      --teal-deep: #0e3240;
+      --teal-soft: #2d6b7c;
+      --gold: #f2b45a;
+      --gold-light: #f8cd8a;
+      --cream: #f7ead2;
+      --paper: #fffaf0;
+      --surface: #fffdf7;
+      --ink: #12333f;
+      --muted: #3d6170;
+      --accent-text: #9f5317;
+      --line: rgba(23, 73, 90, .16);
+      --shadow: 0 22px 48px -28px rgba(14, 50, 64, .45);
+      --radius: 24px;
+      --font-display: Georgia, "Times New Roman", Times, serif;
+      --font-body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      --focus: #9f5317;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 96px;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      font-family: var(--font-body);
+      font-size: 1.0625rem;
+      line-height: 1.65;
+      color: var(--ink);
+      background: var(--paper);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+    }
+
+    h1, h2, h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      color: var(--teal);
+      line-height: 1.08;
+      letter-spacing: -.015em;
+      text-wrap: balance;
+    }
+
+    p { margin: 0; }
+
+    ul { margin: 0; padding: 0; list-style: none; }
+
+    address { font-style: normal; }
+
+    a { color: inherit; }
+
+    svg { display: block; }
+
+    .wrap {
+      width: 100%;
+      max-width: 1140px;
+      margin-inline: auto;
+      padding-inline: clamp(20px, 5vw, 40px);
+    }
+
+    .sr-only {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+      border: 0;
+    }
+
+    :focus-visible {
+      outline: 3px solid var(--focus);
+      outline-offset: 3px;
+      border-radius: 6px;
+    }
+
+    ::selection { background: var(--gold); color: var(--teal-deep); }
+
+    .skip-link {
+      position: absolute;
+      top: -100px;
+      left: 16px;
+      z-index: 300;
+      padding: 12px 18px;
+      border-radius: 12px;
+      background: var(--teal);
+      color: var(--cream);
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .skip-link:focus { top: 12px; }
+
+    /* ===== Buttons & links ===== */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: .55rem;
+      min-height: 50px;
+      padding: .9rem 1.4rem;
+      border: 2px solid transparent;
+      border-radius: 999px;
+      font: inherit;
+      font-size: 1rem;
+      font-weight: 650;
+      line-height: 1.2;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform .18s ease, background-color .18s ease, color .18s ease, border-color .18s ease, box-shadow .18s ease;
+    }
+    .btn svg { flex: none; }
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: translateY(0); }
+
+    .btn--wa, .btn--primary {
+      background: var(--teal);
+      color: var(--cream);
+      box-shadow: 0 14px 28px -16px rgba(14, 50, 64, .8);
+    }
+    .btn--wa:hover, .btn--primary:hover { background: var(--teal-deep); }
+    .btn--wa .ico-wa { color: var(--gold); }
+
+    .btn--ghost {
+      background: transparent;
+      color: var(--teal);
+      border-color: rgba(23, 73, 90, .32);
+    }
+    .btn--ghost:hover { background: var(--teal); color: var(--cream); border-color: var(--teal); }
+
+    .btn--outline {
+      background: transparent;
+      color: var(--teal);
+      border-color: var(--teal);
+    }
+    .btn--outline:hover { background: var(--teal); color: var(--cream); }
+
+    .btn--gold {
+      background: var(--gold);
+      color: var(--teal-deep);
+      box-shadow: 0 16px 32px -18px rgba(0, 0, 0, .6);
+    }
+    .btn--gold:hover { background: var(--gold-light); }
+
+    .btn--sm {
+      min-height: 44px;
+      padding: .6rem 1.05rem;
+      font-size: .94rem;
+    }
+
+    .link-arrow {
+      display: inline-flex;
+      align-items: center;
+      gap: .35rem;
+      font-weight: 650;
+      color: var(--teal);
+      text-decoration: underline;
+      text-decoration-color: var(--gold);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 4px;
+    }
+    .link-arrow:hover { color: var(--accent-text); text-decoration-color: currentColor; }
+
+    /* ===== Header ===== */
+    .site-header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background: rgba(255, 250, 240, .9);
+      -webkit-backdrop-filter: blur(12px);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .header-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      min-height: 78px;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      flex: none;
+      text-decoration: none;
+      border-radius: 10px;
+    }
+    .brand svg { height: 46px; width: auto; }
+
+    .nav-desktop {
+      display: flex;
+      align-items: center;
+      gap: .2rem;
+    }
+    .nav-desktop a {
+      padding: .5rem .85rem;
+      border-radius: 999px;
+      color: var(--teal);
+      font-size: .98rem;
+      font-weight: 600;
+      text-decoration: none;
+      transition: background-color .18s ease;
+    }
+    .nav-desktop a:hover { background: rgba(23, 73, 90, .08); }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+    }
+
+    .menu-btn {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      padding: 0;
+      border: 1.5px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--teal);
+      cursor: pointer;
+    }
+    .menu-btn svg { width: 24px; height: 24px; }
+    .menu-btn .ico-close { display: none; }
+    .menu-btn[aria-expanded="true"] .ico-open { display: none; }
+    .menu-btn[aria-expanded="true"] .ico-close { display: block; }
+
+    .nav-mobile {
+      position: absolute;
+      top: 100%;
+      left: 0;
+      right: 0;
+      padding: .5rem clamp(20px, 5vw, 40px) 1.35rem;
+      background: var(--paper);
+      border-bottom: 1px solid var(--line);
+      box-shadow: 0 28px 44px -28px rgba(14, 50, 64, .45);
+    }
+    .nav-mobile[hidden] { display: none; }
+    .nav-mobile a:not(.btn) {
+      display: block;
+      padding: 1rem .2rem;
+      border-bottom: 1px solid var(--line);
+      color: var(--teal);
+      font-weight: 650;
+      text-decoration: none;
+    }
+    .nav-mobile a:not(.btn):hover { color: var(--accent-text); }
+    .nav-mobile .btn { width: 100%; margin-top: 1.1rem; }
+
+    /* ===== Hero ===== */
+    .hero {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(2.25rem, 5vw, 4.75rem) 0 clamp(3.25rem, 6.5vw, 5.75rem);
+      background:
+        radial-gradient(900px 460px at 88% -8%, rgba(242, 180, 90, .32), transparent 65%),
+        radial-gradient(700px 380px at 0% 100%, rgba(45, 107, 124, .1), transparent 70%),
+        linear-gradient(180deg, var(--paper) 0%, #fbf2e0 100%);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.04fr) minmax(0, .96fr);
+      align-items: center;
+      gap: clamp(2rem, 5vw, 4.5rem);
+    }
+
+    .eyebrow {
+      display: flex;
+      align-items: center;
+      gap: .65rem;
+      margin-bottom: 1.1rem;
+      color: var(--accent-text);
+      font-size: .78rem;
+      font-weight: 750;
+      letter-spacing: .15em;
+      line-height: 1.4;
+      text-transform: uppercase;
+    }
+    .eyebrow::before {
+      content: "";
+      flex: none;
+      width: 28px;
+      height: 2px;
+      border-radius: 2px;
+      background: currentColor;
+    }
+
+    .hero h1 {
+      font-size: clamp(2.35rem, 4.8vw, 3.95rem);
+      line-height: 1.04;
+      color: var(--teal);
+    }
+    .hero h1 em {
+      display: block;
+      color: var(--accent-text);
+      font-style: italic;
+      font-weight: 700;
+    }
+
+    .hero-lead {
+      max-width: 34em;
+      margin-top: 1.35rem;
+      color: var(--muted);
+      font-size: clamp(1.04rem, 1.5vw, 1.16rem);
+      line-height: 1.7;
+    }
+
+    .hero-ctas {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .8rem;
+      margin-top: 1.9rem;
+    }
+
+    .open-status {
+      display: inline-flex;
+      align-items: center;
+      gap: .55rem;
+      margin-top: 1.35rem;
+      padding: .42rem .95rem .42rem .8rem;
+      border: 1px solid transparent;
+      border-radius: 999px;
+      font-size: .86rem;
+      font-weight: 700;
+      line-height: 1.35;
+    }
+    .open-status[hidden] { display: none; }
+    .open-status::before {
+      content: "";
+      flex: none;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 0 3px rgba(255, 255, 255, .55);
+    }
+    .open-status.is-open { background: #e3f1e6; border-color: #b7dcc3; color: #175233; }
+    .open-status.is-closed { background: #fbead8; border-color: #edcfab; color: #8a4413; }
+
+    .hero-facts {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 1.1rem;
+      margin-top: 2.35rem;
+      padding-top: 1.5rem;
+      border-top: 1px dashed rgba(23, 73, 90, .28);
+    }
+    .hero-facts strong {
+      display: block;
+      color: var(--teal);
+      font-family: var(--font-display);
+      font-size: 1.02rem;
+      line-height: 1.25;
+    }
+    .hero-facts span {
+      display: block;
+      margin-top: .25rem;
+      color: var(--muted);
+      font-size: .84rem;
+      line-height: 1.45;
+    }
+
+    .hero-art { margin: 0; }
+    .hero-art svg {
+      width: 100%;
+      max-width: 520px;
+      height: auto;
+      margin-inline: auto;
+      filter: drop-shadow(0 26px 34px rgba(14, 50, 64, .16));
+    }
+
+    /* ===== Sections ===== */
+    .section { padding: clamp(3.75rem, 8vw, 6.5rem) 0; }
+
+    .section-head {
+      max-width: 660px;
+      margin-bottom: clamp(2rem, 4vw, 3rem);
+    }
+    .section-head h2, .hours-copy h2, .location-copy h2 {
+      font-size: clamp(2rem, 3.8vw, 3.05rem);
+    }
+    .section-sub {
+      margin-top: 1rem;
+      color: var(--muted);
+      font-size: 1.06rem;
+    }
+
+    /* ===== Cardápio ===== */
+    .menu-section { background: var(--paper); }
+
+    .menu-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: clamp(1rem, 2vw, 1.6rem);
+      align-items: stretch;
+    }
+
+    .menu-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      padding: clamp(1.35rem, 2.4vw, 1.85rem);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .menu-card-head {
+      display: flex;
+      align-items: center;
+      gap: .85rem;
+      padding-bottom: 1.05rem;
+      margin-bottom: .3rem;
+      border-bottom: 1px solid var(--line);
+    }
+    .menu-icon {
+      display: grid;
+      place-items: center;
+      flex: none;
+      width: 48px;
+      height: 48px;
+      border-radius: 15px;
+      background: var(--cream);
+      color: var(--teal);
+    }
+    .menu-icon svg { width: 26px; height: 26px; }
+    .menu-card h3 { font-size: 1.55rem; }
+
+    .menu-row {
+      display: flex;
+      align-items: baseline;
+      gap: .5rem;
+      padding: .85rem 0;
+      border-bottom: 1px dashed rgba(23, 73, 90, .2);
+    }
+    .menu-row:last-child { padding-bottom: 0; border-bottom: 0; }
+
+    .item-main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .item-name {
+      color: var(--ink);
+      font-weight: 650;
+      line-height: 1.35;
+    }
+    .item-note {
+      margin-top: .18rem;
+      color: var(--muted);
+      font-size: .82rem;
+      line-height: 1.4;
+    }
+    .tag {
+      align-self: flex-start;
+      margin-top: .35rem;
+      padding: .14rem .58rem;
+      border-radius: 999px;
+      background: #fdeccf;
+      color: #7a4410;
+      font-size: .74rem;
+      font-weight: 750;
+      letter-spacing: .02em;
+      line-height: 1.5;
+    }
+    .dots {
+      flex: 1 1 12px;
+      min-width: 12px;
+      border-bottom: 2px dotted rgba(23, 73, 90, .3);
+      transform: translateY(-.28em);
+    }
+    .price {
+      flex: none;
+      color: var(--teal);
+      font-family: var(--font-display);
+      font-size: 1.06rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .menu-note {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: .9rem 1.5rem;
+      margin-top: 1.75rem;
+      padding: 1.15rem 1.4rem;
+      background: var(--cream);
+      border: 1px dashed rgba(23, 73, 90, .32);
+      border-radius: 18px;
+    }
+    .menu-note p {
+      display: flex;
+      align-items: flex-start;
+      gap: .8rem;
+      max-width: 36em;
+      color: var(--teal);
+      font-weight: 550;
+    }
+    .menu-note svg { flex: none; margin-top: .22rem; color: var(--accent-text); }
+    .menu-note strong { font-weight: 750; }
+
+    /* ===== Horário ===== */
+    .hours-section {
+      position: relative;
+      background: linear-gradient(180deg, #fbf2e0 0%, var(--cream) 100%);
+    }
+
+    .hours-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      align-items: center;
+      gap: clamp(2rem, 5vw, 5rem);
+    }
+
+    .hours-copy > p:not(.eyebrow):not(.open-status) {
+      max-width: 33em;
+      margin-top: 1.1rem;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .hours-card {
+      padding: clamp(1.25rem, 2.5vw, 2rem);
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: 26px;
+      box-shadow: var(--shadow);
+    }
+
+    .hours-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: .95rem .85rem;
+      border-radius: 14px;
+    }
+    .hours-row + .hours-row { margin-top: .2rem; }
+
+    .hours-row .day {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .55rem;
+      color: var(--ink);
+      font-weight: 650;
+    }
+    .hours-row .time {
+      flex: none;
+      color: var(--teal);
+      font-family: var(--font-display);
+      font-size: 1.08rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .hours-row.is-closed .time {
+      color: var(--accent-text);
+      font-family: var(--font-body);
+      font-size: .95rem;
+      font-weight: 700;
+    }
+    .hours-row.is-today {
+      background: #fbeccd;
+      box-shadow: inset 0 0 0 1px rgba(159, 83, 23, .25);
+    }
+    .today-tag {
+      padding: .12rem .5rem;
+      border-radius: 999px;
+      background: var(--teal);
+      color: var(--cream);
+      font-family: var(--font-body);
+      font-size: .68rem;
+      font-weight: 750;
+      letter-spacing: .08em;
+      line-height: 1.6;
+      text-transform: uppercase;
+    }
+
+    .hours-foot {
+      display: flex;
+      align-items: center;
+      gap: .55rem;
+      margin-top: 1rem;
+      padding-top: 1.1rem;
+      border-top: 1px dashed rgba(23, 73, 90, .24);
+      color: var(--muted);
+      font-size: .88rem;
+    }
+    .hours-foot svg { flex: none; color: var(--accent-text); }
+
+    /* ===== Onde fica ===== */
+    .location-section { background: var(--paper); }
+
+    .location-grid {
+      display: grid;
+      grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+      align-items: center;
+      gap: clamp(2rem, 5vw, 4.75rem);
+    }
+
+    .location-art { order: -1; }
+    .location-art svg {
+      width: 100%;
+      max-width: 520px;
+      height: auto;
+      margin-inline: auto;
+      filter: drop-shadow(0 24px 30px rgba(14, 50, 64, .14));
+    }
+
+    .location-copy > p:not(.eyebrow) {
+      max-width: 33em;
+      margin-top: 1.1rem;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+
+    .address-card {
+      margin-top: 1.6rem;
+      padding: 1.2rem 1.4rem;
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-left: 5px solid var(--gold);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    .address-label {
+      margin-bottom: .3rem;
+      color: var(--accent-text);
+      font-size: .74rem;
+      font-weight: 750;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+    .address-card strong {
+      display: block;
+      color: var(--teal);
+      font-family: var(--font-display);
+      font-size: clamp(1.2rem, 2vw, 1.42rem);
+      line-height: 1.3;
+    }
+    .address-card span {
+      display: block;
+      margin-top: .15rem;
+      color: var(--muted);
+      font-size: .98rem;
+    }
+
+    .location-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: .9rem 1.25rem;
+      margin-top: 1.5rem;
+    }
+    .location-actions small {
+      color: var(--muted);
+      font-size: .84rem;
+    }
+
+    /* ===== Chamada WhatsApp ===== */
+    .cta-band {
+      position: relative;
+      overflow: hidden;
+      padding: clamp(3.75rem, 7.5vw, 5.75rem) 0;
+      background: var(--teal);
+      color: var(--cream);
+    }
+    .cta-band::before {
+      content: "";
+      position: absolute;
+      top: -190px;
+      right: -110px;
+      width: 540px;
+      height: 540px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(242, 180, 90, .26) 0%, rgba(242, 180, 90, 0) 66%);
+      pointer-events: none;
+    }
+    .cta-band::after {
+      content: "";
+      position: absolute;
+      left: -160px;
+      bottom: -260px;
+      width: 520px;
+      height: 520px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(247, 234, 210, .1) 0%, rgba(247, 234, 210, 0) 66%);
+      pointer-events: none;
+    }
+
+    .cta-inner {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      max-width: 740px;
+      margin-inline: auto;
+      text-align: center;
+    }
+    .cta-band .eyebrow { color: var(--gold); }
+    .cta-band h2 {
+      color: var(--cream);
+      font-size: clamp(2.1rem, 4.5vw, 3.35rem);
+    }
+    .cta-text {
+      max-width: 36em;
+      margin-top: 1.15rem;
+      color: rgba(247, 234, 210, .9);
+      font-size: 1.08rem;
+    }
+    .cta-actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: .9rem 1.35rem;
+      margin-top: 2rem;
+    }
+    .cta-phone {
+      color: var(--cream);
+      font-family: var(--font-display);
+      font-size: 1.42rem;
+      font-weight: 700;
+      letter-spacing: .01em;
+      text-decoration: underline;
+      text-decoration-color: var(--gold);
+      text-decoration-thickness: 2px;
+      text-underline-offset: 6px;
+    }
+    .cta-phone:hover { color: var(--gold-light); }
+    .cta-band :focus-visible { outline-color: var(--gold); }
+
+    .cta-encomenda {
+      display: inline-flex;
+      align-items: center;
+      gap: .5rem;
+      margin-top: 1.4rem;
+      padding: .42rem .95rem;
+      border: 1px solid rgba(247, 234, 210, .3);
+      border-radius: 999px;
+      color: var(--cream);
+      font-size: .88rem;
+    }
+    .cta-encomenda svg { flex: none; color: var(--gold); }
+
+    /* ===== Rodapé ===== */
+    .site-footer {
+      padding: 3.25rem 0 1.75rem;
+      background: var(--teal-deep);
+      color: rgba(247, 234, 210, .84);
+      font-size: .93rem;
+      line-height: 1.65;
+    }
+    .footer-grid {
+      display: grid;
+      grid-template-columns: 1.5fr 1fr 1fr 1fr;
+      gap: 2rem;
+    }
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: .65rem;
+      color: var(--cream);
+      font-family: var(--font-display);
+      font-size: 1.45rem;
+      font-weight: 700;
+      line-height: 1.1;
+      text-decoration: none;
+    }
+    .footer-brand svg { flex: none; width: 42px; height: 42px; }
+    .footer-about {
+      max-width: 24em;
+      margin-top: .9rem;
+      color: rgba(247, 234, 210, .78);
+    }
+    .footer-title {
+      margin-bottom: .75rem;
+      color: var(--gold);
+      font-family: var(--font-body);
+      font-size: .74rem;
+      font-weight: 750;
+      letter-spacing: .14em;
+      text-transform: uppercase;
+    }
+    .footer-col ul li + li { margin-top: .2rem; }
+    .footer-col a { text-decoration: none; }
+    .footer-col a:hover { color: var(--gold-light); text-decoration: underline; text-underline-offset: 4px; }
+    .site-footer :focus-visible { outline-color: var(--gold); }
+
+    .footer-bottom {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: .6rem 1.5rem;
+      margin-top: 2.5rem;
+      padding-top: 1.35rem;
+      border-top: 1px solid rgba(247, 234, 210, .16);
+      color: rgba(247, 234, 210, .68);
+      font-size: .85rem;
+    }
+    .footer-bottom a {
+      color: rgba(247, 234, 210, .9);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .footer-bottom a:hover { color: var(--gold-light); text-decoration: underline; text-underline-offset: 4px; }
+
+    /* ===== Responsivo ===== */
+    @media (max-width: 980px) {
+      .menu-grid { grid-template-columns: 1fr; max-width: 620px; margin-inline: auto; }
+      .menu-card { padding: 1.5rem 1.5rem 1.6rem; }
+      .footer-grid { grid-template-columns: 1fr 1fr; gap: 2rem 2.5rem; }
+    }
+
+    @media (max-width: 820px) {
+      .nav-desktop, .header-actions .btn--wa { display: none; }
+      .menu-btn { display: inline-flex; }
+      .header-inner { min-height: 68px; }
+      .brand svg { height: 42px; }
+      html { scroll-padding-top: 84px; }
+
+      .hero-grid { grid-template-columns: 1fr; gap: 2.25rem; }
+      .hero-art svg { max-width: 390px; }
+      .hours-grid, .location-grid { grid-template-columns: 1fr; gap: 2rem; }
+      .location-art { order: 0; }
+      .location-art svg { max-width: 400px; }
+      .hours-copy > p:not(.eyebrow):not(.open-status) { max-width: 38em; }
+    }
+
+    @media (max-width: 560px) {
+      body { font-size: 1.015rem; }
+      .hero { padding-top: 1.9rem; }
+      .hero h1 { font-size: clamp(2.15rem, 10.2vw, 2.8rem); }
+      .hero-ctas { flex-direction: column; align-items: stretch; }
+      .hero-ctas .btn { width: 100%; }
+      .hero-facts {
+        grid-template-columns: 1fr;
+        gap: .8rem;
+        margin-top: 2rem;
+      }
+      .hero-facts li {
+        display: flex;
+        align-items: baseline;
+        gap: .6rem;
+        flex-wrap: wrap;
+      }
+      .hero-facts span { margin-top: 0; }
+      .hero-art svg { max-width: 300px; }
+
+      .btn { min-height: 50px; }
+      .menu-card { padding: 1.25rem 1.15rem 1.35rem; border-radius: 20px; }
+      .menu-note { padding: 1.05rem 1.1rem; }
+      .hours-card { padding: 1rem .85rem; border-radius: 20px; }
+      .hours-row { padding: .85rem .65rem; }
+      .hours-row .time { font-size: 1rem; }
+      .address-card { padding: 1.05rem 1.1rem; }
+      .cta-actions { flex-direction: column; width: 100%; }
+      .cta-actions .btn { width: 100%; max-width: 360px; }
+      .cta-band h2 { font-size: clamp(1.95rem, 9vw, 2.5rem); }
+      .cta-encomenda { border-radius: 18px; max-width: 100%; line-height: 1.45; }
+      .footer-grid { grid-template-columns: 1fr; gap: 1.8rem; }
+      .footer-bottom { flex-direction: column; align-items: flex-start; }
+    }
+
+    @media (max-width: 380px) {
+      .brand svg { height: 36px; }
+      .menu-btn { width: 44px; height: 44px; }
+      .eyebrow { letter-spacing: .1em; font-size: .72rem; }
+      .price { font-size: 1rem; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      *, *::before, *::after {
+        animation-duration: .01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: .01ms !important;
+      }
+      .btn:hover { transform: none; }
+    }
+  </style>
+</head>
+<body id="topo">
+  <a class="skip-link" href="#conteudo">Pular para o conteúdo</a>
+
+  <!-- Número do WhatsApp: (00) 90000-0118.
+       Ao trocar, atualize os links wa.me (formato: 55 + DDD + número) e o texto exibido. -->
+  <header class="site-header">
+    <div class="wrap header-inner">
+      <a class="brand" href="#topo" aria-label="Forno Marejá — início">
+        <svg viewBox="0 0 330 72" aria-hidden="true" focusable="false">
+          <g transform="translate(4 4)">
+            <rect width="64" height="64" rx="14" fill="#17495a"/>
+            <path d="M12 45a20 20 0 0 1 40 0z" fill="#f2b45a"/>
+            <path d="M22 45c0-7 3-13 6-16M32 45V27M42 45c0-7-3-13-6-16" fill="none" stroke="#17495a" stroke-width="3" stroke-linecap="round"/>
+            <path d="M8 52c4-4 8-4 12 0s8 4 12 0 8-4 12 0 8 4 12 0" fill="none" stroke="#f7ead2" stroke-width="3.5" stroke-linecap="round"/>
+          </g>
+          <text x="84" y="48" font-family="Georgia, 'Times New Roman', serif" font-size="36" font-weight="700" fill="#17495a" textLength="238" lengthAdjust="spacingAndGlyphs">Forno Marejá</text>
+        </svg>
+      </a>
+
+      <nav class="nav-desktop" aria-label="Navegação principal">
+        <a href="#cardapio">Cardápio</a>
+        <a href="#horario">Horário</a>
+        <a href="#onde-fica">Onde fica</a>
+        <a href="#contato">Contato</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="btn btn--wa btn--sm" href="https://wa.me/5500900000118?text=Ol%C3%A1!%20Vim%20pelo%20site%20do%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener">
+          <svg class="ico-wa" width="19" height="19" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.71.306 1.263.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.414-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
+          <span>WhatsApp</span>
+        </a>
+        <button class="menu-btn" type="button" aria-expanded="false" aria-controls="menu-mobile" aria-label="Abrir menu">
+          <svg class="ico-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+          <svg class="ico-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+        </button>
+      </div>
+    </div>
+
+    <nav id="menu-mobile" class="nav-mobile" aria-label="Menu" hidden>
+      <a href="#cardapio">Cardápio</a>
+      <a href="#horario">Horário</a>
+      <a href="#onde-fica">Onde fica</a>
+      <a href="#contato">Contato</a>
+      <a class="btn btn--wa" href="https://wa.me/5500900000118?text=Ol%C3%A1!%20Vim%20pelo%20site%20do%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener">
+        <svg class="ico-wa" width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.71.306 1.263.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.414-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
+        Chamar no WhatsApp
+      </a>
+    </nav>
+  </header>
+
+  <main id="conteudo">
+    <!-- ===== Hero ===== -->
+    <section class="hero" aria-labelledby="hero-titulo">
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="eyebrow">Padaria artesanal · Praia do Sossego</p>
+          <h1 id="hero-titulo">Pão de forno a lenha, <em>feito na beira do mar.</em></h1>
+          <p class="hero-lead">Somos uma padaria de bairro na beira da praia. Pão de fermentação natural, assado em forno a lenha — começamos em 2019, eu e minha irmã.</p>
+
+          <div class="hero-ctas">
+            <a class="btn btn--primary" href="https://wa.me/5500900000118?text=Ol%C3%A1!%20Vim%20pelo%20site%20do%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener">
+              <svg class="ico-wa" width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.71.306 1.263.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.414-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
+              Chamar no WhatsApp
+            </a>
+            <a class="btn btn--ghost" href="#cardapio">
+              Ver o cardápio
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M6 13l6 6 6-6"/></svg>
+            </a>
+          </div>
+
+          <p class="open-status" data-status hidden></p>
+
+          <ul class="hero-facts">
+            <li><strong>Forno a lenha</strong><span>pão assado por aqui</span></li>
+            <li><strong>Fermentação natural</strong><span>no pão da casa</span></li>
+            <li><strong>Desde 2019</strong><span>eu e minha irmã</span></li>
+          </ul>
+        </div>
+
+        <figure class="hero-art" aria-hidden="true">
+          <svg viewBox="0 0 560 540" xmlns="http://www.w3.org/2000/svg" focusable="false">
+            <defs>
+              <clipPath id="heroArch">
+                <path d="M70 508V250C70 134 164 40 280 40s210 94 210 210v258Z"/>
+              </clipPath>
+              <linearGradient id="heroSky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#fdf4e3"/>
+                <stop offset=".45" stop-color="#f9ddb0"/>
+                <stop offset=".78" stop-color="#f3ba6c"/>
+                <stop offset="1" stop-color="#eba94f"/>
+              </linearGradient>
+              <linearGradient id="heroCrust" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#e5a24f"/>
+                <stop offset=".55" stop-color="#cf8235"/>
+                <stop offset="1" stop-color="#a85d20"/>
+              </linearGradient>
+            </defs>
+
+            <!-- arco de fundo -->
+            <path d="M86 508V260C86 144 180 50 296 50s210 94 210 210v248Z" fill="#f2b45a" opacity=".55"/>
+
+            <!-- janela em arco com o mar -->
+            <g clip-path="url(#heroArch)">
+              <rect x="60" y="30" width="440" height="490" fill="url(#heroSky)"/>
+
+              <circle cx="280" cy="262" r="106" fill="none" stroke="#fff8e8" stroke-width="2.5" stroke-dasharray="2 11" stroke-linecap="round" opacity=".8"/>
+              <circle cx="280" cy="262" r="88" fill="#fff8e8"/>
+
+              <!-- pássaros -->
+              <g fill="none" stroke="#17495a" stroke-width="3" stroke-linecap="round" opacity=".65">
+                <path d="M132 176q11-11 22 0q11-11 22 0"/>
+                <path d="M176 150q8-8 16 0q8-8 16 0"/>
+                <path d="M386 146q9-9 18 0q9-9 18 0"/>
+              </g>
+
+              <!-- barco -->
+              <g>
+                <path d="M408 286v34h-18Z" fill="#fff8e8"/>
+                <path d="M414 292v28h15Z" fill="#f7ead2"/>
+                <path d="M388 320h46l-7 10h-32Z" fill="#17495a"/>
+              </g>
+
+              <!-- mar em camadas -->
+              <path d="M60 326c40-16 80-16 120 0s80 16 120 0 80-16 120 0 60 10 80 0v190H60Z" fill="#3b8192"/>
+              <path d="M60 362c45-16 85-16 130 0s85 16 130 0 85-16 130 0c20 8 35 6 50 0v150H60Z" fill="#256476"/>
+              <path d="M60 404c40-14 85-14 130 0s95 16 145 0 95-16 145 0l20 8v100H60Z" fill="#17495a"/>
+
+              <!-- reflexos na água -->
+              <g fill="none" stroke="#fff8e8" stroke-width="4" stroke-linecap="round" opacity=".5">
+                <path d="M112 342q14-8 28 0"/>
+                <path d="M342 346q14-8 28 0"/>
+                <path d="M200 382q14-8 28 0"/>
+                <path d="M420 390q12-7 24 0"/>
+                <path d="M132 422q14-8 28 0"/>
+                <path d="M352 428q14-8 28 0"/>
+              </g>
+            </g>
+
+            <!-- contorno do arco -->
+            <path d="M70 508V250C70 134 164 40 280 40s210 94 210 210v258" fill="none" stroke="#17495a" stroke-width="6" stroke-linecap="round"/>
+
+            <!-- tábua e pão -->
+            <ellipse cx="280" cy="480" rx="180" ry="27" fill="#8f511f"/>
+            <ellipse cx="280" cy="473" rx="180" ry="27" fill="#cf9455"/>
+            <ellipse cx="280" cy="473" rx="120" ry="15" fill="#c18546"/>
+
+            <path d="M182 466C182 396 224 352 280 352s98 44 98 114c0 10-8 16-18 16H200c-10 0-18-6-18-16Z" fill="url(#heroCrust)"/>
+            <path d="M212 424c10-36 36-56 68-60" fill="none" stroke="#f8d093" stroke-width="9" stroke-linecap="round" opacity=".6"/>
+
+            <!-- cortes do pão -->
+            <g fill="none" stroke="#fbe1b1" stroke-width="7" stroke-linecap="round" opacity=".92">
+              <path d="M228 440c8-30 32-52 58-56"/>
+              <path d="M262 452c8-28 30-48 58-52"/>
+              <path d="M300 458c8-24 28-40 52-44"/>
+            </g>
+
+            <!-- farinha -->
+            <g fill="#fdf1da" opacity=".85">
+              <circle cx="236" cy="372" r="2.6"/>
+              <circle cx="300" cy="358" r="2.2"/>
+              <circle cx="338" cy="378" r="3"/>
+              <circle cx="262" cy="348" r="2"/>
+              <circle cx="352" cy="406" r="2"/>
+            </g>
+
+            <!-- vapor -->
+            <g fill="none" stroke="#fff8ea" stroke-width="6" stroke-linecap="round" opacity=".8">
+              <path d="M252 342c-12-20 8-34-2-56-6-14 4-24 0-38"/>
+              <path d="M282 336c-12-22 10-38 0-60-6-16 4-26 0-42"/>
+              <path d="M312 342c-12-20 8-34-2-56-6-14 4-24 0-38"/>
+            </g>
+
+            <!-- selo desde 2019 -->
+            <g>
+              <circle cx="450" cy="117" r="57" fill="#17495a" stroke="#fffaf0" stroke-width="5"/>
+              <circle cx="450" cy="117" r="47" fill="none" stroke="#f2b45a" stroke-width="1.5" stroke-dasharray="2 5" opacity=".85"/>
+              <text x="450" y="107" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="13" fill="#f2b45a">desde</text>
+              <text x="450" y="137" text-anchor="middle" font-family="Georgia, 'Times New Roman', serif" font-size="26" font-weight="700" fill="#f7ead2">2019</text>
+            </g>
+
+            <!-- detalhes soltos -->
+            <g fill="#f2b45a">
+              <circle cx="36" cy="136" r="4.5"/>
+              <circle cx="530" cy="282" r="5"/>
+              <circle cx="30" cy="338" r="3"/>
+            </g>
+            <g fill="#17495a" opacity=".35">
+              <circle cx="520" cy="196" r="3"/>
+              <circle cx="48" cy="238" r="2.5"/>
+            </g>
+          </svg>
+        </figure>
+      </div>
+    </section>
+
+    <!-- ===== Cardápio ===== -->
+    <section id="cardapio" class="section menu-section" aria-labelledby="cardapio-titulo">
+      <div class="wrap">
+        <header class="section-head">
+          <p class="eyebrow">Cardápio</p>
+          <h2 id="cardapio-titulo">Do forno para a sua mesa</h2>
+          <p class="section-sub">Pães de fermentação natural, doces e bebidas. Tudo em reais, do jeitinho que sai do forno.</p>
+        </header>
+
+        <div class="menu-grid">
+          <article class="menu-card" aria-labelledby="cat-paes">
+            <div class="menu-card-head">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M12 21V8"/>
+                  <path d="M12 8c0-2.2 1.8-4 4-4 0 2.2-1.8 4-4 4Z"/>
+                  <path d="M12 8c0-2.2-1.8-4-4-4 0 2.2 1.8 4 4 4Z"/>
+                  <path d="M12 13c0-2.2 1.8-4 4-4 0 2.2-1.8 4-4 4Z"/>
+                  <path d="M12 13c0-2.2-1.8-4-4-4 0 2.2 1.8 4 4 4Z"/>
+                  <path d="M12 18c0-2.2 1.8-4 4-4 0 2.2-1.8 4-4 4Z"/>
+                  <path d="M12 18c0-2.2-1.8-4-4-4 0 2.2 1.8 4 4 4Z"/>
+                </svg>
+              </span>
+              <h3 id="cat-paes">Pães</h3>
+            </div>
+            <ul>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Pão marejá</span>
+                  <span class="item-note">o da casa, casca grossa</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 22,00</span>
+              </li>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Pão de campanha</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 24,50</span>
+              </li>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Baguete</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 9,00</span>
+              </li>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Focaccia de alecrim</span>
+                  <span class="tag">Só sexta e sábado</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 18,00</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="menu-card" aria-labelledby="cat-doces">
+            <div class="menu-card-head">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M20.5 12.5A8.5 8.5 0 1 1 11.5 3.5a3 3 0 0 0 4 4 3 3 0 0 0 5 5Z"/>
+                  <circle cx="8.2" cy="10" r=".9" fill="currentColor" stroke="none"/>
+                  <circle cx="12" cy="14.2" r=".9" fill="currentColor" stroke="none"/>
+                  <circle cx="8.4" cy="15.4" r=".9" fill="currentColor" stroke="none"/>
+                  <circle cx="14.6" cy="17.4" r=".9" fill="currentColor" stroke="none"/>
+                </svg>
+              </span>
+              <h3 id="cat-doces">Doces</h3>
+            </div>
+            <ul>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Bolo de fubá com goiabada</span>
+                  <span class="tag">Encomende com 1 dia de antecedência</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 32,00</span>
+              </li>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Pão doce de coco</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 7,50</span>
+              </li>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Cookie de cacau</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 8,00</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="menu-card" aria-labelledby="cat-bebidas">
+            <div class="menu-card-head">
+              <span class="menu-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                  <path d="M5 9.5h11v5.5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9.5Z"/>
+                  <path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16"/>
+                  <path d="M8 6.2c-.9-.9-.9-1.8 0-2.7"/>
+                  <path d="M12.5 6.2c-.9-.9-.9-1.8 0-2.7"/>
+                </svg>
+              </span>
+              <h3 id="cat-bebidas">Para beber</h3>
+            </div>
+            <ul>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Café coado</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 6,00</span>
+              </li>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Café com leite</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 8,50</span>
+              </li>
+              <li class="menu-row">
+                <div class="item-main">
+                  <span class="item-name">Suco de caju</span>
+                </div>
+                <span class="dots" aria-hidden="true"></span>
+                <span class="price">R$ 10,00</span>
+              </li>
+            </ul>
+          </article>
+        </div>
+
+        <div class="menu-note">
+          <p>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h16M5 20V9h14v11M8 9V6a4 4 0 0 1 8 0v3M9.5 13.5h5M12 11.5v5"/></svg>
+            <span><strong>Encomenda de bolo:</strong> avise com 1 dia de antecedência.</span>
+          </p>
+          <a class="link-arrow" href="https://wa.me/5500900000118?text=Ol%C3%A1!%20Gostaria%20de%20encomendar%20um%20bolo%20no%20Forno%20Marej%C3%A1." target="_blank" rel="noopener">
+            Encomendar pelo WhatsApp
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Horário ===== -->
+    <section id="horario" class="section hours-section" aria-labelledby="horario-titulo">
+      <div class="wrap hours-grid">
+        <div class="hours-copy">
+          <p class="eyebrow">Horário</p>
+          <h2 id="horario-titulo">Quando o forno está aceso</h2>
+          <p>Passe para tomar um café, levar um pão quentinho ou encomendar o bolo da família. O forno funciona de terça a domingo.</p>
+          <p class="open-status" data-status role="status" hidden></p>
+        </div>
+
+        <div class="hours-card">
+          <h3 class="sr-only">Horário de funcionamento</h3>
+          <ul class="hours-list">
+            <li class="hours-row" data-days="2,3,4,5">
+              <span class="day">Terça a sexta</span>
+              <span class="time">7h às 19h</span>
+            </li>
+            <li class="hours-row" data-days="6">
+              <span class="day">Sábado</span>
+              <span class="time">7h às 14h</span>
+            </li>
+            <li class="hours-row" data-days="0">
+              <span class="day">Domingo</span>
+              <span class="time">7h às 12h</span>
+            </li>
+            <li class="hours-row is-closed" data-days="1">
+              <span class="day">Segunda</span>
+              <span class="time">Fechado</span>
+            </li>
+          </ul>
+          <p class="hours-foot">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>
+            Aberto de terça a domingo · segunda fechado
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Onde fica ===== -->
+    <section id="onde-fica" class="section location-section" aria-labelledby="local-titulo">
+      <div class="wrap location-grid">
+        <div class="location-copy">
+          <p class="eyebrow">Onde fica</p>
+          <h2 id="local-titulo">Na beira da praia, pertinho de você</h2>
+          <p>A padaria fica na Praia do Sossego. Chegue com tempo: o cheiro de pão saindo do forno é convite para ficar.</p>
+
+          <address class="address-card">
+            <p class="address-label">Endereço</p>
+            <strong>Rua das Gaivotas, 118</strong>
+            <span>Praia do Sossego</span>
+          </address>
+
+          <div class="location-actions">
+            <a class="btn btn--outline" href="https://www.google.com/maps/search/?api=1&amp;query=Rua%20das%20Gaivotas%2C%20118%2C%20Praia%20do%20Sossego" target="_blank" rel="noopener">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 21s7-5.6 7-11a7 7 0 1 0-14 0c0 5.4 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
+              Ver no mapa
+            </a>
+            <small>O mapa abre no Google Maps e precisa de internet.</small>
+          </div>
+        </div>
+
+        <div class="location-art">
+          <svg viewBox="0 0 520 420" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Mapa ilustrado: marcador da Forno Marejá na Rua das Gaivotas, 118, ao lado da praia." focusable="false">
+            <defs>
+              <clipPath id="mapClip">
+                <rect x="10" y="10" width="500" height="400" rx="30"/>
+              </clipPath>
+            </defs>
+            <g clip-path="url(#mapClip)">
+              <rect x="10" y="10" width="500" height="400" fill="#f7ead2"/>
+
+              <!-- mar -->
+              <path d="M388 10c42 78 50 156 30 236-16 66-58 116-112 164h214V10Z" fill="#2d6b7c"/>
+              <path d="M388 10c42 78 50 156 30 236-16 66-58 116-112 164" fill="none" stroke="#f2c987" stroke-width="16" opacity=".75"/>
+              <g fill="none" stroke="#f7ead2" stroke-width="4" stroke-linecap="round" opacity=".45">
+                <path d="M428 106q13-8 26 0"/>
+                <path d="M452 176q13-8 26 0"/>
+                <path d="M420 250q13-8 26 0"/>
+                <path d="M444 322q13-8 26 0"/>
+                <path d="M404 372q13-8 26 0"/>
+              </g>
+
+              <!-- quarteirões -->
+              <g fill="#f0dfc0">
+                <rect x="44" y="52" width="104" height="68" rx="14"/>
+                <rect x="178" y="40" width="112" height="64" rx="14"/>
+                <rect x="44" y="216" width="92" height="62" rx="14"/>
+                <rect x="214" y="300" width="112" height="66" rx="14"/>
+                <rect x="60" y="332" width="86" height="54" rx="14"/>
+              </g>
+
+              <!-- ruas -->
+              <g fill="none" stroke-linecap="round">
+                <path d="M-10 164c120-6 230-40 330-96c60-34 110-60 170-74" stroke="rgba(23,73,90,.12)" stroke-width="36"/>
+                <path d="M-10 164c120-6 230-40 330-96c60-34 110-60 170-74" stroke="#fffaf0" stroke-width="30"/>
+                <path d="M96 430c22-96 82-180 142-224c40-30 78-52 118-64" stroke="rgba(23,73,90,.12)" stroke-width="32"/>
+                <path d="M96 430c22-96 82-180 142-224c40-30 78-52 118-64" stroke="#fffaf0" stroke-width="26"/>
+                <path d="M156 170c62 34 118 74 164 132" stroke="rgba(23,73,90,.1)" stroke-width="24"/>
+                <path d="M156 170c62 34 118 74 164 132" stroke="#fffaf0" stroke-width="18"/>
+              </g>
+
+              <!-- rota pontilhada -->
+              <path d="M468 372c-64-10-108-36-140-72c-22-24-32-42-40-64" fill="none" stroke="#17495a" stroke-width="3.5" stroke-dasharray="1 10" stroke-linecap="round"/>
+
+              <!-- pin -->
+              <ellipse cx="272" cy="232" rx="24" ry="7" fill="rgba(14,50,64,.2)"/>
+              <path d="M272 232c-24-28-34-44-34-64a34 34 0 1 1 68 0c0 20-10 36-34 64Z" fill="#17495a" stroke="#fffaf0" stroke-width="5"/>
+              <circle cx="272" cy="168" r="14" fill="#f2b45a"/>
+              <path d="M262 174h20M268 174c0-5 2-8 4-8s4 3 4 8" fill="none" stroke="#17495a" stroke-width="2.4" stroke-linecap="round"/>
+
+              <!-- etiqueta do endereço -->
+              <rect x="168" y="248" width="208" height="40" rx="20" fill="#17495a"/>
+              <text x="272" y="273.5" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-size="14" font-weight="700" fill="#f7ead2">Rua das Gaivotas, 118</text>
+
+              <!-- rosa dos ventos -->
+              <circle cx="58" cy="356" r="22" fill="#fffaf0" opacity=".9"/>
+              <path d="M58 343l7 13-7-3-7 3Z" fill="#17495a"/>
+              <text x="58" y="372" text-anchor="middle" font-family="Georgia, serif" font-size="11" font-weight="700" fill="#17495a">N</text>
+            </g>
+            <rect x="10" y="10" width="500" height="400" rx="30" fill="none" stroke="rgba(23,73,90,.18)" stroke-width="1.5"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Contato / WhatsApp ===== -->
+    <section id="contato" class="cta-band" aria-labelledby="contato-titulo">
+      <div class="wrap cta-inner">
+        <p class="eyebrow">Contato</p>
+        <h2 id="contato-titulo">Bateu a fome? Chama no WhatsApp.</h2>
+        <p class="cta-text">Faça seu pedido, tire dúvidas ou encomende o bolo de fubá com goiabada. É só chamar no WhatsApp.</p>
+
+        <div class="cta-actions">
+          <a class="btn btn--gold" href="https://wa.me/5500900000118?text=Ol%C3%A1!%20Vim%20pelo%20site%20do%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener">
+            <svg width="21" height="21" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.71.306 1.263.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.414-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 0 1-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 0 0 5.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 0 0-3.48-8.413Z"/></svg>
+            Chamar no WhatsApp
+          </a>
+          <a class="cta-phone" href="https://wa.me/5500900000118?text=Ol%C3%A1!%20Vim%20pelo%20site%20do%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener" aria-label="Chamar no WhatsApp pelo número (00) 90000-0118">(00) 90000-0118</a>
+        </div>
+
+        <p class="cta-encomenda">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20h16M5 20V9h14v11M8 9V6a4 4 0 0 1 8 0v3M9.5 13.5h5M12 11.5v5"/></svg>
+          Encomenda de bolo com 1 dia de antecedência
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===== Rodapé ===== -->
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <a class="footer-brand" href="#topo" aria-label="Forno Marejá — voltar ao início">
+            <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+              <rect width="64" height="64" rx="14" fill="#17495a" stroke="rgba(247,234,210,.3)" stroke-width="2"/>
+              <path d="M12 45a20 20 0 0 1 40 0z" fill="#f2b45a"/>
+              <path d="M22 45c0-7 3-13 6-16M32 45V27M42 45c0-7-3-13-6-16" fill="none" stroke="#17495a" stroke-width="3" stroke-linecap="round"/>
+              <path d="M8 52c4-4 8-4 12 0s8 4 12 0 8-4 12 0 8 4 12 0" fill="none" stroke="#f7ead2" stroke-width="3.5" stroke-linecap="round"/>
+            </svg>
+            <span>Forno Marejá</span>
+          </a>
+          <p class="footer-about">Padaria de bairro na beira da praia. Pão de fermentação natural, assado em forno a lenha desde 2019.</p>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-title">Horário</h2>
+          <ul>
+            <li>Terça a sexta: 7h às 19h</li>
+            <li>Sábado: 7h às 14h</li>
+            <li>Domingo: 7h às 12h</li>
+            <li>Segunda: fechado</li>
+          </ul>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-title">Onde fica</h2>
+          <address>Rua das Gaivotas, 118<br>Praia do Sossego</address>
+        </div>
+
+        <div class="footer-col">
+          <h2 class="footer-title">Contato</h2>
+          <ul>
+            <li><a href="https://wa.me/5500900000118?text=Ol%C3%A1!%20Vim%20pelo%20site%20do%20Forno%20Marej%C3%A1%20e%20gostaria%20de%20fazer%20um%20pedido." target="_blank" rel="noopener">WhatsApp: (00) 90000-0118</a></li>
+            <li>Encomenda de bolo: avisar com 1 dia de antecedência.</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <p>© <span id="ano">2026</span> Forno Marejá · Praia do Sossego</p>
+        <a href="#topo">Voltar ao topo ↑</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      "use strict";
+
+      /* ===== Menu no celular ===== */
+      var menuBtn = document.querySelector(".menu-btn");
+      var menuPanel = document.getElementById("menu-mobile");
+
+      function setMenu(open) {
+        if (!menuBtn || !menuPanel) return;
+        menuBtn.setAttribute("aria-expanded", open ? "true" : "false");
+        menuBtn.setAttribute("aria-label", open ? "Fechar menu" : "Abrir menu");
+        menuPanel.hidden = !open;
+      }
+
+      if (menuBtn && menuPanel) {
+        menuBtn.addEventListener("click", function () {
+          setMenu(menuPanel.hidden);
+        });
+        menuPanel.addEventListener("click", function (event) {
+          if (event.target.closest("a")) setMenu(false);
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape" && !menuPanel.hidden) {
+            setMenu(false);
+            menuBtn.focus();
+          }
+        });
+        document.addEventListener("click", function (event) {
+          if (!menuPanel.hidden && !menuPanel.contains(event.target) && !menuBtn.contains(event.target)) {
+            setMenu(false);
+          }
+        });
+        var desktop = window.matchMedia("(min-width: 821px)");
+        var onBreakpoint = function (event) { if (event.matches) setMenu(false); };
+        if (desktop.addEventListener) desktop.addEventListener("change", onBreakpoint);
+        else if (desktop.addListener) desktop.addListener(onBreakpoint);
+      }
+
+      /* ===== Horário: destaca o dia de hoje e mostra se está aberto ===== */
+      var hours = {
+        0: [7, 12],  /* domingo */
+        1: null,     /* segunda: fechado */
+        2: [7, 19],  /* terça */
+        3: [7, 19],  /* quarta */
+        4: [7, 19],  /* quinta */
+        5: [7, 19],  /* sexta */
+        6: [7, 14]   /* sábado */
+      };
+      var dayNames = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
+
+      var now = new Date();
+      var today = now.getDay();
+      var minutes = now.getHours() * 60 + now.getMinutes();
+
+      /* destaca a linha do dia atual */
+      var rows = document.querySelectorAll(".hours-row[data-days]");
+      Array.prototype.forEach.call(rows, function (row) {
+        var days = row.getAttribute("data-days").split(",").map(Number);
+        if (days.indexOf(today) !== -1) {
+          row.classList.add("is-today");
+          var dayLabel = row.querySelector(".day");
+          if (dayLabel && !dayLabel.querySelector(".today-tag")) {
+            var tag = document.createElement("span");
+            tag.className = "today-tag";
+            tag.textContent = "hoje";
+            dayLabel.appendChild(tag);
+          }
+        }
+      });
+
+      /* calcula se está aberto agora ou quando abre de novo */
+      var isOpen = false;
+      var message = "";
+
+      if (hours[today] && minutes >= hours[today][0] * 60 && minutes < hours[today][1] * 60) {
+        isOpen = true;
+        message = "Aberto agora · fecha às " + hours[today][1] + "h";
+      } else {
+        var offset = 0;
+        if (hours[today] && minutes < hours[today][0] * 60) {
+          offset = 0; /* ainda abre hoje */
+        } else {
+          for (var i = 1; i <= 7; i++) {
+            var d = (today + i) % 7;
+            if (hours[d]) { offset = i; break; }
+          }
+        }
+        var nextDay = (today + offset) % 7;
+        var when = offset === 0 ? "hoje" : offset === 1 ? "amanhã" : dayNames[nextDay];
+        message = "Fechado agora · abre " + when + " às " + hours[nextDay][0] + "h";
+      }
+
+      var statusEls = document.querySelectorAll("[data-status]");
+      Array.prototype.forEach.call(statusEls, function (el) {
+        el.textContent = message;
+        el.classList.add(isOpen ? "is-open" : "is-closed");
+        el.hidden = false;
+      });
+
+      /* ===== Ano no rodapé ===== */
+      var yearEl = document.getElementById("ano");
+      if (yearEl) yearEl.textContent = String(new Date().getFullYear());
+    })();
+  </script>
+</body>
+</html>
