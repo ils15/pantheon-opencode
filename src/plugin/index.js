@@ -26978,8 +26978,9 @@ var DecisionTimeoutError = class extends Error {
 function costNothing(error) {
   const { name, status } = error ?? {};
   if (typeof status === "number") return status >= 400;
-  return typeof name === "string" && /UnsupportedModel|ModelNotFound|ProviderNotFound/.test(name);
+  return typeof name === "string" && UNSENT.test(name);
 }
+var UNSENT = /UnsupportedModel|ModelNotFound|ProviderNotFound|InvalidRequest|Unavailable/;
 var UNPAID_REASON = "the provider refused the call, nothing was charged";
 async function settleLate(dbPath, pending, settle, reservationId) {
   const finish = (act) => {
@@ -27141,7 +27142,7 @@ async function runGatedNativeJevCall(params) {
         failure.hint = "The provider says there is no credit or plan for this. Decide it yourself and tell the user once.";
       } else if (failure.status === 404 || /UnsupportedModel|ModelNotFound/.test(failure.detail)) {
         failure.hint = "Host did not recognize the configured provider/model. The user can pick another in /pantheon-settings, Decisions tab; if you ran setup-model recently, restart OpenCode. Also check `decision-router doctor` for a missing key.";
-      } else if (failure.status === 401 || failure.status === 403 || failure.providerReason === "auth" || failure.providerReason === "authentication") {
+      } else if (failure.status === 401 || failure.detail.includes("Unavailable") || failure.status === 403 || failure.providerReason === "auth" || failure.providerReason === "authentication") {
         failure.hint = "Provider authentication failed. Export the required API key env var (or run /connect) and restart OpenCode; check `decision-router doctor`.";
       }
       return failure;

@@ -1046,17 +1046,18 @@ async function testToolGateChain(): Promise<void> {
     for (const error of [
       Object.assign(new Error('x'), { status: 500 }),
       Object.assign(new Error('x'), { name: 'Generate.ModelNotFoundError' }),
+      Object.assign(new Error('x'), { name: 'Generate.UnavailableError' }),
     ]) {
       const refused = stubRuntime({ decide: () => Promise.reject(error) })
       await runJevDecision(TOOL_INPUT, toolContext, refused.runtime)
     }
-    assert.deepEqual(holds(), [1, 3], 'a refused call never eats the month')
+    assert.deepEqual(holds(), [1, 4], 'a refused call never eats the month')
     // The provider answered 200 with something the host could not read: it may be charged.
     const unreadable = stubRuntime({
       decide: () => Promise.reject(Object.assign(new Error('x'), { status: 200 })),
     })
     await runJevDecision(TOOL_INPUT, toolContext, unreadable.runtime)
-    assert.deepEqual(holds(), [2, 3])
+    assert.deepEqual(holds(), [2, 4])
 
     // An unusable response cannot settle and refuses.
     const unusable = stubRuntime({ decide: async () => ({ answers: [] }) })

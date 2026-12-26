@@ -346,8 +346,11 @@ class DecisionTimeoutError extends Error {
 function costNothing(error: unknown): boolean {
   const { name, status } = (error ?? {}) as { name?: unknown; status?: unknown }
   if (typeof status === 'number') return status >= 400
-  return typeof name === 'string' && /UnsupportedModel|ModelNotFound|ProviderNotFound/.test(name)
+  return typeof name === 'string' && UNSENT.test(name)
 }
+
+/** Errors the host raises before it sends anything: no such model, no login, a refused form. */
+const UNSENT = /UnsupportedModel|ModelNotFound|ProviderNotFound|InvalidRequest|Unavailable/
 
 const UNPAID_REASON = 'the provider refused the call, nothing was charged'
 
@@ -602,6 +605,7 @@ export async function runGatedNativeJevCall(params: {
           'Host did not recognize the configured provider/model. The user can pick another in /pantheon-settings, Decisions tab; if you ran setup-model recently, restart OpenCode. Also check `decision-router doctor` for a missing key.'
       } else if (
         failure.status === 401 ||
+        failure.detail.includes('Unavailable') ||
         failure.status === 403 ||
         failure.providerReason === 'auth' ||
         failure.providerReason === 'authentication'
