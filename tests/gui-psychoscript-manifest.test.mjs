@@ -185,7 +185,6 @@ test('plugin.toml declares required manifest fields, stores, settings search and
     'pantheon.endpoint',
     'pantheon.full',
     'pantheon.gates',
-    'pantheon.j1',
     'pantheon.language',
     'pantheon.overview',
     'pantheon.presets',
@@ -701,7 +700,7 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
 
     const settingsText = collectText(contributions.AddSettingsPage[0].render(view, {})).join('\n')
     assert.match(settingsText, /pantheon\.overview|Pantheon Cockpit overview/)
-    assert.match(settingsText, /Full cockpit snapshot \(unredacted\)/)
+    assert.match(settingsText, /Show the full text of messages/)
     assert.match(settingsText, /127\.0\.0\.1:4747/)
     assert.doesNotMatch(settingsText, /Save current prefs to server settings/)
 

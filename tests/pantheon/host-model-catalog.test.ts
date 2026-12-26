@@ -21,7 +21,6 @@ import {
   normalizeHostModelCatalog,
   readHostModelCatalog,
 } from '../../src/pantheon/host-model-catalog.ts'
-import { ACCEPTED_PROVIDER_DISCOVERY_FORMATS } from '../../src/pantheon/local-decision-provider-matrix.ts'
 import {
   type FetchLike,
   forceRefreshPricing,
@@ -29,10 +28,6 @@ import {
   lookupModelContextLimit,
   lookupModelPrice,
 } from '../../src/pantheon/model-pricing.ts'
-import {
-  discoverNativeDecisionRoutes,
-  resolveNativeDecisionRoute,
-} from '../../src/pantheon/native-decisions.ts'
 
 const HOST_CATALOG = [
   {
@@ -268,83 +263,13 @@ test('absent or malformed host catalog falls back to the mocked models.dev path'
   }
 })
 
-test('decision-model discovery and routing consume the host catalog with stock fallback', () => {
-  const stock = resolveNativeDecisionRoute({ providerID: 'opencode', id: 'jev-1.13' }, undefined, {
-    data: HOST_CATALOG,
-  })
-  assert.equal(stock.ok, true)
-  if (stock.ok) {
-    assert.equal(stock.route.kind, 'opencode-console-jev')
-    assert.equal(stock.route.billing, 'OpenCode Console')
-  }
-
-  const custom = resolveNativeDecisionRoute(
-    { providerID: 'typesafe-ai', id: 'jev-latest' },
-    undefined,
-    [...HOST_CATALOG, { providerID: 'typesafe-ai', id: 'jev-latest', type: 'decision' }],
-  )
-  assert.equal(custom.ok, true)
-  if (custom.ok) assert.equal(custom.route.kind, 'custom-decision')
-
-  assert.deepEqual(
-    resolveNativeDecisionRoute(
-      { providerID: 'openrouter', id: 'typesafe/jev-1.13' },
-      undefined,
-      HOST_CATALOG,
-    ),
-    { ok: false, reasonCode: 'MODEL_NOT_IN_CATALOG' },
-  )
-
-  const discovered = discoverNativeDecisionRoutes({ data: HOST_CATALOG })
-  assert.deepEqual(
-    discovered.map((entry) => ({
-      key: `${entry.providerID}/${entry.id}`,
-      kind: entry.route.kind,
-      source: entry.source,
-    })),
-    [
-      { key: 'opencode/jev-1.13', kind: 'opencode-console-jev', source: 'host-catalog' },
-      { key: 'opencode-go/jev-1.14', kind: 'custom-decision', source: 'host-catalog' },
-    ],
-  )
-
-  const providerScoped = discoverNativeDecisionRoutes({
-    providers: {
-      opencode: {
-        models: {
-          'jev-1.13': { type: 'decision' },
-        },
-      },
-    },
-  })
-  assert.deepEqual(
-    providerScoped.map((entry) => `${entry.providerID}/${entry.id}`),
-    ['opencode/jev-1.13'],
-  )
-
-  for (const absent of [undefined, null, {}, { models: [{ id: '' }] }]) {
-    const fallback = discoverNativeDecisionRoutes(absent)
-    assert.deepEqual(
-      fallback.map((entry) => ({
-        key: `${entry.providerID}/${entry.id}`,
-        source: entry.source,
-      })),
-      [
-        { key: 'opencode/jev-1.13', source: 'stock-fallback' },
-        { key: 'openrouter/typesafe/jev-1.13', source: 'stock-fallback' },
-      ],
-    )
-  }
-})
-
 test('reference docs list providers.<id>.discovery formats and limit.context source', () => {
-  assert.deepEqual([...ACCEPTED_PROVIDER_DISCOVERY_FORMATS], ['openai', 'openrouter', 'litellm'])
   const doc = readFileSync(
     new URL('../../docs/reference/native-decisions.md', import.meta.url),
     'utf8',
   )
   assert.match(doc, /providers\.<id>\.discovery/)
-  for (const format of ACCEPTED_PROVIDER_DISCOVERY_FORMATS) {
+  for (const format of ['openai', 'openrouter', 'litellm']) {
     assert.match(doc, new RegExp(`\`${format}\``), `doc must list discovery format ${format}`)
   }
   assert.match(doc, /limit\.context/)

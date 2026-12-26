@@ -1,6 +1,6 @@
 /**
  * The v3.1 rank and verify primitives on the native Jev route (tool modes on
- * `pantheon_jev_decide`, built after the J4 review-mode pattern).
+ * `pantheon_jev_decide`, built like the review mode).
  *
  * ## Rank — `mode: "rank"`, one choice + one score, `{ winner, winnerFit }`
  *
@@ -30,17 +30,16 @@
  * stays the standard bounded refusal JSON; a caller that REQUIRES a verdict
  * treats every refusal as `BLOCK` at its own call site.
  *
- * ## Sanitization contract (the J4 criteria class)
+ * ## Sanitization contract (same class as the review criteria)
  *
  * Both modes take bounded caller-provided fields only: rank's candidate ids
  * are strict tokens (they become choice values), its state rides the same
  * 12,000-char bound and verbatim-carriage rule as the presets, and verify's
  * claim texts are the only free text, riding the predicate instructions. The
- * hostility scan mirrors the J4 criteria scan (paths, credential assignments,
+ * hostility scan mirrors the review criteria scan (paths, credential assignments,
  * key material, control characters, over-length): hostile shapes are REJECTED
  * — `CANDIDATE_INVALID` / `CLAIM_INVALID` — never sanitized on the way in.
- * Neither mode has a telemetry point (they are tool modes, not shadow gates)
- * and both reuse the tool's strict answer consumer
+ * Both reuse the tool's strict answer consumer
  * (`consumeJevDecisionResult`): one answer per question name, duplicates
  * become errors, unbounded host metadata never crosses.
  *
@@ -119,7 +118,7 @@ const VERIFY_STATE_TEMPLATE =
   'Advisory claim verification. Each claim is stated in its own question below; ' +
   'assess each claim on its own terms from the claim text alone. Nothing is enforced.'
 
-// ─── Hostility scan (mirrors the J4 criteria scan) ───────────────────────
+// ─── Hostility scan (mirrors the review criteria scan) ───────────────────────
 
 /** Path separators in any position: caller prose is never a location. */
 const PATH_PATTERN = /[/\\]/

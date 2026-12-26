@@ -92,10 +92,7 @@ test('the ./plugin export loads from a clean production-only consumer', () => {
     assert.deepEqual(Object.keys(installedManifest.dependencies).sort(), ['js-yaml', 'zod'])
     // The single plugin export: ./plugin -> the entry file at src/plugin.ts.
     assert.equal(installedManifest.exports['./plugin'], './src/plugin.ts')
-    assert.equal(
-      installedManifest.exports['./local-decision-router'],
-      './src/pantheon/local-decision-router.ts',
-    )
+    assert.equal(installedManifest.exports['./local-decision-router'], undefined)
 
     writeFileSync(
       loader,

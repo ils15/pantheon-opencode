@@ -218,7 +218,7 @@ that layer provided and where the capability now has no replacement.
 | # | Layer | Location | What it actually controls | Load-bearing? |
 |---|---|---|---|---|
 | 1 | Per-agent frontmatter | [`src/agents/*.md`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents) | `mode`, `temperature`, `reasoning_effort` and the body reach the host through the roster the plugin registers. The `permission:` block does **not** reach it. | **Partly** — see [§2.6](#26-which-layer-is-load-bearing) |
-| 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. The advisory local decision router also reads `agents.<a>.skills` and `permission.task`. **Every other permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
+| 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. **Every other permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
 | 3 | The plugin's runtime guards | `tool.execute.before`, `permission.evaluate` | Blocked-tool set for read-only sessions, the caller/target delegation matrix, and the orchestrator read guard. This is the only layer in the package that can stop a call. | **Yes** — see [§2.4](#24-layer-3-the-plugins-runtime-guards) |
 
 ### 2.2 Layer 1 — per-agent frontmatter
@@ -247,8 +247,8 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 |---|---|
 | `presets:` | **Read.** [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) |
 | `presets.<n>.agents.<a>.model` | **Read.** `applyPreset`, [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) (assignment at `:496`) |
-| `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it, and the advisory local decision router reads `skills` ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts)); the plugin does not |
-| `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts), applied at `:280`). The plugin's enforcement matrix is code, not this file |
+| `agents:` (roles, capabilities, skills, model mapping) | Read by the validator only |
+| `permission.task:` | Read by the validator only. The plugin's enforcement matrix is code, not this file |
 | `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)) |
 | `auto_continue:` | **Removed** — no consumer. OpenCode's `/goal` continues a session |
 | `background_job_board:` | **Removed** — no consumer. The limit on parallel workers is an environment variable ([§3.1](#31-two-mechanisms-and-what-each-is-for)) |
@@ -258,18 +258,12 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 
 Three of these deserve their own note.
 
-**`permission.task:` is read, and its value contradicts the frontmatter without changing behaviour.**
+**`permission.task:` is read only by the validator, and its value contradicts the frontmatter without changing behaviour.**
 [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) declares a single global rule, `"*": allow`. Every agent's
 frontmatter instead declares `"*": deny` except the orchestrator's
-(`scripts/validate-routing.mjs`). The reader is the advisory local decision router:
-`parsePolicy` requires a non-empty `permission.task` and fails closed to "policy
-unavailable" without it ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts)),
-and a canonical-routing test pins `"*": allow` ([`tests/pantheon/local-decision-router.test.ts`](https://github.com/ils15/pantheon-opencode/blob/main/tests/pantheon/local-decision-router.test.ts)).
-Because `isAgentAllowed` treats `"*": allow` as "no restriction", the YAML narrows
-nothing: the enforced matrix is `src/pantheon/delegation-policy.ts` and
-`src/pantheon/delegation-enforce.ts`. A second loader,
-`loadRoutingPermissionTask`, was uncalled and has been removed; the advisory
-router is the only reader of this block.
+(`scripts/validate-routing.mjs`). Nothing at runtime reads the YAML block:
+the enforced matrix is `src/pantheon/delegation-policy.ts` and
+`src/pantheon/delegation-enforce.ts`.
 
 **Only one function reads `presets.<n>.agents.<a>.model`.**
 The live reader is `applyPreset` ([`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs)), which walks
@@ -506,11 +500,8 @@ The distinction matters: the claim is about this repository's read graph, not ab
 the host's.
 
 **Layer 2 (`routing.yml`) grants and delegates nothing.** Only the
-`presets:` block, `agents.<a>.skills` and `permission.task` are read at runtime
-([§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)) — and the last two only by
-the advisory local decision router, which narrows recommendations and dispatches nothing.
-The `*: allow` rule in `permission.task` is the permissive default that reader needs in
-order to load at all; it does not grant anything. The enforced matrix is code
+`presets:` block is read at runtime
+([§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)). The enforced matrix is code
 (`src/pantheon/delegation-policy.ts`, `src/pantheon/delegation-enforce.ts`).
 
 **The `tools:` map and a `permission:` block are not equivalent.** This is the

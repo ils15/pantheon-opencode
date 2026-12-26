@@ -33,6 +33,8 @@ Each step with its owner and what is missing. Press `d` for the plans.
 | `1` `2` `3` | Change page |
 | `w` | Go to the agent that waits for you |
 | `o` | Open the selected agent's conversation |
+| `p` | Pause, and resume |
+| `s` | Stop everything. It asks first. |
 | `Enter` | Details |
 | `Esc` | Close |
 
@@ -48,6 +50,6 @@ It stays beside the conversation: how full the context is, the cost, the team an
 
 ## When something looks wrong
 
-Press `v` in the dashboard for **Diagnostics**: the latest events, what the filters decided and the record of approvals. It is read-only. If a file is damaged, the page says "state unknown" instead of showing it empty.
+Press `v` in the dashboard for **Diagnostics**: the latest events, the order of the work and the record of approvals. It is read-only. If a file is damaged, the page says "state unknown" instead of showing it empty.
 
 To send the report to someone, press `x`. It goes to `.pantheon/reports/`.

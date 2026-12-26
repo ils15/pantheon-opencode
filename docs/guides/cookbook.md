@@ -193,7 +193,7 @@ or directly:
 - Linked git worktrees automatically share the primary repository's `.pantheon/` knowledge store (`PANTHEON_ISOLATE_WORKTREE_MEMORY=1` opts out).
 - Plan artifacts save to `.pantheon/deepwork/<slug>/PLAN.md` and remain clickable directly from the Home/Sidebar links.
 - **`/pantheon-teamwork`** (or `/teamwork`) — one objective with independent parts: an interview when something is unclear, one `pantheon_deepwork` plan, up to four isolated workers on different files, a review per branch and a merge that refuses unreviewed commits.
-- **Command autorouting (advisory only)** — the prompt hook may append a one-line suggestion when a prompt clearly fits one domain (e.g. `/pantheon-audit`, alias `/audit`); it never dispatches silently, ambiguous prompts abstain, and the short aliases (`/teamwork`, `/audit`, `/forge`) resolve to their canonical commands. Disable all suggestions at runtime with `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`). Slash invocations bump a bounded in-memory usage counter keyed by canonical name only (`/teamwork` counts as `/pantheon-teamwork`; arguments and prompt text are never recorded, and nothing is persisted).
+- **Short aliases** — `/teamwork`, `/audit` and `/forge` run the full commands.
 
 ---
 
@@ -250,7 +250,7 @@ All keys are in [Settings & TUI](../SETTINGS.md#3-dashboard-dialogs-and-panels).
 
 **Scenario:** Inspect active gates/autonomy presets, purge outdated plugin caches, or diagnose host integration issues.
 
-- **`/pantheon-settings`** — opens the interactive 10-tab configuration panel on both TUI and Desktop (`Gates`, `Decision Router`, `Presets`, `Visual (TUI/UI)`, `Autonomy & Budgets`, `J1 Risk Gate`, `Updates & Legacy Cleanup`, `Changelog`, `Doctor`, `About`) — use **Updates & Legacy Cleanup** (two-step explicit confirmation in Desktop) to check npm for newer Pantheon releases and remove stale `~/.cache/opencode/npm/pantheon-opencode*` caches, or **Changelog** to review release highlights. **Decision Router** supports schema v3 `routes`, structural OpenCode Go/Zen/OpenRouter model IDs, and `opencode-go-jev/gemini-decision-2`. **Autonomy & Budgets** persists budget caps in SQLite `~/.local/state/pantheon/decision-budget.sqlite` (never in `decision-router.json`) and lists read-only schedules (next-run shown as stored/derived/runner, never invented; corrupt never reads as empty). **J1 Risk Gate** is status-only: mode/threshold are env-only (`PANTHEON_J1_RISK_SCORE`, `PANTHEON_J1_ENFORCE_THRESHOLD`, default `0.8`), read at startup.
+- **`/pantheon-settings`** — opens the settings in the terminal and the Desktop: gates, the decision model, presets and models, look, spending limit and schedules, updates, changelog, diagnostics.
 - **Doctor & health:** `/pantheon-settings` → **Doctor** reports drift and legacy artifacts, and → **About** reports the running version and the surfaces the plugin registered. From a Pantheon repository checkout, `npm run doctor` (equivalently `node scripts/doctor.mjs`, with `--target <dir>` to point it elsewhere) runs the same class of checks from a terminal.
 
 ---

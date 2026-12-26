@@ -7,6 +7,7 @@
 - **Less text per message.** The specialists carry from 20% to 51% less, and a file is read in one go. See [the numbers](../gains/measured.md).
 - **Roles that hold.** Who coordinates does not edit your code, and only the agent you talk to asks you.
 - **Done means proven.** A step needs proof, and every goal needs a step.
+- **Pause and stop.** Hold the team or stop everything from the dashboard. What was changed stays.
 - **Reserve models.** If the provider goes down, the work can [go on with another](../guides/models-and-cost.md). Off by default.
 - **Pull requests.** Pantheon reads the failures and the comments and hands each one to the right agent.
 

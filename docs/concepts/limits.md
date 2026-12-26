@@ -34,15 +34,17 @@ opencode
 - **Workers at the same time:** from 1 to 32. The default is 4, and `0` removes the limit.
 - **Cost of the conversation:** above this value no new worker starts. The ones already running finish. Without the variable there is no ceiling. If your provider does not report the cost, the limit cannot act.
 
-## Risk filter, optional
+## Dangerous commands
 
-The Risk Filter (J1) scores the risk of each command before it runs. It comes turned off, because each score is a paid call to a model.
+To be asked before a command runs, or to forbid it, use OpenCode's own `permissions`:
 
-| `PANTHEON_J1_RISK_SCORE` | What happens |
-|---|---|
-| not set | Off. |
-| `shadow` | Only records the score. |
-| `enforce` | Blocks from 0.8 up, or from the value in `PANTHEON_J1_ENFORCE_THRESHOLD`. |
+```json
+{ "permissions": [{ "action": "shell", "resource": "git push *", "effect": "ask" }] }
+```
+
+## Pause or stop
+
+In the dashboard, `p` pauses: no new agent starts, and the ones working finish their step. `s` stops everything, after asking. Files already changed stay. You can also ask `@zeus` to pause, resume or cancel.
 
 ## What is not a guarantee
 

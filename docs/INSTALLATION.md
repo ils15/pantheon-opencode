@@ -128,7 +128,7 @@ no CLI flags to remember: every surface below is a slash command.
 
 | Surface | What it does |
 |---|---|
-| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **J1 Safety**, **Updates**, **Changelog**, **Doctor**, **About**. The J1 tab is status-only (mode/threshold are env-configured and read at startup); Autonomy also lists read-only schedules. |
+| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **Updates**, **Changelog**, **Doctor**, **About**. Autonomy also lists read-only schedules. |
 | `/pantheon-vision` | Vision mode, vision model, and tool fallback (see below). |
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
 | `/pantheon-optimize` | Archives or cleans completed deepwork sessions, prunes stale logs, and consolidates duplicate memory entries. |
@@ -164,14 +164,13 @@ Credential rules are in [Vision](guides/vision.md#4-configuring-your-vision-mode
 ### Decision routing (Jev)
 
 The Zeus-only `pantheon_jev_decide` advisory tool registers automatically on
-hosts that expose the native Decisions API, and does nothing until you configure
-the user-level decision route. That configuration is a JSON file at
+hosts that expose the native Decisions API, and does nothing until you pick a model
+in `/pantheon-settings` → **Decision**. Your choice is a JSON file at
 `$XDG_CONFIG_HOME/pantheon/decision-router.json` (default
 `~/.config/pantheon/decision-router.json`), written with mode `0600`, plus the
 SQLite admission ledger at `$XDG_STATE_HOME/pantheon/decision-budget.sqlite`.
 
 The store contract, the gate chain, and the provider candidates are in
-[Local decision router](reference/local-decision-router.md) and
 [Native Decisions](reference/native-decisions.md). Performance tuning (hook
 costs, prompt budget, model tiers) is in [Performance](reference/performance.md).
 

@@ -69,22 +69,6 @@ export const REMOTELY_ELIGIBLE_DECISION_PROVIDERS = Object.freeze([
   'opencode-console-jev',
 ])
 
-/** Allowed decision-type keys for per-route model overrides in schema v3. */
-export const DECISION_TYPES = Object.freeze([
-  'J1',
-  'J2',
-  'J3',
-  'J4',
-  'classification',
-  'routing',
-  'ranking',
-  'verify',
-  'review',
-  'escalation',
-])
-
-const allowedDecisionTypes = new Set(DECISION_TYPES)
-
 export const USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION = 3
 export const DEFAULT_USER_DECISION_ROUTER_CONFIG = Object.freeze({
   schema_version: USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
@@ -217,16 +201,18 @@ export function migrateUserDecisionRouterConfig(value) {
   }
   const selection = normalizeSelection(value.selection)
   const candidates = normalizeEnabledCandidates(value.enabled_candidates)
-  const routes = normalizeRoutes(value.routes)
-  if (selection === null || candidates === null || routes === null) return cloneDefaultUserConfig()
+  // Schema v3 once let each decision type pick its own model. Nothing reads
+  // those entries any more: they are accepted on read and dropped.
+  if (selection === null || candidates === null || !isPlainObject(value.routes)) {
+    return cloneDefaultUserConfig()
+  }
   return {
     schema_version: USER_DECISION_ROUTER_CONFIG_SCHEMA_VERSION,
     enabled: value.enabled,
     selection,
-    egress_consent:
-      selection.mode === 'local' && Object.keys(routes).length === 0 ? false : value.egress_consent,
+    egress_consent: selection.mode === 'local' ? false : value.egress_consent,
     enabled_candidates: candidates,
-    routes,
+    routes: {},
   }
 }
 
@@ -280,36 +266,19 @@ function migrateLegacyUserConfig(value) {
   }
 }
 
-/** Resolve the effective selection for a given decision type, falling back to global selection. */
-export function resolveSelectionForDecisionType(config, decisionType) {
-  const normalized = migrateUserDecisionRouterConfig(config)
-  if (
-    typeof decisionType === 'string' &&
-    allowedDecisionTypes.has(decisionType) &&
-    Object.hasOwn(normalized.routes, decisionType)
-  ) {
-    return normalized.routes[decisionType]
-  }
-  return normalized.selection
-}
-
 /** Return a validated immutable update, without implying consent or enablement. */
 export function updateUserDecisionRouterConfig(config, update) {
   const current = migrateUserDecisionRouterConfig(config)
   if (!isPlainObject(update)) throw new TypeError('Invalid decision-router update')
   if (
     Object.keys(update).some(
-      (key) =>
-        !['enabled', 'selection', 'egress_consent', 'enabled_candidates', 'routes'].includes(key),
+      (key) => !['enabled', 'selection', 'egress_consent', 'enabled_candidates'].includes(key),
     )
   ) {
     throw new TypeError('Unsupported decision-router configuration field')
   }
   if (Object.hasOwn(update, 'selection') && normalizeSelection(update.selection) === null) {
     throw new TypeError('Invalid decision-router selection')
-  }
-  if (Object.hasOwn(update, 'routes') && normalizeRoutes(update.routes) === null) {
-    throw new TypeError('Invalid decision-router per-type routes')
   }
   if (Object.hasOwn(update, 'enabled') && typeof update.enabled !== 'boolean') {
     throw new TypeError('Enabled must be explicitly true or false')
@@ -336,20 +305,8 @@ export function updateUserDecisionRouterConfig(config, update) {
   ) {
     next.egress_consent = false
   }
-  // A per-type route is a target too: the same rule applies when one moves.
-  if (
-    Object.hasOwn(update, 'routes') &&
-    !Object.hasOwn(update, 'egress_consent') &&
-    JSON.stringify(normalizeRoutes(update.routes)) !== JSON.stringify(current.routes)
-  ) {
-    next.egress_consent = false
-  }
   const normalized = migrateUserDecisionRouterConfig(next)
-  if (
-    normalized.selection.mode === 'local' &&
-    Object.keys(normalized.routes).length === 0 &&
-    update.egress_consent === true
-  ) {
+  if (normalized.selection.mode === 'local' && update.egress_consent === true) {
     throw new TypeError('Local selection cannot enable egress consent')
   }
   return normalized
@@ -435,6 +392,38 @@ export function resolveUserDecisionRouterCandidate(config, capValidCandidates = 
   }
   const explained = explainUserDecisionRouterAutoSelection(preference, capValidCandidates)
   return explained.outcome === 'single' ? explained.candidate : null
+}
+
+/**
+ * Whether this configuration may send anything, and if not, why. The order is
+ * fixed so the reason is reproducible. Pure: the caller supplies the candidates
+ * that have a spending limit.
+ */
+export function resolveDecisionEgress(config, capEligibleCandidates = []) {
+  const preference = migrateUserDecisionRouterConfig(config)
+  const { selection } = preference
+  const off = (reason, candidates = preference.enabled_candidates.length) => ({
+    mode: 'off',
+    reason,
+    candidates,
+  })
+  if (!preference.enabled) return off('DISABLED')
+  if (selection.mode === 'local') return off('LOCAL_SELECTION')
+  if (!preference.egress_consent) return off('CONSENT_MISSING')
+
+  let candidate
+  if (selection.mode === 'auto') {
+    const explained = explainUserDecisionRouterAutoSelection(preference, capEligibleCandidates)
+    if (explained.outcome === 'ambiguous') return off('AMBIGUOUS_CANDIDATES', explained.count)
+    if (explained.outcome !== 'single') return off('NO_ELIGIBLE_CANDIDATE', 0)
+    candidate = explained.candidate
+  } else {
+    candidate = capEligibleCandidates.find(
+      ({ provider, model }) => provider === selection.provider && model === selection.model,
+    )
+    if (candidate === undefined) return off('NO_ELIGIBLE_CANDIDATE')
+  }
+  return { mode: 'opt-in', reason: 'EXPLICIT_OPT_IN', provider: candidate.provider, candidate }
 }
 
 /** Read only a private user-level JSON file. Invalid contents fail closed. */
@@ -595,18 +584,6 @@ function normalizeEnabledCandidates(value) {
     if (seen.has(key)) return null
     seen.add(key)
     result.push({ provider, model: item.model })
-  }
-  return result
-}
-
-function normalizeRoutes(value) {
-  if (!isPlainObject(value)) return null
-  const result = {}
-  for (const key of Object.keys(value).sort()) {
-    if (!allowedDecisionTypes.has(key)) return null
-    const selection = normalizeSelection(value[key])
-    if (selection === null) return null
-    result[key] = selection
   }
   return result
 }

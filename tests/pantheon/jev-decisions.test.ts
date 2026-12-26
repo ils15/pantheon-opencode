@@ -13,6 +13,7 @@ import {
   DECISION_ROUTER_MODELS,
   writeUserDecisionRouterConfig,
 } from '../../scripts/install/decision-router-config.mjs'
+import { inspectDecisionBudget } from '../../src/pantheon/decision-budget.ts'
 import {
   createV2JevDecisionDefinition,
   nativeJevPermissionResource,
@@ -22,7 +23,6 @@ import {
 import {
   checkJevEnvelope,
   consumeJevDecisionResult,
-  filterNativeCapValidCandidates,
   isJevDecisionPreset,
   isNativeJevProvider,
   JEV_DECISION_MAX_CHOICES,
@@ -41,7 +41,7 @@ import {
   verifyNativeUsageForReservation,
 } from '../../src/pantheon/local-decision-usage-evidence.internal.ts'
 import {
-  PANTHEON_AGENT_IDS,
+  PANTHEON_AGENT_CATALOG,
   PANTHEON_SKILL_CATALOG,
 } from '../../src/pantheon/pantheon-decision-catalog.ts'
 import { createV2ToolDefinitions } from '../../src/pantheon/tools.ts'
@@ -177,20 +177,6 @@ function testProviderMapping(): void {
   assert.equal(isNativeJevProvider('local'), false)
 }
 
-function testFilterNativeCandidates(): void {
-  const candidates = [
-    { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
-    { provider: 'openai-decisions', model: 'gpt-6-luna' },
-    { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
-  ]
-  const valid = filterNativeCapValidCandidates(candidates, ADMISSION_OK)
-  assert.deepEqual(valid, [
-    { provider: 'opencode-console-jev', model: 'jev-1.13-free' },
-    { provider: 'openrouter-jev', model: 'typesafe/jev-1.14' },
-  ])
-  assert.deepEqual(filterNativeCapValidCandidates(candidates, ADMISSION_DENIED), [])
-}
-
 async function testToolEnvelopeAppliesToPresets(): Promise<void> {
   const environment = sandbox()
   await withEnvironment(environment, async () => {
@@ -294,7 +280,6 @@ function testRouteSelection(): void {
 function testPreparation(): void {
   const route = {
     model: { providerID: 'opencode', id: 'jev-1.13' },
-    kind: 'opencode-console-jev',
     billing: 'OpenCode Console',
   }
   const prepared = prepareJevDecisionRequest(route, TOOL_INPUT)
@@ -408,7 +393,6 @@ function testPresets(): void {
   assert.equal(isJevDecisionPreset('council'), false)
   const route = {
     model: { providerID: 'opencode', id: 'jev-1.13' },
-    kind: 'opencode-console-jev',
     billing: 'OpenCode Console',
   }
 
@@ -456,7 +440,7 @@ function testPresets(): void {
       choices: Array<{ value: string; description?: string }>
     }
     assert.equal(question.name, 'specialist')
-    assert.equal(question.choices.length, PANTHEON_AGENT_IDS.size - 1 + 1)
+    assert.equal(question.choices.length, PANTHEON_AGENT_CATALOG.length - 1 + 1)
     // Defect 1 (field report beta.11→12): descriptions ride with the values —
     // the model cannot pick a domain it cannot see.
     const brontes = question.choices.find((option) => option.value === 'brontes')
@@ -1226,7 +1210,7 @@ async function testRefusalDetailIsSanitized(): Promise<void> {
 }
 
 async function testSpecificAdmissionDenialReasons(): Promise<void> {
-  // 1. Period mismatch must surface PERIOD_MISMATCH + hint instead of NO_ELIGIBLE_CANDIDATE.
+  // 1. A new month opens by itself, with the limit the user already has.
   const mismatchEnv = sandbox()
   await withEnvironment(mismatchEnv, async () => {
     const provider = 'openrouter-jev'
@@ -1267,14 +1251,15 @@ async function testSpecificAdmissionDenialReasons(): Promise<void> {
         { sessionID: 'ses_pm', messageID: 'msg_pm', agent: 'zeus' },
         stub.runtime,
       ),
-    ) as { reasonCode: string; detail?: string; hint?: string }
-    assert.equal(out.reasonCode, 'PERIOD_MISMATCH')
-    assert.equal(out.detail, 'openrouter-jev/typesafe/jev-1.13:period-mismatch')
-    assert.ok(out.hint?.includes(`--current ${prevPeriod} --next ${wallPeriod}`))
-    assert.equal(stub.decideCalls.length, 0)
+    ) as { reason: string }
+    assert.equal(out.reason, 'JEV_DECISION', JSON.stringify(out))
+    assert.equal(stub.decideCalls.length, 1)
+    const after = inspectDecisionBudget(resolveLocalDecisionBudgetDbPath())
+    assert.equal(after.period.activePeriod, wallPeriod)
+    assert.equal(after.caps?.user?.monthlyCapMicros, 5_000_000, 'the limit stays')
   })
 
-  // 2. Unconfirmed period and missing cap must surface PERIOD_UNCONFIRMED / NO_CAP.
+  // 2. The first question ever records the limit the settings windows show.
   const noCapEnv = sandbox()
   await withEnvironment(noCapEnv, async () => {
     writeEnabledConfig()
@@ -1285,9 +1270,14 @@ async function testSpecificAdmissionDenialReasons(): Promise<void> {
         { sessionID: 'ses_nc', messageID: 'msg_nc', agent: 'zeus' },
         stub.runtime,
       ),
-    ) as { reasonCode: string; hint?: string }
-    assert.equal(out.reasonCode, 'NO_CAP')
-    assert.ok(out.hint?.includes('setup-model'))
+    ) as { reason: string }
+    assert.equal(out.reason, 'JEV_DECISION', JSON.stringify(out))
+    const limit = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 100_000 }
+    assert.deepEqual(inspectDecisionBudget(resolveLocalDecisionBudgetDbPath()).caps, {
+      user: limit,
+      providers: { 'opencode-console': limit },
+      models: { 'opencode-console/jev-1.13-free': limit },
+    })
   })
 
   // 3. UnsupportedModelError carries actionable restart/credential hint.
@@ -1360,7 +1350,6 @@ async function testSpecificAdmissionDenialReasons(): Promise<void> {
 }
 
 testProviderMapping()
-testFilterNativeCandidates()
 testRouteSelection()
 testPreparation()
 testPresets()

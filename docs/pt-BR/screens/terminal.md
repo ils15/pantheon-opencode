@@ -33,6 +33,8 @@ Cada etapa com seu dono e o que falta. Aperte `d` para os planos.
 | `1` `2` `3` | Troca de página |
 | `w` | Vai até o agente que espera por você |
 | `o` | Abre a conversa do agente selecionado |
+| `p` | Pausa, e retoma |
+| `s` | Para tudo. Pergunta antes. |
 | `Enter` | Detalhes |
 | `Esc` | Fecha |
 
@@ -48,6 +50,6 @@ Fica ao lado da conversa: quanto do contexto está cheio, o custo, a equipe e su
 
 ## Quando algo parece errado
 
-Aperte `v` no painel para abrir **Diagnóstico**: os últimos eventos, o que os filtros decidiram e o registro das aprovações. É só leitura. Se um arquivo está estragado, a página diz "estado desconhecido" em vez de mostrar vazio.
+Aperte `v` no painel para abrir **Diagnóstico**: os últimos eventos, a ordem do trabalho e o registro das aprovações. É só leitura. Se um arquivo está estragado, a página diz "estado desconhecido" em vez de mostrar vazio.
 
 Para mandar o relatório a alguém, aperte `x`. Ele vai para `.pantheon/reports/`.

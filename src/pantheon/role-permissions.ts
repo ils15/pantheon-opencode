@@ -88,7 +88,6 @@ const ROLE_TOOLS: ReadonlyArray<readonly [action: string, agents: readonly strin
   ['pantheon_cost', ['zeus']],
   ['pantheon_host_automations', ['zeus']],
   ['pantheon_jev_decide', ['zeus']],
-  ['pantheon_local_decision', ['zeus']],
   ['pantheon_skill_search', ['zeus']],
   ['context_*', ['zeus']],
   ['pantheon_deepwork', ['zeus', 'athena', 'themis']],

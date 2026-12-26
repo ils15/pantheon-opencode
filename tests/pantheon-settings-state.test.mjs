@@ -19,10 +19,10 @@ import {
 import { resolveThemeIsLight } from '../src/plugins/tui/src/tui-prefs.ts'
 
 describe('settings behaviors registry', () => {
-  it('carries the six behaviors with unique ids', () => {
+  it('carries the five behaviors with unique ids', () => {
     const ids = SETTINGS_BEHAVIORS.map((b) => b.id)
-    assert.equal(ids.length, 6)
-    assert.equal(new Set(ids).size, 6, 'behavior ids must be unique')
+    assert.equal(ids.length, 5)
+    assert.equal(new Set(ids).size, 5, 'behavior ids must be unique')
     for (const id of ids) assert.match(id, /^(skill|gate)-/)
   })
 
@@ -35,17 +35,17 @@ describe('settings behaviors registry', () => {
 
 describe('toggle + serialize round-trip', () => {
   it('toggling a disabled behavior back removes the entry', () => {
-    const disabled = toggledOverrides({}, 'gate-j1-risk-gate')
-    assert.equal(isBehaviorDisabled(disabled, 'gate-j1-risk-gate'), true)
-    const enabled = toggledOverrides(disabled, 'gate-j1-risk-gate')
-    assert.equal(isBehaviorDisabled(enabled, 'gate-j1-risk-gate'), false)
+    const disabled = toggledOverrides({}, 'gate-context-pruner')
+    assert.equal(isBehaviorDisabled(disabled, 'gate-context-pruner'), true)
+    const enabled = toggledOverrides(disabled, 'gate-context-pruner')
+    assert.equal(isBehaviorDisabled(enabled, 'gate-context-pruner'), false)
   })
 
   it('serializes sorted and stable for review-friendly diffs', () => {
-    const a = toggledOverrides({}, 'gate-j1-risk-gate')
+    const a = toggledOverrides({}, 'gate-context-pruner')
     const b = toggledOverrides(a, 'skill-tdd-with-agents')
     const text = serializeOverrides(b)
-    assert.match(text, /"gate-j1-risk-gate"/)
+    assert.match(text, /"gate-context-pruner"/)
     assert.match(text, /"skill-tdd-with-agents"/)
     assert.equal(serializeOverrides(b), text, 'serialization is stable')
   })
@@ -101,9 +101,9 @@ describe('overrides load model', () => {
 
 describe('gates tab', () => {
   it('marks project-owned rows as read-only (no cycle) with a winning note', () => {
-    const tab = buildGatesTab(load_fixture({}, { 'gate-j1-risk-gate': { action: 'disable' } }))
-    const row = tabRows(tab).find((row) => row.id === 'gate.gate-j1-risk-gate')
-    assert.equal(row.name, 'J1 risk gate (project)')
+    const tab = buildGatesTab(load_fixture({}, { 'gate-context-pruner': { action: 'disable' } }))
+    const row = tabRows(tab).find((row) => row.id === 'gate.gate-context-pruner')
+    assert.equal(row.name, 'Context pruner (project)')
     assert.equal(row.cycle, undefined)
     assert.match(row.note, /project file wins at runtime/)
     assert.equal(row.value, 'disabled')

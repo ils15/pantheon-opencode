@@ -31,6 +31,7 @@ import { createHash, timingSafeEqual } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { basename, isAbsolute, join, resolve } from 'node:path'
+import { type Mission, readMission } from '../plugins/tui/src/mission-state.ts'
 import {
   type BoardMessage,
   type BoardMessageTag,
@@ -39,13 +40,13 @@ import {
   readBoardMessages,
 } from './board-messages.ts'
 import { readBudgetLedgerSnapshot, readGuiSettingsSnapshot } from './gui-settings-adapter.ts'
-import { type JTelemetryEntry, readJTelemetrySummary } from './j-telemetry-file.ts'
 import { buildDependencyGraph, type DependencyGraph } from './step-dependencies.ts'
 import {
   readStepLedgerSnapshot,
   type StepLedgerEntry,
   summarizeStepOrchestration,
 } from './step-ledger.ts'
+import { resolveSharedPantheonRoot } from './tool-context.ts'
 
 /** Versioned envelope id. A future divergence from the TUI type bumps this. */
 export const COCKPIT_SCHEMA = 'pantheon.cockpit.v1'
@@ -149,19 +150,6 @@ export function resolveCockpitConfig(env: CockpitEnv = process.env): CockpitConf
   }
 }
 
-export interface HeadlessJTelemetry {
-  readonly total: number
-  readonly blocks: number
-  readonly warns: number
-  readonly shadows: number
-  readonly avgLatencyMs: number | null
-  readonly byGate: Readonly<Record<string, number>>
-  /** Full mode only (S5-5: no cost/token keys in default payload). */
-  readonly totalCostUsd?: number | null
-  /** Full mode only (bounded, sanitized entries). */
-  readonly recent?: readonly JTelemetryEntry[]
-}
-
 export interface HeadlessReviewVerdicts {
   readonly total: number
   readonly approve: number
@@ -204,7 +192,6 @@ export interface HeadlessApprovalsSummary {
 export interface HeadlessCostsSummary {
   readonly todayUsd: number | null
   readonly monthUsd: number | null
-  readonly dailyCapUsd: number | null
   readonly monthlyCapUsd: number | null
   readonly perCallCapUsd: number | null
   readonly source: 'ledger' | 'unreported'
@@ -220,6 +207,7 @@ export interface HeadlessCockpitSnapshot {
   readonly generatedAt: string
   /** `true` when the ledger exists but cannot be parsed; `steps` is then empty. */
   readonly stepsCorrupt: boolean
+  readonly mission: HeadlessMission
   readonly steps: ReadonlyArray<HeadlessStep>
   readonly graph: DependencyGraph
   /**
@@ -229,7 +217,6 @@ export interface HeadlessCockpitSnapshot {
   readonly orchestration: { readonly hops: number }
   readonly board: HeadlessBoard
   /** Additive bounded telemetry summary (cost/token fields omitted in default mode). */
-  readonly jTelemetry: HeadlessJTelemetry
   readonly reviewVerdicts: HeadlessReviewVerdicts
   readonly deepwork: HeadlessDeepworkSummary
   readonly approvals: HeadlessApprovalsSummary
@@ -277,6 +264,24 @@ export interface HeadlessStep {
   readonly baselineTree?: string
   readonly baselineRef?: string
   readonly ephemeral?: Record<string, unknown>
+}
+
+export interface HeadlessMission {
+  readonly paused: boolean
+  /** The user asked to stop and the workers have not all been told yet. */
+  readonly stopping: boolean
+  readonly stoppedAt?: string
+  readonly resumedAt?: string
+}
+
+function reduceMission(mission: Mission): HeadlessMission {
+  const last = mission.journal.at(-1)
+  return {
+    paused: mission.paused !== undefined,
+    stopping: mission.cancel !== undefined && mission.cancel.doneAt === undefined,
+    ...(mission.cancel?.doneAt ? { stoppedAt: mission.cancel.doneAt } : {}),
+    ...(last?.action === 'resumed' ? { resumedAt: last.at } : {}),
+  }
 }
 
 export interface HeadlessBoardThread {
@@ -618,33 +623,11 @@ export function buildHeadlessSnapshot(
       : {}),
   }))
 
-  const telemetryRaw = readJTelemetrySummary(workspaceDir)
-  const jTelemetry: HeadlessJTelemetry = full
-    ? {
-        total: telemetryRaw.total,
-        blocks: telemetryRaw.blocks,
-        warns: telemetryRaw.warns,
-        shadows: telemetryRaw.shadows,
-        avgLatencyMs: telemetryRaw.avgLatencyMs,
-        byGate: telemetryRaw.byGate,
-        totalCostUsd: telemetryRaw.totalCostUsd,
-        recent: telemetryRaw.recent,
-      }
-    : {
-        total: telemetryRaw.total,
-        blocks: telemetryRaw.blocks,
-        warns: telemetryRaw.warns,
-        shadows: telemetryRaw.shadows,
-        avgLatencyMs: telemetryRaw.avgLatencyMs,
-        byGate: telemetryRaw.byGate,
-      }
-
   const budget = full ? readBudgetLedgerSnapshot(options.env ?? process.env, now) : undefined
   const costs: HeadlessCostsSummary | undefined = budget
     ? {
         todayUsd: budget.spentTodayUsd,
         monthUsd: budget.spentMonthUsd,
-        dailyCapUsd: budget.dailyCapUsd,
         monthlyCapUsd: budget.monthlyCapUsd,
         perCallCapUsd: budget.perCallCapUsd,
         source: budget.ledgerStatus === 'ok' ? 'ledger' : 'unreported',
@@ -659,6 +642,7 @@ export function buildHeadlessSnapshot(
     parity: 'not-tui-snapshot',
     generatedAt: now.toISOString(),
     stepsCorrupt: ledger.corrupt,
+    mission: reduceMission(readMission(resolveSharedPantheonRoot(workspaceDir))),
     steps: entries.map((entry) => reduceStep(entry, full)),
     graph,
     orchestration: { hops: summarizeStepOrchestration(entries).hops },
@@ -683,7 +667,6 @@ export function buildHeadlessSnapshot(
       messageLimit: BOARD_MESSAGE_LIMIT,
       bodiesRedacted: !full,
     },
-    jTelemetry,
     reviewVerdicts: readReviewVerdictsSummary(workspaceDir, full),
     deepwork: readDeepworkSummary(workspaceDir, full),
     approvals: readApprovalsSummary(workspaceDir),

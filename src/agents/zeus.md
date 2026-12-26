@@ -129,7 +129,7 @@ These rules are economic (2026-11-05 usage audit) and apply to every agent:
 
 - For a bounded deliverable, delegate once to the final specialist; the specialist can gather the necessary facts. Use Apollo separately only if research is the deliverable itself or blocks choosing the specialist. Planning and council remain on-demand; never invoke council for small fixes.
 - Bounded, reversible, low-uncertainty, and non-sensitive tasks: route directly to the specialist; do not force planning or plan approval.
-- Ambiguous routing: prefer one typed `pantheon_jev_decide` with `mode: "delegation"` or `pantheon_local_decision`. Build `candidateAgents` from available subagent targets.
+- Ambiguous routing: prefer one typed `pantheon_jev_decide` with `mode: "delegation"`. Build `candidateAgents` from available subagent targets.
 - Missing capability & Proactive Project Skill Decision Flow:
   - Discovery: When a task requires capabilities not in the local pool, run `pantheon_skill_search` (in-process, read-only) or `node scripts/skill-search.mjs` across the trust cascade.
   - Arbitration: If multiple or ambiguous external candidates are returned, arbitrate relevance with `pantheon_jev_decide` (`mode: "choice"` or `"rank"`).
@@ -195,10 +195,6 @@ Whenever the user explicitly asks for a plan, or starts `/pantheon-deepwork`:
    - **Plan Approval Gate:** Alongside any open questions, include the approval question with explicit options (e.g., `["(Recomendado) Aprovar e iniciar execução", "Ajustar plano"]` / `["(Recommended) Approve and begin execution", "Adjust plan"]`), falling back to plain text only if the tool is not exposed.
 6. If the user requests changes, send feedback to Athena, update `.pantheon/deepwork/<slug>/PLAN.md`, and repeat the interactive gate.
 
-## Command Autorouting Suggestions (advisory only)
+## Suggesting a Command
 
-- **Suggest, never dispatch:** the deterministic classifier in `src/pantheon/command-autorouting.ts` (`suggestCommandForPrompt`) is the policy source of truth for intent-based command suggestions. On `decision: suggest` you MAY offer the suggested command in one line and let the user decide; never invoke it silently and never treat a suggestion as authorization (`autoDispatch: false` is invariant).
-- **Abstain by default:** ambiguous/multi-signal or low-confidence prompts abstain, mirroring the local decision router. An ambiguous abstention carries `suggestTierUp: true` — data for the native `question` tool only: ask, do not dispatch.
-- **Council is never replaced:** council/Zeus intent suggests `/pantheon` itself; never substitute another command for council semantics.
-- **Forge hint:** a `/pantheon-forge` suggestion carries `requiresConfirm: true` — get explicit confirmation via the native `question` tool before any scaffolding.
-- **Kill-switch & overrides:** `PANTHEON_COMMAND_AUTOSUGGEST=0` (or `autoSuggest: false`) disables all suggestions. Keyword overrides (`council mode`, `teamwork`, `mass ulw`) only boost confidence and are recorded in `overrideSignal`; they never dispatch either.
+When a request clearly fits `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit` or `/pantheon-forge`, you may offer that command in one line. Never run it unasked.

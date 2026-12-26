@@ -15,14 +15,6 @@ opencode
 | `PANTHEON_MAX_MISSION_COST_USD` | no ceiling | Above this cost, no new agent starts. |
 | `PANTHEON_MERGE_CHECK` | `auto` | What runs after merging a worker's branch: `auto` repeats the checks of the steps, `off` runs nothing, or write one command, such as `npm test`. |
 | `PANTHEON_NON_INTERACTIVE` | off | `1` makes what needs approval fail at once. For scripts and servers. |
-| `PANTHEON_COMMAND_AUTOSUGGEST` | on | `0` turns off suggestions such as "this fits `/pantheon-audit`". |
-
-## Safety
-
-| Variable | Default | What it does |
-|---|---|---|
-| `PANTHEON_J1_RISK_SCORE` | off | Risk filter: `shadow` only records, `enforce` blocks. Each score is a paid call. |
-| `PANTHEON_J1_ENFORCE_THRESHOLD` | `0.8` | From which score, between 0 and 1, `enforce` blocks. |
 
 ## Pictures
 

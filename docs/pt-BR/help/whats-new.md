@@ -7,6 +7,7 @@
 - **Menos texto por mensagem.** Os especialistas carregam de 20% a 51% menos, e um arquivo é lido de uma vez. Veja [os números](../gains/measured.md).
 - **Papéis que valem.** Quem coordena não edita seu código, e só o agente com quem você fala pergunta a você.
 - **Pronto quer dizer provado.** Uma etapa precisa de prova, e todo objetivo precisa de uma etapa.
+- **Pausar e parar.** Segure a equipe ou pare tudo pelo painel. O que foi alterado fica.
 - **Modelos reserva.** Se o provedor cair, o trabalho pode [seguir com outro](../guides/models-and-cost.md). Vem desligado.
 - **Pull requests.** O Pantheon lê as falhas e os comentários e entrega cada um ao agente certo.
 

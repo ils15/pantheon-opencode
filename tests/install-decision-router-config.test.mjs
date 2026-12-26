@@ -402,34 +402,6 @@ test('group-writable ancestor is rejected with actionable hint unless PANTHEON_A
   }
 })
 
-test('moving a per-type route revokes consent recorded for the previous targets', () => {
-  const route = { mode: 'explicit', provider: 'opencode-go-jev', model: 'jev-1.16' }
-  const consented = {
-    schema_version: 3,
-    enabled: true,
-    selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.16' },
-    egress_consent: true,
-    enabled_candidates: [
-      { provider: 'openrouter-jev', model: 'typesafe/jev-1.16' },
-      { provider: 'opencode-go-jev', model: 'jev-1.16' },
-    ],
-    routes: {},
-  }
-  assert.equal(
-    updateUserDecisionRouterConfig(consented, { routes: { J1: route } }).egress_consent,
-    false,
-  )
-  const withRoute = updateUserDecisionRouterConfig(consented, {
-    routes: { J1: route },
-    egress_consent: true,
-  })
-  assert.equal(withRoute.egress_consent, true)
-  assert.equal(
-    updateUserDecisionRouterConfig(withRoute, { routes: { J1: route } }).egress_consent,
-    true,
-  )
-})
-
 test('opencode-go-jev gemini-decision-2 and arbitrary valid Go/Zen models survive migration', () => {
   assert.ok(DECISION_ROUTER_MODELS['opencode-go-jev'].includes('gemini-decision-2'))
 
@@ -457,11 +429,7 @@ test('opencode-go-jev gemini-decision-2 and arbitrary valid Go/Zen models surviv
     model: 'gemini-decision-2',
   })
   assert.deepEqual(migrated.enabled_candidates, candidates)
-  assert.deepEqual(migrated.routes.J1, {
-    mode: 'explicit',
-    provider: 'opencode-console-jev',
-    model: 'text-embedding-zen-1',
-  })
+  assert.deepEqual(migrated.routes, {}, 'per-type models are dropped on read')
 
   const auto = explainUserDecisionRouterAutoSelection(
     {

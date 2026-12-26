@@ -93,26 +93,26 @@ describe('window section composition (order contract)', () => {
 
   it('the flat row order is stable so up/down cannot jump across renders', () => {
     const flat = tabRows(sections('2.0.0-beta.2')[0])
-    assert.equal(flat.length, 6)
+    assert.equal(flat.length, 5)
     assert.equal(flat[0].id, 'gate.skill-agent-coordination')
   })
 
   it('supports explicit global vs project edit scope when provided', () => {
     const projectLoad = {
       global: {},
-      project: { 'gate-j1-risk-gate': { action: 'disable', reason: 'test' } },
+      project: { 'gate-context-pruner': { action: 'disable', reason: 'test' } },
       corruptGlobal: false,
     }
     const projectRows = tabRows(buildGatesTab(projectLoad, 'en', 'project'))
     assert.equal(projectRows[0]?.id, 'gates.scope')
     assert.equal(projectRows[0]?.value, 'project')
-    const j1Project = projectRows.find((r) => r.id === 'gate.gate-j1-risk-gate')
-    assert.equal(j1Project?.value, 'disabled')
-    assert.ok(Array.isArray(j1Project?.cycle), 'project overrides are writable in project scope')
+    const project = projectRows.find((r) => r.id === 'gate.gate-context-pruner')
+    assert.equal(project?.value, 'disabled')
+    assert.ok(Array.isArray(project?.cycle), 'project overrides are writable in project scope')
 
     const globalRows = tabRows(buildGatesTab(projectLoad, 'en', 'global'))
     assert.equal(globalRows[0]?.value, 'global')
-    const j1Global = globalRows.find((r) => r.id === 'gate.gate-j1-risk-gate')
-    assert.equal(j1Global?.cycle, undefined, 'shadowed row is read-only when viewing global scope')
+    const shadowed = globalRows.find((r) => r.id === 'gate.gate-context-pruner')
+    assert.equal(shadowed?.cycle, undefined, 'shadowed row is read-only when viewing global scope')
   })
 })

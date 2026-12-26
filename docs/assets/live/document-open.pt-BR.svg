@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1103.2 608" width="1103.2" height="608" role="img" aria-label="Pantheon: document-open" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="16" xml:space="preserve">
 <rect width="100%" height="100%" rx="10" fill="#0a0a0a"/>
 <rect x="14" y="34" width="19.2" height="20" fill="#080808"/>
-<rect x="33.2" y="34" width="144" height="20" fill="#a896ff"/>
-<rect x="177.2" y="34" width="892.8" height="20" fill="#080808"/>
+<rect x="33.2" y="34" width="115.2" height="20" fill="#a896ff"/>
+<rect x="148.4" y="34" width="921.6" height="20" fill="#080808"/>
 <rect x="14" y="74" width="1017.6" height="20" fill="#080808"/>
 <rect x="14" y="114" width="787.2" height="20" fill="#080808"/>
 <rect x="14" y="154" width="1046.4" height="20" fill="#080808"/>
@@ -264,7 +264,10 @@
 <rect x="1060.4" y="214" width="9.6" height="20" fill="#9a9ea3"/>
 <rect x="1060.4" y="234" width="9.6" height="20" fill="#9a9ea3"/>
 <rect x="1060.4" y="254" width="9.6" height="20" fill="#9a9ea3"/>
-<rect x="1060.4" y="274" width="9.6" height="10" fill="#9a9ea3"/>
+<rect x="1060.4" y="274" width="9.6" height="20" fill="#9a9ea3"/>
+<rect x="1060.4" y="294" width="9.6" height="20" fill="#9a9ea3"/>
+<rect x="1060.4" y="314" width="9.6" height="20" fill="#9a9ea3"/>
+<rect x="1060.4" y="334" width="9.6" height="10" fill="#9a9ea3"/>
 <path d="M38 444V454" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M38 444H42.8" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M42.8 444H47.6" stroke="#7699fe" stroke-width="1.2"/>
@@ -315,17 +318,9 @@
 <path d="M258.8 444H263.6" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M263.6 444H268.4" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M268.4 444H273.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M278 444V454" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M273.2 444H278" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M278 444H282.8" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M282.8 444H287.6" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M287.6 444H292.4" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M292.4 444H297.2" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M297.2 444H302" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M302 444H306.8" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M306.8 444H311.6" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M311.6 444H316.4" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M316.4 444H321.2" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M321.2 444H326" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M326 444V454" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M326 444H330.8" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M330.8 444H335.6" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M335.6 444H340.4" stroke="#7699fe" stroke-width="1.2"/>
@@ -333,12 +328,62 @@
 <path d="M345.2 444H350" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M350 444H354.8" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M354.8 444H359.6" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M364.4 444V454" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M359.6 444H364.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M364.4 444H369.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M369.2 444H374" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M374 444H378.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M378.8 444H383.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M383.6 444H388.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M388.4 444H393.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M393.2 444H398" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M398 444H402.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M402.8 444H407.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M407.6 444H412.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M412.4 444H417.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M417.2 444H422" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M422 444H426.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M426.8 444H431.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M431.6 444H436.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M436.4 444H441.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M441.2 444H446" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M446 444H450.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M450.8 444H455.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M455.6 444H460.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M460.4 444H465.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M465.2 444H470" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M470 444H474.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M474.8 444H479.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M479.6 444H484.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M484.4 444H489.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M489.2 444H494" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M494 444H498.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M498.8 444H503.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M503.6 444H508.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M508.4 444H513.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M513.2 444H518" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M518 444H522.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M522.8 444H527.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M527.6 444H532.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M532.4 444H537.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M537.2 444H542" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M542 444H546.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M546.8 444H551.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M556.4 444V454" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M551.6 444H556.4" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M38 454V464" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M38 464V474" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M364.4 454V464" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M364.4 464V474" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M278 454V464" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M278 464V474" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M282.8 464H287.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M287.6 464H292.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M292.4 464H297.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M297.2 464H302" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M302 464H306.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M306.8 464H311.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M326 454V464" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M326 464V474" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M556.4 454V464" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M556.4 464V474" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M38 474V484" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M38 484H42.8" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M42.8 484H47.6" stroke="#7699fe" stroke-width="1.2"/>
@@ -389,17 +434,9 @@
 <path d="M258.8 484H263.6" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M263.6 484H268.4" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M268.4 484H273.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M278 474V484" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M273.2 484H278" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M278 484H282.8" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M282.8 484H287.6" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M287.6 484H292.4" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M292.4 484H297.2" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M297.2 484H302" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M302 484H306.8" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M306.8 484H311.6" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M311.6 484H316.4" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M316.4 484H321.2" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M321.2 484H326" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M326 474V484" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M326 484H330.8" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M330.8 484H335.6" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M335.6 484H340.4" stroke="#7699fe" stroke-width="1.2"/>
@@ -407,8 +444,48 @@
 <path d="M345.2 484H350" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M350 484H354.8" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M354.8 484H359.6" stroke="#7699fe" stroke-width="1.2"/>
-<path d="M364.4 474V484" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M359.6 484H364.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M364.4 484H369.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M369.2 484H374" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M374 484H378.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M378.8 484H383.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M383.6 484H388.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M388.4 484H393.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M393.2 484H398" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M398 484H402.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M402.8 484H407.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M407.6 484H412.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M412.4 484H417.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M417.2 484H422" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M422 484H426.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M426.8 484H431.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M431.6 484H436.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M436.4 484H441.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M441.2 484H446" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M446 484H450.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M450.8 484H455.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M455.6 484H460.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M460.4 484H465.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M465.2 484H470" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M470 484H474.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M474.8 484H479.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M479.6 484H484.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M484.4 484H489.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M489.2 484H494" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M494 484H498.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M498.8 484H503.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M503.6 484H508.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M508.4 484H513.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M513.2 484H518" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M518 484H522.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M522.8 484H527.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M527.6 484H532.4" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M532.4 484H537.2" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M537.2 484H542" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M542 484H546.8" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M546.8 484H551.6" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M556.4 474V484" stroke="#7699fe" stroke-width="1.2"/>
+<path d="M551.6 484H556.4" stroke="#7699fe" stroke-width="1.2"/>
 <path d="M33.2 544H38" stroke="#808080" stroke-width="1.2"/>
 <path d="M38 544H42.8" stroke="#808080" stroke-width="1.2"/>
 <path d="M42.8 544H47.6" stroke="#808080" stroke-width="1.2"/>
@@ -617,16 +694,16 @@
 <path d="M1017.2 544H1022" stroke="#808080" stroke-width="1.2"/>
 <path d="M1022 544H1026.8" stroke="#808080" stroke-width="1.2"/>
 <path d="M1026.8 544H1031.6" stroke="#808080" stroke-width="1.2"/>
-<text x="42.8" y="48.8" fill="#0b1020" textLength="124.8" lengthAdjust="spacingAndGlyphs" font-weight="700">DOCS &amp; PLANOS</text>
-<text x="186.8" y="48.8" fill="#a896ff" textLength="67.2" lengthAdjust="spacingAndGlyphs">[PLANO]</text>
-<text x="263.6" y="48.8" fill="#ffffff" textLength="230.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Deepwork: Exportação CSV</text>
+<text x="42.8" y="48.8" fill="#0b1020" textLength="96" lengthAdjust="spacingAndGlyphs" font-weight="700">DOCUMENTOS</text>
+<text x="158" y="48.8" fill="#a896ff" textLength="67.2" lengthAdjust="spacingAndGlyphs">[PLANO]</text>
+<text x="234.8" y="48.8" fill="#ffffff" textLength="230.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Deepwork: Exportação CSV</text>
 <text x="686" y="48.8" fill="#808080" textLength="115.2" lengthAdjust="spacingAndGlyphs">[ m: Modal ]</text>
 <text x="810.8" y="48.8" fill="#808080" textLength="144" lengthAdjust="spacingAndGlyphs">[ ↻ Atualizar ]</text>
 <text x="964.4" y="48.8" fill="#808080" textLength="105.6" lengthAdjust="spacingAndGlyphs">[ Esc / Q ]</text>
 <text x="33.2" y="128.8" fill="#808080" textLength="768" lengthAdjust="spacingAndGlyphs">.pantheon/deepwork/csv-export/PLAN.md · 2/4 tarefas · 42 linhas · 1.5 KB · agora</text>
 <text x="33.2" y="168.8" fill="#a896ff" textLength="230.4" lengthAdjust="spacingAndGlyphs" font-weight="700">DEEPWORK: EXPORTAÇÃO CSV</text>
 <text x="33.2" y="208.8" fill="#808080" textLength="240" lengthAdjust="spacingAndGlyphs">&gt; ID do Plano: csv-export</text>
-<text x="33.2" y="228.8" fill="#808080" textLength="758.4" lengthAdjust="spacingAndGlyphs">&gt; Criado em: 2026-12-25T23:24:51.520Z · Atualizado em: 2026-12-25T23:24:51.521Z</text>
+<text x="33.2" y="228.8" fill="#808080" textLength="758.4" lengthAdjust="spacingAndGlyphs">&gt; Criado em: 2026-12-25T23:56:10.818Z · Atualizado em: 2026-12-25T23:56:10.819Z</text>
 <text x="33.2" y="268.8" fill="#ffffff" textLength="220.8" lengthAdjust="spacingAndGlyphs" font-weight="700">1. Intenção &amp; Objetivos</text>
 <text x="33.2" y="288.8" fill="#ffffff" textLength="364.8" lengthAdjust="spacingAndGlyphs">Deixar as pessoas baixarem as métricas</text>
 <text x="33.2" y="328.8" fill="#ffffff" textLength="355.2" lengthAdjust="spacingAndGlyphs" font-weight="700">2. Critérios de Conclusão (Done When)</text>
@@ -634,10 +711,12 @@
 <text x="33.2" y="368.8" fill="#ffffff" textLength="537.6" lengthAdjust="spacingAndGlyphs">☐ G2 O painel tem um botão de exportar (coberto por T02)</text>
 <text x="33.2" y="408.8" fill="#ffffff" textLength="288" lengthAdjust="spacingAndGlyphs" font-weight="700">4. Grafo de Dependências (DAG)</text>
 <text x="33.2" y="428.8" fill="#7699fe" textLength="192" lengthAdjust="spacingAndGlyphs">[Diagram: Flowchart]</text>
-<text x="52.4" y="468.8" fill="#7699fe" textLength="297.6" lengthAdjust="spacingAndGlyphs">T01["[T01] Rota de exportação"]</text>
+<text x="52.4" y="468.8" fill="#7699fe" textLength="211.2" lengthAdjust="spacingAndGlyphs">T01 Rota de exportação</text>
+<text x="311.6" y="468.8" fill="#7699fe" textLength="9.6" lengthAdjust="spacingAndGlyphs">►</text>
+<text x="340.4" y="468.8" fill="#7699fe" textLength="201.6" lengthAdjust="spacingAndGlyphs">T02 Botão de exportar</text>
 <text x="42.8" y="588.8" fill="#ffffff" textLength="67.2" lengthAdjust="spacingAndGlyphs">‹ Lista</text>
 <text x="138.8" y="588.8" fill="#ffffff" textLength="96" lengthAdjust="spacingAndGlyphs">‹ Anterior</text>
 <text x="263.6" y="588.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">Próxima ›</text>
-<text x="369.2" y="588.8" fill="#808080" textLength="470.4" lengthAdjust="spacingAndGlyphs">↑/↓/j/k scroll · n/p pg · g/G · r · b lista · esc</text>
+<text x="369.2" y="588.8" fill="#808080" textLength="432" lengthAdjust="spacingAndGlyphs">↑/↓/j/k rolar · n/p · g/G · r · b lista · esc</text>
 <text x="993.2" y="588.8" fill="#0b1020" textLength="57.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Fechar</text>
 </svg>

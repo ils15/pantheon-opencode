@@ -20,7 +20,6 @@
     "./tui": "./src/plugins/tui/dist/tui.js",
     "./gui-experimental": "./src/plugins/tui/gui/plugin.toml",
     "./mcp": "./src/mcp/pantheon-mcp-server.mjs",
-    "./local-decision-router": "./src/pantheon/local-decision-router.ts",
     "./plugin": "./src/plugin.ts"
   },
   "scripts": {

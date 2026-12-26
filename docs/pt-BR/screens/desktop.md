@@ -24,6 +24,10 @@ No OpenCode Desktop 2.6 ou mais novo, um botão **Pantheon** abre uma janela com
 
 *Janela do próprio Pantheon, aberta no simulador com dados de exemplo.*
 
+## Pausar e parar
+
+Enquanto há trabalho, o topo da janela tem **Pausar** e **Parar tudo**. Parar pergunta antes, e os arquivos já alterados ficam.
+
 ## O que ela muda no seu computador
 
-A janela lê os arquivos de `.pantheon/` do projeto. Ela grava só os seus ajustes, as mensagens que você manda aos agentes e a limpeza que você confirma em um segundo passo. As aprovações continuam na conversa.
+A janela lê os arquivos de `.pantheon/` do projeto. Ela grava só os seus ajustes, as mensagens que você manda aos agentes, uma pausa ou parada, e a limpeza que você confirma em um segundo passo. As aprovações continuam na conversa.

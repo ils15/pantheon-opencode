@@ -9,15 +9,18 @@
 | Tab | What for |
 |---|---|
 | **Gates** | Turn checks and skills on or off, for all projects or only this one. |
-| **Smart Routing** | An optional helper that decides when a request is ambiguous. It uses paid calls and has a budget. |
+| **Decisions** | One optional model the agents ask when they hesitate between options. It makes paid calls, within your limit. |
 | **Models** | The model of each agent and the one that looks at pictures. |
 | **Appearance (TUI)** | Language, spacing, what shows in the sidebar. |
-| **Autonomy** | Spending limits of Smart Routing and the scheduled jobs, read-only. |
-| **Risk Filter (J1)** | Shows whether the filter is on. You turn it on with a [variable](../reference/environment.md). |
+| **Autonomy** | How much that model may spend, per month and per question, and the scheduled jobs, read-only. |
 | **Updates** | Checks for a new version and cleans up old files. |
 | **What's New** | What changed in each version. |
 | **Diagnostics** | Says whether something is missing or wrong in the installation. |
 | **About** | Version, tools and commands. |
+
+## Turn on the decision model
+
+It comes turned off. Pick a model in **Decisions** and save. The limit starts at US$ 5 per month and US$ 0.10 per question; change it in **Autonomy**. When the month's limit runs out, the assistant stops until the next one.
 
 ## Change the language
 

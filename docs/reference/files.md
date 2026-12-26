@@ -14,7 +14,7 @@ echo ".pantheon/" >> .gitignore
 |---|---|---|
 | `.pantheon/deepwork/<name>/` | Plans: `plan.json`, `PLAN.md` and the history | Yes, after the work is done |
 | `.pantheon/reports/` | Reports | Yes |
-| `.pantheon/ledger/` | Steps, proof and approvals | Yes, with no work in progress |
+| `.pantheon/ledger/` | Steps, proof, approvals and pauses | Yes, with no work in progress |
 | `.pantheon/board/messages.ndjson` | Messages between agents | Yes |
 | `.pantheon/memory/memory.db` | The [memory](../concepts/memory.md) | Only if you want it to forget |
 | `.pantheon/playbooks/` | Ways of working that went right | Yes |

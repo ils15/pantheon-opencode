@@ -8,7 +8,7 @@ presente na **tela inicial (Home)**, **autocomplete de comandos**, **barra later
 sessão**, **Mission Control Cockpit (`/pantheon-cockpit`)**, **`/pantheon-settings`**,
 **`/pantheon-artifacts`**, **`/pantheon-todo`** e no **OpenCode Desktop Cockpit**
 (Psychoscript `src/plugins/tui/gui/plugin.toml`, contrato `1.22`: `TitlebarItem`,
-`ComposerPill`, `SettingsPage` de 10 abas com 14 entradas `[[settings_search]]`
+`ComposerPill`, `SettingsPage` com 14 entradas `[[settings_search]]`
 e `Panel`/comandos/diálogos de 6 abas). O plugin declara
 `capabilities = ["network", "server-rpc"]` (nunca `server-write`). O RPC
 `pantheon.bridge` é registrado no servidor (Fase 0.6, `RpcDomain.register`,
@@ -18,9 +18,8 @@ compartilhado `:4747` (`PANTHEON_COCKPIT=1`), `GET /snapshot` e
 `GET /settings` somente leitura aceitam `?directory=` como fallback. Prefs da
 janela ficam no `Store` do host (`prefs`); os limites de orçamento da Autonomia
 vivem no SQLite `~/.local/state/pantheon/decision-budget.sqlite` (nunca gravados
-em `decision-router.json`). O Decision Router suporta `routes` no schema v3, IDs
-estruturais de modelos OpenCode Go/Zen/OpenRouter e
-`opencode-go-jev/gemini-decision-2`. Artefatos são somente Markdown sob
+em `decision-router.json`). Um só modelo de
+decisão responde a tudo o que os agentes consultam. Artefatos são somente Markdown sob
 `.pantheon/deepwork`, `.pantheon/reports` e `docs/adr`.
 
 ---
@@ -42,7 +41,7 @@ estruturais de modelos OpenCode Go/Zen/OpenRouter e
 
 | Comando | Alias / Paleta | O que abre |
 |---|---|---|
-| `/pantheon-settings` | `Pantheon: Configurações & Preferências` | Janela interativa de 10 abas (`docked` / `dialog` / `fullscreen`, incluindo **Atualizações** & **Changelog**) |
+| `/pantheon-settings` | `Pantheon: Configurações & Preferências` | Janela interativa (`docked` / `dialog` / `fullscreen`, incluindo **Atualizações** & **Changelog**) |
 | `/pantheon-cockpit` | `/cockpit` · `Pantheon: Painel` | Painel: três páginas no terminal (`Visão geral`, `Equipe`, `Etapas`) e seis abas no OpenCode Desktop |
 | `/pantheon-artifacts` | `/artifacts` · `Pantheon: Ver planos, relatórios e decisões` | Planos, relatórios e decisões (ADR), com busca e progresso `[feitos/total]` |
 | `/pantheon-todo` | `Pantheon: Tarefas da Sessão (Todo)` | Painel interativo de Tarefas da sessão com texto quebrado, filtro (`f`) e atualização ao vivo |
@@ -60,43 +59,27 @@ a linha repete nome/valor completos na nota de detalhe. No Desktop, o mesmo
 texto completo fica no `title` do elemento. Os builders nunca pré-fatiam,
 então títulos do changelog são cortados exatamente uma vez, ao renderizar.
 
-**Sugestões de autorroteamento de comandos (apenas consultivas):** o hook de
-prompt executa o classificador determinístico em
-`src/pantheon/command-autorouting.ts` a cada prompt e anexa uma sugestão
-consultiva de uma linha (ex.: `/pantheon-audit`, `/pantheon-deepwork`,
-`/pantheon`) quando o pedido se encaixa claramente em um único domínio; o
-Zeus pode então oferecê-la em uma linha. As sugestões nunca são despachadas
-silenciosamente, pedidos ambíguos são abstidos (nada é anexado), intenção de
-conselho continua significando `/pantheon`. Desative todas as sugestões em
-runtime com `PANTHEON_COMMAND_AUTOSUGGEST=0` (`0`/`false`/`off`/`no`); o
-kill-switch é consultado no hook de prompt, então nenhuma linha de sugestão
-é anexada enquanto ele estiver definido. Invocações de slash commands
-incrementam um contador limitado em memória apenas pela chave do nome
-canônico do comando (aliases como `/teamwork` contam para
-`/pantheon-teamwork`); argumentos e texto do prompt nunca são registrados e
-nada é persistido.
-
 ---
 
-## 2. As 10 Abas do `/pantheon-settings`
+## 2. As abas do `/pantheon-settings`
 
-Dez abas, nesta ordem: `Gates`, `Decisão`, `Preset`, `TUI`, `Autonomia`,
-`Segurança J1`, `Atualizações`, `Changelog`, `Doctor`, `Sobre` (em inglês:
-`Decision`, `Autonomy`, `J1 Safety`, `Updates`, `About`). A ordem é memória
+Nove abas, nesta ordem: `Gates`, `Decisão`, `Preset`, `TUI`, `Autonomia`,
+`Atualizações`, `Changelog`, `Doctor`, `Sobre` (em inglês:
+`Decision`, `Autonomy`, `Updates`, `About`). A ordem é memória
 muscular deliberada — a passada de IA da 2.8 a manteve e mudou a redação.
 
 ### `Gates` — Regras & Guardrails por Escopo
 Alterne entre escopo global e projeto, ative/desative skills instaladas
 (`Agent coordination`, `TDD with agents`, `Code review checklist`, `Prompt refinery`) e
-portões de execução (`Context pruner`, `J1 risk gate`) com
+portões de execução (`Context pruner`) com
 gravação atômica em `pantheon-overrides.json`.
 
 ![Aba Gates no Pantheon Settings](../assets/tui/settings-gates.png)
 
-### `Decisão` — Assistente Jev & Credenciais de Roteamento
-Configure o modo de arbitragem (`local`, `auto`, `explicit`), alterne entre os
-modelos de decisão configurados e acompanhe o status somente-leitura das
-credenciais sem nunca gravar chaves na janela.
+### `Decisão` — O modelo que os agentes consultam
+Vem desligada. Escolher um modelo liga, com limite de US$ 5 por mês e US$ 0,10
+por consulta, que você muda em `Autonomia`. A aba também mostra quais chaves de
+provedor existem, nunca os valores.
 
 ![Aba Decisão no Pantheon Settings](../assets/tui/settings-decision.png)
 
@@ -109,7 +92,7 @@ precedência e aparece somente leitura) e defina o modelo usado por
 
 O grupo **Modelos por agente** desta aba é a superfície de gerenciamento no
 Settings para overrides por agente (`overrides.agents[agent]`): cada agente
-canônico mostra seu modelo override efetivo (ou `none` = herda preset/modelo do
+canônico mostra seu modelo override efetivo (ou `none` = usa o modelo do
 chat). Ciclar uma linha define o override de **projeto** do agente; voltar para
 `none` o remove. O ciclo oferece `none`, o override atual (se houver) e a
 lista curada de modelos (as opções de visão sem `auto`). Ao trocar o modelo aqui, a variante anterior é apagada.
@@ -145,18 +128,7 @@ Um grupo somente leitura aparece abaixo:
 
 ![Aba Autonomia no Pantheon Settings](../assets/tui/settings-autonomy.png)
 
-### `Segurança J1`, `Atualizações` & `Changelog`
-- **Segurança J1 (apenas status — nada aqui é gravável):** a aba só reporta o
-  portão de risco — modo (`off` / `shadow` / `warn` / `enforce`; `warn` é
-  reservado e se comporta como `shadow` nesta versão), limiar de bloqueio
-  (padrão `0.8`, bloqueia em ou acima, faixa `0..1`) e estado do portão.
-  Modo/limiar vêm apenas de env — `PANTHEON_J1_RISK_SCORE`
-  (`1`/`on`/`true`/`shadow` → `shadow`, `enforce`, `warn`; ausente ou
-  desconhecido → `off`) e `PANTHEON_J1_ENFORCE_THRESHOLD` (inválido ou fora
-  da faixa volta ao padrão `0.8`) — lidos uma única vez na inicialização do
-  plugin, então reiniciar aplica; nada na janela os altera (a aba Portões só
-  desativa o portão via overrides). Nomes/valores longos são abreviados com
-  reticências na coluna; o texto completo aparece na nota da linha selecionada.
+### `Atualizações` & `Changelog`
 - **Atualizações:** checa o canal npm (`latest` / `beta`), dispara atualização e
   executa **Legados, Drift & Limpeza** — embutida nesta aba por design, em seu
   próprio grupo — para remover cópias V1 obsoletas e caches antigos do
@@ -179,8 +151,7 @@ Um grupo somente leitura aparece abaixo:
   entregues (13 comandos, 6 aliases — nenhum comando novo na 2.8), manifestos
   de workflow apenas estruturais (`structural-ok` nunca é apresentado como
   válido pelo servidor; o validador `check:workflows` continua sendo a
-  autoridade), o estado do kill-switch de sugestões
-  (`PANTHEON_COMMAND_AUTOSUGGEST`) e o contador de uso como apenas em memória.
+  autoridade) e o contador de uso como apenas em memória.
 
 ![Aba Sobre listando ferramentas nativas](../assets/tui/settings-about.png)
 
@@ -222,7 +193,7 @@ Um grupo somente leitura aparece abaixo:
 
 **O diagnóstico (`v`)** guarda o que só interessa quando algo parece errado. Tudo ali é somente leitura:
 
-- **Eventos recentes** e as decisões automáticas do filtro de risco, do sandbox de ferramentas e das checagens de ciclo de vida, lidas de `.pantheon/telemetry/j-telemetry.jsonl` com limite de tamanho.
+- **Eventos recentes** e as decisões automáticas do sandbox de ferramentas e das checagens de ciclo de vida, lidas de `.pantheon/telemetry/j-telemetry.jsonl` com limite de tamanho.
 - **Rastros** de `.pantheon/telemetry/waterfall.jsonl`. Linhas danificadas são contadas e puladas, nunca escondidas.
 - **Auditoria:** aprovações, recibos de decisão com a conferência do hash e vereditos de revisão. Você aprova ou recusa no chat, não aqui.
 

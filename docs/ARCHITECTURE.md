@@ -93,8 +93,8 @@ The plugin is registered under the plural `plugins` key (via
 tool-hook registration in `src/plugin.ts` is fed by the native tool definitions
 in `src/pantheon/tools.ts` and sibling TypeScript modules:
 
-- **Core editing, cost & routing:** `hashline_edit`, `pantheon_cost`,
-  and `pantheon_local_decision` (Zeus-only advisory selector).
+- **Core editing, cost & routing:** `hashline_edit` and
+  `pantheon_cost`.
 - **FTS5 memory & checkpoints (`native-memory-tools.ts`, shared across
   linked git worktrees):** `memory_store`, `memory_recall`, `memory_search`,
   `memory_forget`, `memory_stats`, `context_save`, and
@@ -154,8 +154,7 @@ the plugin contributes to configuration is **cleanup, not authoring**.
 - Third-party plugin and MCP entries are preserved and never converted.
 
 The package exposes the plugin as the importable export
-`pantheon-opencode/plugin`; the `pantheon-opencode/local-decision-router`
-subpath is the decision-router TypeScript source. There is no bridge export and
+`pantheon-opencode/plugin`. There is no bridge export and
 no second contract: the plugin works standalone with graceful degradation.
 
 ## Memory and context stores

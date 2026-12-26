@@ -159,8 +159,8 @@ before treating that precedence as measured.
 
 The 2.x path is the only path: it registers the **native TypeScript toolset**
 (including `memory_*`, `context_*`, `code_*`, `pantheon_step_ledger`,
-`pantheon_agent_forge`, `hashline_edit`, `pantheon_cost`, and
-`pantheon_local_decision`), event subscriptions, session hooks, a
+`pantheon_agent_forge`, `hashline_edit`, and
+`pantheon_cost`), event subscriptions, session hooks, a
 read-only-enforcing `execute.before` hook (which also denies the orchestrator
 `read`/`glob`/`grep` of source, tests and scripts), and — when the host exposes
 it — `permission.evaluate` delegation-matrix enforcement. See

@@ -38,16 +38,14 @@ import {
   writeDecisionBudgets,
 } from './autonomy-state.ts'
 import {
-  applyDecisionRow,
+  applyDecisionChoice,
   buildDecisionTab,
+  DEFAULT_DECISION_CONFIG,
   type DecisionConfigRead,
-  orderDecisionDraft,
   readDecisionRouterConfig,
-  setDecisionEnabled,
   writeDecisionRouterConfig,
 } from './decision-router-state.ts'
 import { buildDoctorTab } from './doctor-state.ts'
-import { buildJ1Tab, j1ModeFromEnv } from './j1-gate-status.ts'
 import {
   cleanLegacyArtifacts,
   formatBytes,
@@ -72,8 +70,6 @@ import {
   ellipsizeEnd,
   ellipsizeSettingsValue,
   findRow,
-  isBehaviorDisabled,
-  mergedOverrides,
   type OverridesLoad,
   type OverridesScope,
   padCellsEnd,
@@ -422,17 +418,13 @@ export function SettingsWindow(props: {
       case 'gates':
         return pt ? 'Portões' : 'Gates'
       case 'decision':
-        return pt ? 'Roteamento Inteligente' : 'Smart Routing'
+        return pt ? 'Decisões' : 'Decisions'
       case 'preset':
         return pt ? 'Modelos' : 'Models'
       case 'tui':
         return pt ? 'Visual (TUI)' : 'Appearance (TUI)'
       case 'autonomy':
         return pt ? 'Autonomia' : 'Autonomy'
-      case 'j1':
-        // Status-only surface (env-configured, read at startup) — say so in
-        // the tab title itself so nobody expects a cycler here (F2 copy).
-        return pt ? 'Filtro de Risco (J1) — status' : 'Risk Filter (J1) — status'
       case 'updates':
         return pt ? 'Atualizações' : 'Updates'
       case 'changelog':
@@ -454,12 +446,8 @@ export function SettingsWindow(props: {
           : 'Enable or disable automatic Pantheon safety checks for this project.'
       case 'decision':
         return pt
-          ? 'Escolha se decisões difíceis rodam no seu PC (grátis) ou em modelos na nuvem.'
-          : 'Choose whether tough routing calls run locally (free) or on cloud models.'
-      case 'j1':
-        return pt
-          ? 'Apenas status — filtro de risco antes de ações destrutivas ou externas (definido via env, lido na inicialização; nada aqui altera).'
-          : 'Status only — risk check before destructive or external tool calls (configured via env, read at startup; nothing here changes it).'
+          ? 'Um modelo especializado que os agentes podem consultar quando há dúvida entre opções.'
+          : 'A specialist model the agents may ask when they hesitate between options.'
       case 'tui':
         return pt
           ? 'Idioma, cores, barras e layout da barra lateral no terminal.'
@@ -467,16 +455,13 @@ export function SettingsWindow(props: {
       case 'autonomy':
         // Copy-only (F2): the runner exists since 2.8 — never imply it is absent.
         return pt
-          ? 'Limites mensais de gasto, orçamentos de decisão e agendamentos.'
-          : 'Monthly spend limits, decision budgets, and schedules.'
+          ? 'Quanto o assistente de decisão pode gastar e o que roda sozinho.'
+          : 'What the decision assistant may spend, and what runs on its own.'
       default:
         return undefined
     }
   }
   const formatValueDisplay = (val: string) => {
-    if (val === 'shadow') return isPt() ? 'só registrar (shadow)' : 'log only (shadow)'
-    if (val === 'warn') return isPt() ? 'avisar' : 'warn'
-    if (val === 'enforce') return isPt() ? 'bloquear' : 'block'
     if (!isPt()) return val
     switch (val) {
       case 'active':
@@ -1048,8 +1033,7 @@ function createWindowController(
   // F2 IA: display ORDER and tab ids deliberately unchanged — ids are the
   // persisted/deep-link keys (pendingInitialTabId resolves by id), the
   // safety-first order (Gates first) is the established muscle-memory flow,
-  // and no usage evidence justifies a reorder churn. Copy fixes (J1
-  // status-only title, Autonomy runner wording) carry the IA improvement.
+  // and no usage evidence justifies a reorder churn.
   const tabs = (): SettingsTab[] => {
     const rawLang = tuiPrefs().layout?.language
     const lang = resolveLanguage(rawLang)
@@ -1064,11 +1048,6 @@ function createWindowController(
         languagePref: lang,
         schedules: listSchedules(workspaceDir),
       }),
-      buildJ1Tab(
-        process.env,
-        isBehaviorDisabled(mergedOverrides(load()), 'gate-j1-risk-gate'),
-        lang,
-      ),
       buildUpdatesTab({ ...updatesInput(), languagePref: lang }),
       buildChangelogTab(currentVersion, changelogItems(), lang),
       buildDoctorTab({
@@ -1082,7 +1061,6 @@ function createWindowController(
         platform: process.platform,
         preset: readActivePresetMarker(globalActivePresetPath())?.name ?? null,
         decisionEnabled: decision().config.enabled,
-        j1Mode: j1ModeFromEnv(),
         languagePref: lang,
       }),
     ]
@@ -1382,53 +1360,17 @@ function createWindowController(
         return { ok: false, reason: 'overrides disk write failed' }
       }
     }
-    if (id === 'decision.enabled') {
+    if (id === 'decision.model') {
       const current = decision()
-      if (current.corrupt) {
-        return {
-          ok: false,
-          reason: 'decision-router.json unreadable — repair via `decision-router setup-model`',
-        }
-      }
-      const guarded = setDecisionEnabled(current.config, value === 'enabled')
-      if (!guarded.ok) return { ok: false, reason: guarded.reason }
+      // An unreadable file holds nothing to keep: the choice writes a new one.
+      const next = applyDecisionChoice(
+        current.corrupt ? DEFAULT_DECISION_CONFIG : current.config,
+        value,
+      )
+      if (next === null) return { ok: false, reason: 'unknown or invalid value' }
       try {
-        writeDecisionRouterConfig(guarded.config)
-        setDecision({ config: guarded.config, corrupt: false })
-        return { ok: true }
-      } catch {
-        return { ok: false, reason: 'decision-router disk write failed' }
-      }
-    }
-    if (
-      id === 'decision.selection.mode' ||
-      id === 'decision.selection.target' ||
-      id === 'decision.consent' ||
-      id.startsWith('decision.route.')
-    ) {
-      const current = decision()
-      if (current.corrupt) {
-        return {
-          ok: false,
-          reason: 'decision-router.json unreadable — repair via `decision-router setup-model`',
-        }
-      }
-      if (
-        id === 'decision.consent' &&
-        value === 'granted' &&
-        current.config.selection.mode === 'local' &&
-        Object.keys(current.config.routes).length === 0
-      ) {
-        return {
-          ok: false,
-          reason: 'local mode cannot grant egress consent — select a remote mode or model first',
-        }
-      }
-      const staged = applyDecisionRow(current.config, id, value)
-      if (staged === current.config) return { ok: false, reason: 'unknown or invalid value' }
-      try {
-        writeDecisionRouterConfig(staged)
-        setDecision({ config: staged, corrupt: false })
+        writeDecisionRouterConfig(next)
+        setDecision({ config: next, corrupt: false })
         return { ok: true }
       } catch {
         return { ok: false, reason: 'decision-router disk write failed' }
@@ -1511,7 +1453,7 @@ function createWindowController(
       return
     }
     const writer: DraftWriter = dispatchWrite
-    const { applied, failed } = applyDraft(orderDecisionDraft(draft()), writer)
+    const { applied, failed } = applyDraft(draft(), writer)
     if (applied.length > 0) {
       setDraft(settledDraft(draft(), applied))
       setLoad(readOverridesLoad(workspaceDir))
@@ -2291,7 +2233,6 @@ export async function openPantheonSettings(
         'preset',
         'tui',
         'autonomy',
-        'j1',
         'updates',
         'changelog',
         'doctor',

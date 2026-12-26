@@ -104,7 +104,7 @@ describe('preset section rows', () => {
     const preset = rows.find((row) => row.id === 'preset')
     assert.equal(preset.value, 'go-fast')
     assert.deepEqual(preset.cycle, ['none', ...PRESET_NAMES])
-    assert.match(preset.note, /\.bak/)
+    assert.match(preset.note, /reads images/)
     assert.equal(rows.length, 1, 'no project override — one row only')
   })
 
@@ -231,7 +231,7 @@ describe('per-agent Models parity (Settings <-> pantheon_model semantics)', () =
     for (const option of AGENT_MODEL_OPTIONS) assert.ok(brontes.cycle.includes(option))
     const zeus = rows.find((r) => r.id === 'preset.agent.zeus')
     assert.equal(zeus.value, 'none', 'no override = inherit (status parity)')
-    assert.match(zeus.note, /inherit|override/i)
+    assert.match(zeus.note, /chat model/)
   })
 
   it('reads tolerate corrupt/missing files as no overrides', () => {

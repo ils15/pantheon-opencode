@@ -72,7 +72,6 @@ opencode
 | **Documents** | Plans, reports and architecture decisions (ADR). |
 | **Subagent** | An agent opened for one task. |
 | **Worktree** | A separate copy of the repository, so parallel agents do not collide. |
-| **Risk Filter (J1)** | A check that logs, warns about or blocks risky actions. |
 
 The [glossary](reference/glossary.md) has the complete list.
 

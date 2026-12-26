@@ -136,6 +136,17 @@ function openLocalDecisionBudgetLedger(options = {}) {
       ).run(caps.monthlyCapMicros, caps.perDecisionCapMicros, timestamp);
     });
   }
+  function configureLimit(capsInput) {
+    const caps = validateConfiguredCaps(capsInput);
+    configureUserCaps(caps);
+    inImmediateTransaction(() => {
+      for (const table of ["provider_caps", "model_caps"]) {
+        db.prepare(
+          `UPDATE ${table} SET monthly_cap_micros = ?, per_decision_cap_micros = ?, updated_at_ms = ?`
+        ).run(caps.monthlyCapMicros, caps.perDecisionCapMicros, now());
+      }
+    });
+  }
   function configureProviderCaps(provider, capsInput) {
     if (!isAllowedProvider(provider)) throw new TypeError("Invalid budget provider");
     const caps = validateConfiguredCaps(capsInput);
@@ -201,9 +212,6 @@ function openLocalDecisionBudgetLedger(options = {}) {
       }
       if (targetPeriod < activePeriod) return { status: "denied", reason: "backwards" };
       if (targetPeriod === activePeriod) return { status: "denied", reason: "not-next-month" };
-      if (nextPeriod(activePeriod) !== targetPeriod) {
-        return { status: "denied", reason: "not-next-month" };
-      }
       if (wallPeriod !== targetPeriod) {
         return { status: "denied", reason: "wall-clock-mismatch" };
       }
@@ -509,6 +517,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
   }
   return {
     configureUserCaps,
+    configureLimit,
     configureProviderCaps,
     configureModelCaps,
     confirmBudgetPeriod,
@@ -829,17 +838,6 @@ function periodFor(timestamp) {
 }
 function isValidPeriod(value) {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
-}
-function nextPeriod(period) {
-  if (!isValidPeriod(period)) return null;
-  let year = Number(period.slice(0, 4));
-  let month = Number(period.slice(5, 7)) + 1;
-  if (month === 13) {
-    year += 1;
-    month = 1;
-  }
-  if (year > 9999) return null;
-  return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}`;
 }
 function safeChangeCount(value) {
   const count = Number(value);

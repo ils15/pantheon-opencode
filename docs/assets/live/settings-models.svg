@@ -3,83 +3,42 @@
 <rect x="14" y="14" width="1401.6" height="20" fill="#080808"/>
 <rect x="14" y="34" width="1401.6" height="20" fill="#080808"/>
 <rect x="14" y="54" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="74" width="249.6" height="20" fill="#080808"/>
-<rect x="263.6" y="74" width="76.8" height="20" fill="#262626"/>
-<rect x="340.4" y="74" width="1075.2" height="20" fill="#080808"/>
+<rect x="14" y="74" width="211.2" height="20" fill="#080808"/>
+<rect x="225.2" y="74" width="76.8" height="20" fill="#262626"/>
+<rect x="302" y="74" width="1113.6" height="20" fill="#080808"/>
 <rect x="14" y="94" width="1401.6" height="20" fill="#080808"/>
 <rect x="14" y="114" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="134" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="154" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="174" width="1401.6" height="20" fill="#080808"/>
-<rect x="14" y="194" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="194" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="194" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="214" width="19.2" height="20" fill="#080808"/>
-<rect x="33.2" y="214" width="1046.4" height="20" fill="#262626"/>
-<rect x="1079.6" y="214" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="214" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="234" width="19.2" height="20" fill="#080808"/>
-<rect x="33.2" y="234" width="1046.4" height="20" fill="#262626"/>
-<rect x="1079.6" y="234" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="234" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="254" width="19.2" height="20" fill="#080808"/>
-<rect x="33.2" y="254" width="1046.4" height="20" fill="#262626"/>
-<rect x="1079.6" y="254" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="254" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="274" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="274" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="274" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="294" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="294" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="294" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="314" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="314" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="314" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="334" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="334" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="334" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="354" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="354" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="354" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="374" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="374" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="374" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="394" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="394" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="394" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="414" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="414" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="414" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="434" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="434" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="434" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="454" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="454" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="454" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="474" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="474" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="474" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="494" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="494" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="494" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="514" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="514" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="514" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="534" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="534" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="534" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="554" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="554" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="554" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="574" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="574" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="574" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="594" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="594" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="594" width="326.4" height="20" fill="#080808"/>
-<rect x="14" y="614" width="1065.6" height="20" fill="#080808"/>
-<rect x="1079.6" y="614" width="9.6" height="20" fill="#252527"/>
-<rect x="1089.2" y="614" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="134" width="19.2" height="20" fill="#080808"/>
+<rect x="33.2" y="134" width="1056" height="20" fill="#262626"/>
+<rect x="1089.2" y="134" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="154" width="19.2" height="20" fill="#080808"/>
+<rect x="33.2" y="154" width="1056" height="20" fill="#262626"/>
+<rect x="1089.2" y="154" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="174" width="19.2" height="20" fill="#080808"/>
+<rect x="33.2" y="174" width="1056" height="20" fill="#262626"/>
+<rect x="1089.2" y="174" width="326.4" height="20" fill="#080808"/>
+<rect x="14" y="194" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="214" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="234" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="254" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="274" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="294" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="314" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="334" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="354" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="374" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="394" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="414" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="434" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="454" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="474" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="494" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="514" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="534" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="554" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="574" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="594" width="1401.6" height="20" fill="#080808"/>
+<rect x="14" y="614" width="1401.6" height="20" fill="#080808"/>
 <rect x="14" y="634" width="19.2" height="20" fill="#080808"/>
 <rect x="33.2" y="634" width="67.2" height="20" fill="#262626"/>
 <rect x="100.4" y="634" width="19.2" height="20" fill="#080808"/>
@@ -447,7 +406,6 @@
 <path d="M1410.8 184V194" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 194V204" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 204V214" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="194" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 194V204" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 204V214" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 194V204" stroke="#808080" stroke-width="1.2"/>
@@ -456,7 +414,6 @@
 <path d="M1410.8 204V214" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 214V224" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 224V234" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="214" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 214V224" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 224V234" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 214V224" stroke="#808080" stroke-width="1.2"/>
@@ -465,7 +422,6 @@
 <path d="M1410.8 224V234" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 234V244" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 244V254" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="234" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 234V244" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 244V254" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 234V244" stroke="#808080" stroke-width="1.2"/>
@@ -474,7 +430,6 @@
 <path d="M1410.8 244V254" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 254V264" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 264V274" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="254" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 254V264" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 264V274" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 254V264" stroke="#808080" stroke-width="1.2"/>
@@ -483,7 +438,6 @@
 <path d="M1410.8 264V274" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 274V284" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 284V294" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="274" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 274V284" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 284V294" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 274V284" stroke="#808080" stroke-width="1.2"/>
@@ -492,7 +446,6 @@
 <path d="M1410.8 284V294" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 294V304" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 304V314" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="294" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 294V304" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 304V314" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 294V304" stroke="#808080" stroke-width="1.2"/>
@@ -501,7 +454,6 @@
 <path d="M1410.8 304V314" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 314V324" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 324V334" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="314" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 314V324" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 324V334" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 314V324" stroke="#808080" stroke-width="1.2"/>
@@ -510,7 +462,6 @@
 <path d="M1410.8 324V334" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 334V344" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 344V354" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="334" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 334V344" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 344V354" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 334V344" stroke="#808080" stroke-width="1.2"/>
@@ -519,7 +470,6 @@
 <path d="M1410.8 344V354" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 354V364" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 364V374" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="354" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 354V364" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 364V374" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 354V364" stroke="#808080" stroke-width="1.2"/>
@@ -528,7 +478,6 @@
 <path d="M1410.8 364V374" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 374V384" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 384V394" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="374" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 374V384" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 384V394" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 374V384" stroke="#808080" stroke-width="1.2"/>
@@ -537,7 +486,6 @@
 <path d="M1410.8 384V394" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 394V404" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 404V414" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="394" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 394V404" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 404V414" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 394V404" stroke="#808080" stroke-width="1.2"/>
@@ -546,7 +494,6 @@
 <path d="M1410.8 404V414" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 414V424" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 424V434" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="414" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 414V424" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 424V434" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 414V424" stroke="#808080" stroke-width="1.2"/>
@@ -555,7 +502,6 @@
 <path d="M1410.8 424V434" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 434V444" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 444V454" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="434" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 434V444" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 444V454" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 434V444" stroke="#808080" stroke-width="1.2"/>
@@ -564,7 +510,6 @@
 <path d="M1410.8 444V454" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 454V464" stroke="#808080" stroke-width="1.2"/>
 <path d="M18.8 464V474" stroke="#808080" stroke-width="1.2"/>
-<rect x="1079.6" y="454" width="9.6" height="20" fill="#9a9ea3"/>
 <path d="M1103.6 454V464" stroke="#808080" stroke-width="1.2"/>
 <path d="M1103.6 464V474" stroke="#808080" stroke-width="1.2"/>
 <path d="M1113.2 454V464" stroke="#808080" stroke-width="1.2"/>
@@ -949,63 +894,71 @@
 <text x="1319.6" y="48.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">2.13.0 ›</text>
 <text x="1127.6" y="68.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">default</text>
 <text x="42.8" y="88.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs" font-weight="700">Gates</text>
-<text x="119.6" y="88.8" fill="#808080" textLength="124.8" lengthAdjust="spacingAndGlyphs" font-weight="700">Smart Routing</text>
-<text x="273.2" y="88.8" fill="#f5a742" textLength="57.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Models</text>
-<text x="359.6" y="88.8" fill="#808080" textLength="153.6" lengthAdjust="spacingAndGlyphs">Appearance (TUI)</text>
-<text x="542" y="88.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">Autonomy</text>
-<text x="647.6" y="88.8" fill="#808080" textLength="240" lengthAdjust="spacingAndGlyphs">Risk Filter (J1) — status</text>
-<text x="916.4" y="88.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">Updates</text>
+<text x="119.6" y="88.8" fill="#808080" textLength="86.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Decisions</text>
+<text x="234.8" y="88.8" fill="#f5a742" textLength="57.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Models</text>
+<text x="321.2" y="88.8" fill="#808080" textLength="153.6" lengthAdjust="spacingAndGlyphs">Appearance (TUI)</text>
+<text x="503.6" y="88.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">Autonomy</text>
+<text x="609.2" y="88.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">Updates</text>
+<text x="705.2" y="88.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">What's New</text>
+<text x="830" y="88.8" fill="#808080" textLength="105.6" lengthAdjust="spacingAndGlyphs">Diagnostics</text>
+<text x="964.4" y="88.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs">About</text>
+<text x="1060.4" y="88.8" fill="#808080" textLength="28.8" lengthAdjust="spacingAndGlyphs">esc</text>
 <text x="1127.6" y="88.8" fill="#808080" textLength="192" lengthAdjust="spacingAndGlyphs">Waiting for session…</text>
-<text x="42.8" y="128.8" fill="#808080" textLength="96" lengthAdjust="spacingAndGlyphs">What's New</text>
-<text x="167.6" y="128.8" fill="#808080" textLength="105.6" lengthAdjust="spacingAndGlyphs">Diagnostics</text>
-<text x="302" y="128.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs">About</text>
+<text x="33.2" y="128.8" fill="#f5a742" textLength="134.4" lengthAdjust="spacingAndGlyphs" font-weight="700">Reading images</text>
 <text x="1127.6" y="128.8" fill="#ffffff" textLength="67.2" lengthAdjust="spacingAndGlyphs" font-weight="700">Context</text>
+<text x="33.2" y="148.8" fill="#f5a742" textLength="86.4" lengthAdjust="spacingAndGlyphs" font-weight="700">▸ Profile</text>
+<text x="378.8" y="148.8" fill="#ffffff" textLength="76.8" lengthAdjust="spacingAndGlyphs" font-weight="700">&lt; none &gt;</text>
+<text x="762.8" y="148.8" fill="#e5e7eb" textLength="297.6" lengthAdjust="spacingAndGlyphs">picks only the model that reads</text>
 <text x="1127.6" y="148.8" fill="#808080" textLength="48" lengthAdjust="spacingAndGlyphs">Today</text>
 <text x="1348.4" y="148.8" fill="#ffffff" textLength="48" lengthAdjust="spacingAndGlyphs">$0.00</text>
-<text x="42.8" y="168.8" fill="#808080" textLength="28.8" lengthAdjust="spacingAndGlyphs">esc</text>
+<text x="762.8" y="168.8" fill="#e5e7eb" textLength="297.6" lengthAdjust="spacingAndGlyphs">images · agents are in the list</text>
 <text x="1127.6" y="168.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">30 days</text>
 <text x="1348.4" y="168.8" fill="#ffffff" textLength="48" lengthAdjust="spacingAndGlyphs">$0.00</text>
-<text x="33.2" y="208.8" fill="#f5a742" textLength="115.2" lengthAdjust="spacingAndGlyphs" font-weight="700">Model preset</text>
+<text x="762.8" y="188.8" fill="#e5e7eb" textLength="48" lengthAdjust="spacingAndGlyphs">below</text>
+<text x="52.4" y="208.8" fill="#ffffff" textLength="115.2" lengthAdjust="spacingAndGlyphs">Vision Model</text>
+<text x="378.8" y="208.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; auto &gt;</text>
+<text x="762.8" y="208.8" fill="#808080" textLength="268.8" lengthAdjust="spacingAndGlyphs">model for image inspection (</text>
 <text x="1127.6" y="208.8" fill="#ffffff" textLength="38.4" lengthAdjust="spacingAndGlyphs">main</text>
 <text x="1377.2" y="208.8" fill="#f5a742" textLength="19.2" lengthAdjust="spacingAndGlyphs">?6</text>
-<text x="33.2" y="228.8" fill="#f5a742" textLength="76.8" lengthAdjust="spacingAndGlyphs" font-weight="700">▸ Preset</text>
-<text x="378.8" y="228.8" fill="#ffffff" textLength="76.8" lengthAdjust="spacingAndGlyphs" font-weight="700">&lt; none &gt;</text>
-<text x="762.8" y="228.8" fill="#e5e7eb" textLength="297.6" lengthAdjust="spacingAndGlyphs">global marker · atomic write, .</text>
+<text x="762.8" y="228.8" fill="#808080" textLength="259.2" lengthAdjust="spacingAndGlyphs">vision_describe) · saved in</text>
 <text x="1127.6" y="228.8" fill="#808080" textLength="249.6" lengthAdjust="spacingAndGlyphs">Plan: Deepwork: CSV export</text>
 <text x="1386.8" y="228.8" fill="#808080" textLength="9.6" lengthAdjust="spacingAndGlyphs">›</text>
-<text x="762.8" y="248.8" fill="#e5e7eb" textLength="268.8" lengthAdjust="spacingAndGlyphs">bak backup · none = opencode</text>
+<text x="762.8" y="248.8" fill="#808080" textLength="192" lengthAdjust="spacingAndGlyphs">opencode-vision.json</text>
 <text x="1127.6" y="248.8" fill="#808080" textLength="86.4" lengthAdjust="spacingAndGlyphs">Documents</text>
 <text x="1367.6" y="248.8" fill="#808080" textLength="28.8" lengthAdjust="spacingAndGlyphs">3 ›</text>
-<text x="762.8" y="268.8" fill="#e5e7eb" textLength="76.8" lengthAdjust="spacingAndGlyphs">defaults</text>
-<text x="52.4" y="288.8" fill="#ffffff" textLength="115.2" lengthAdjust="spacingAndGlyphs">Vision Model</text>
-<text x="378.8" y="288.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; auto &gt;</text>
-<text x="762.8" y="288.8" fill="#808080" textLength="268.8" lengthAdjust="spacingAndGlyphs">model for image inspection (</text>
-<text x="762.8" y="308.8" fill="#808080" textLength="259.2" lengthAdjust="spacingAndGlyphs">vision_describe) · saved in</text>
-<text x="762.8" y="328.8" fill="#808080" textLength="192" lengthAdjust="spacingAndGlyphs">opencode-vision.json</text>
-<text x="33.2" y="368.8" fill="#f5a742" textLength="153.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Per-agent models</text>
-<text x="52.4" y="388.8" fill="#ffffff" textLength="38.4" lengthAdjust="spacingAndGlyphs">zeus</text>
+<text x="33.2" y="288.8" fill="#f5a742" textLength="153.6" lengthAdjust="spacingAndGlyphs" font-weight="700">Per-agent models</text>
+<text x="52.4" y="308.8" fill="#ffffff" textLength="38.4" lengthAdjust="spacingAndGlyphs">zeus</text>
+<text x="378.8" y="308.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
+<text x="762.8" y="308.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="328.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
+<text x="52.4" y="348.8" fill="#ffffff" textLength="57.6" lengthAdjust="spacingAndGlyphs">athena</text>
+<text x="378.8" y="348.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
+<text x="762.8" y="348.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="368.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
+<text x="52.4" y="388.8" fill="#ffffff" textLength="57.6" lengthAdjust="spacingAndGlyphs">apollo</text>
 <text x="378.8" y="388.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
-<text x="762.8" y="388.8" fill="#808080" textLength="288" lengthAdjust="spacingAndGlyphs">no override — inherits preset/</text>
-<text x="762.8" y="408.8" fill="#808080" textLength="307.2" lengthAdjust="spacingAndGlyphs">chat model; cycle sets a project</text>
-<text x="762.8" y="428.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">override</text>
-<text x="52.4" y="448.8" fill="#ffffff" textLength="57.6" lengthAdjust="spacingAndGlyphs">athena</text>
-<text x="378.8" y="448.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
-<text x="762.8" y="448.8" fill="#808080" textLength="288" lengthAdjust="spacingAndGlyphs">no override — inherits preset/</text>
-<text x="762.8" y="468.8" fill="#808080" textLength="307.2" lengthAdjust="spacingAndGlyphs">chat model; cycle sets a project</text>
-<text x="762.8" y="488.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">override</text>
-<text x="52.4" y="508.8" fill="#ffffff" textLength="57.6" lengthAdjust="spacingAndGlyphs">apollo</text>
+<text x="762.8" y="388.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="408.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
+<text x="52.4" y="428.8" fill="#ffffff" textLength="67.2" lengthAdjust="spacingAndGlyphs">brontes</text>
+<text x="378.8" y="428.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
+<text x="762.8" y="428.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="448.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
+<text x="52.4" y="468.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">aphrodite</text>
+<text x="378.8" y="468.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
+<text x="762.8" y="468.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="488.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
+<text x="52.4" y="508.8" fill="#ffffff" textLength="67.2" lengthAdjust="spacingAndGlyphs">demeter</text>
 <text x="378.8" y="508.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
-<text x="762.8" y="508.8" fill="#808080" textLength="288" lengthAdjust="spacingAndGlyphs">no override — inherits preset/</text>
-<text x="762.8" y="528.8" fill="#808080" textLength="307.2" lengthAdjust="spacingAndGlyphs">chat model; cycle sets a project</text>
-<text x="762.8" y="548.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">override</text>
-<text x="52.4" y="568.8" fill="#ffffff" textLength="67.2" lengthAdjust="spacingAndGlyphs">brontes</text>
-<text x="378.8" y="568.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
-<text x="762.8" y="568.8" fill="#808080" textLength="288" lengthAdjust="spacingAndGlyphs">no override — inherits preset/</text>
-<text x="762.8" y="588.8" fill="#808080" textLength="307.2" lengthAdjust="spacingAndGlyphs">chat model; cycle sets a project</text>
-<text x="762.8" y="608.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">override</text>
-<text x="52.4" y="628.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">aphrodite</text>
-<text x="378.8" y="628.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
-<text x="762.8" y="628.8" fill="#808080" textLength="288" lengthAdjust="spacingAndGlyphs">no override — inherits preset/</text>
+<text x="762.8" y="508.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="528.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
+<text x="52.4" y="548.8" fill="#ffffff" textLength="57.6" lengthAdjust="spacingAndGlyphs">themis</text>
+<text x="378.8" y="548.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
+<text x="762.8" y="548.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="568.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
+<text x="52.4" y="588.8" fill="#ffffff" textLength="38.4" lengthAdjust="spacingAndGlyphs">iris</text>
+<text x="378.8" y="588.8" fill="#808080" textLength="76.8" lengthAdjust="spacingAndGlyphs">&lt; none &gt;</text>
+<text x="762.8" y="588.8" fill="#808080" textLength="326.4" lengthAdjust="spacingAndGlyphs">uses the chat model · change it to</text>
+<text x="762.8" y="608.8" fill="#808080" textLength="230.4" lengthAdjust="spacingAndGlyphs">pin one for this project</text>
 <text x="42.8" y="648.8" fill="#ffffff" textLength="48" lengthAdjust="spacingAndGlyphs">Close</text>
 <text x="129.2" y="648.8" fill="#ffffff" textLength="96" lengthAdjust="spacingAndGlyphs">Reset page</text>
 <text x="263.6" y="648.8" fill="#ffffff" textLength="76.8" lengthAdjust="spacingAndGlyphs">Defaults</text>

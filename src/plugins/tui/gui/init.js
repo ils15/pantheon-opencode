@@ -237,12 +237,10 @@ module.exports = plugin.defineWindow((ctx) => {
   let settingsDraft = {}
   let boardChannel = 'general'
   let boardTag = 'note'
-  let customDecisionModel = ''
-  let routeEditType = 'J1'
-  let routeEditTarget = ''
   let pendingUpdatesAction = ''
   let memorySearch = { status: 'idle', query: '', results: [], error: '' }
   let runsView = DEFAULT_RUNS_VIEW
+  let confirmStop = false
   // Subagents announced by the host; `Sessions.List` may leave child sessions out.
   const seenSessions = new Set()
   let workersSeen = ''
@@ -685,8 +683,8 @@ module.exports = plugin.defineWindow((ctx) => {
         cockpitView.tr(loc, 'Board message posted', 'Mensagem publicada no mural'),
         cockpitView.tr(
           loc,
-          'The board message was accepted by the Pantheon server RPC.',
-          'A mensagem foi aceita pelo RPC do servidor Pantheon.',
+          'The agents see it on the board.',
+          'Os agentes veem a mensagem no mural.',
         ),
       )
       schedule(refresh)
@@ -694,37 +692,35 @@ module.exports = plugin.defineWindow((ctx) => {
       const loc = effectiveLocale()
       showToast(
         'error',
-        cockpitView.tr(loc, 'Board write unavailable', 'Escrita no mural indisponível'),
+        cockpitView.tr(loc, 'Message not sent', 'Mensagem não enviada'),
         result?.message ||
           cockpitView.tr(
             loc,
-            'Pantheon server RPC write unavailable (probe/capability; see Diagnostics).',
-            'Escrita RPC do servidor Pantheon indisponível (probe/capability; veja Diagnóstico).',
+            'This version of OpenCode only lets this window read. See Diagnostics.',
+            'Esta versão do OpenCode só deixa esta janela ler. Veja o Diagnóstico.',
           ),
       )
     }
   }
 
-  async function saveServerSettings() {
-    const prefs = getPrefs()
-    const result = await bridge.saveSettings({
-      tab: prefs.tab,
-      locale: prefs.locale,
-      full: prefs.full,
-    })
-    if (result && result.ok === true) {
-      showToast(
-        'success',
-        'Server settings saved',
-        'Persisted separately in server plugin storage pantheon.gui.settings via pantheon.bridge.saveSettings (RPC).',
-      )
-    } else {
+  async function controlMission(command, sessionId) {
+    confirmStop = false
+    fire()
+    const result = await bridge.controlMission(command, sessionId || currentSessionId())
+    if (result?.ok !== true) {
+      const loc = effectiveLocale()
       showToast(
         'error',
-        'Server settings save unavailable',
-        result?.message || 'RPC write path disabled or probe not ready.',
+        cockpitView.tr(loc, 'The mission did not change', 'A missão não mudou'),
+        result?.message ||
+          cockpitView.tr(
+            loc,
+            'The Pantheon server did not answer.',
+            'O servidor do Pantheon não respondeu.',
+          ),
       )
     }
+    schedule(refresh)
   }
 
   function hasDraftChanges() {
@@ -765,7 +761,6 @@ module.exports = plugin.defineWindow((ctx) => {
       'presets',
       'tui',
       'autonomy',
-      'j1',
       'updates',
       'changelog',
       'doctor',
@@ -809,13 +804,6 @@ module.exports = plugin.defineWindow((ctx) => {
   function stageDecisionChange(partial) {
     if (!partial || typeof partial !== 'object') return
     const nextDecision = { ...(settingsDraft.decisionRouter || {}), ...partial }
-    // Changing selection or routes never implies egress consent.
-    if (
-      (Object.hasOwn(partial, 'selection') || Object.hasOwn(partial, 'routes')) &&
-      !Object.hasOwn(partial, 'egress_consent')
-    ) {
-      nextDecision.egress_consent = false
-    }
     settingsDraft = { ...settingsDraft, decisionRouter: nextDecision }
     fire()
   }
@@ -845,21 +833,17 @@ module.exports = plugin.defineWindow((ctx) => {
         error: '',
         data: result.json || settingsState.data,
       }
-      showToast(
-        'success',
-        cockpitView.tr(loc, 'Pantheon settings updated', 'Configurações do Pantheon atualizadas'),
-        cockpitView.tr(loc, 'Applied via server RPC.', 'Aplicado via RPC do servidor.'),
-      )
+      showToast('success', cockpitView.tr(loc, 'Settings updated', 'Ajustes atualizados'), '')
       fire()
     } else {
       showToast(
         'error',
-        cockpitView.tr(loc, 'Failed to apply Pantheon settings', 'Falha ao aplicar configurações'),
+        cockpitView.tr(loc, 'The change was not saved', 'A mudança não foi salva'),
         result?.message ||
           cockpitView.tr(
             loc,
-            'Server RPC rejected the patch.',
-            'O RPC do servidor rejeitou a alteração.',
+            'Pantheon did not accept the change.',
+            'O Pantheon não aceitou a mudança.',
           ),
       )
     }
@@ -887,21 +871,17 @@ module.exports = plugin.defineWindow((ctx) => {
         error: '',
         data: result.json || settingsState.data,
       }
-      showToast(
-        'success',
-        cockpitView.tr(loc, 'Pantheon settings saved', 'Configurações do Pantheon salvas'),
-        cockpitView.tr(loc, 'Applied via server RPC.', 'Aplicado via RPC do servidor.'),
-      )
+      showToast('success', cockpitView.tr(loc, 'Settings saved', 'Ajustes salvos'), '')
       fire()
     } else {
       showToast(
         'error',
-        cockpitView.tr(loc, 'Failed to save Pantheon settings', 'Falha ao salvar configurações'),
+        cockpitView.tr(loc, 'The change was not saved', 'A mudança não foi salva'),
         result?.message ||
           cockpitView.tr(
             loc,
-            'Server RPC rejected the patch.',
-            'O RPC do servidor rejeitou a alteração.',
+            'Pantheon did not accept the change.',
+            'O Pantheon não aceitou a mudança.',
           ),
       )
     }
@@ -948,13 +928,11 @@ module.exports = plugin.defineWindow((ctx) => {
       theme: themeLabel(),
       workers: workers(sessionId),
       runsView,
+      confirmStop,
       draft,
       draftText: typeof draft.Text === 'function' ? draft.Text() : '',
       boardChannel,
       boardTag,
-      customDecisionModel,
-      routeEditType,
-      routeEditTarget,
       pendingUpdatesAction,
       memorySearch,
       sessionId,
@@ -997,8 +975,12 @@ module.exports = plugin.defineWindow((ctx) => {
             fire()
           }
         },
-        saveServerSettings: () => {
-          schedule(saveServerSettings)
+        askStop: (open) => {
+          confirmStop = open === true
+          fire()
+        },
+        controlMission: (command) => {
+          schedule(() => controlMission(command, sessionId))
         },
         ...(typeof Tabs?.Open === 'function' ? { openSession } : {}),
         closeArtifact: () => {
@@ -1027,20 +1009,6 @@ module.exports = plugin.defineWindow((ctx) => {
         stageGateChange,
         stageDecisionChange,
         stageAutonomyChange,
-        setCustomDecisionModel: (val) => {
-          customDecisionModel = typeof val === 'string' ? val : ''
-          fire()
-        },
-        setRouteEditType: (val) => {
-          if (typeof val === 'string' && val.length > 0) {
-            routeEditType = val
-            fire()
-          }
-        },
-        setRouteEditTarget: (val) => {
-          routeEditTarget = typeof val === 'string' ? val : ''
-          fire()
-        },
         setPendingUpdatesAction: (val) => {
           pendingUpdatesAction = val === 'clean' || val === 'purge' ? val : ''
           fire()
@@ -1078,6 +1046,7 @@ module.exports = plugin.defineWindow((ctx) => {
       artifactsState.selectedPath || '',
       sessionId || currentSessionId(),
       runsView,
+      String(confirmStop),
       workersVersion(workers(sessionId)),
     ].join(':')
   }

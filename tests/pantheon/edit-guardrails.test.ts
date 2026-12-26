@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
+import { hasApproval, mintApproval } from '../../src/pantheon/approvals.ts'
 import {
   type ExecRunner,
   evaluateEditGuardrail,
@@ -11,7 +12,6 @@ import {
   runPostEditLint,
 } from '../../src/pantheon/edit-guardrails.ts'
 import { createV2ExecuteAfter } from '../../src/pantheon/execute-after.ts'
-import { hasApproval, mintApproval } from '../../src/pantheon/j1-approvals.ts'
 
 test('evaluateEditGuardrail blocks newly introduced suppression directives and lint config edits', () => {
   const clean = evaluateEditGuardrail('edit', {

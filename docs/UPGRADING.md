@@ -144,6 +144,27 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   `routing.yml`, and `policy.json`, were never applied. Schedules with an event (`on`)
   never fired; they are still listed, and cron schedules still sync with OpenCode's
   automations.
+- **One option in place of the decision layer.** The Risk Filter (J1), Smart Routing by
+  type of decision, automatic command suggestions and the local selector are gone. What
+  is left is one optional model that the agents ask, picked in `/pantheon-settings` →
+  **Decisions**. A model you had already picked keeps working.
+
+  | Removed | Use instead |
+  |---|---|
+  | `PANTHEON_J1_RISK_SCORE`, `PANTHEON_J1_ENFORCE_THRESHOLD` | OpenCode's `permissions`: `{ "action": "shell", "resource": "git push *", "effect": "ask" }` |
+  | `PANTHEON_J3_ESCALATION`, `PANTHEON_P7_LOOP`, `PANTHEON_P8_GUARDRAIL`, `PANTHEON_LOCAL_DECISION_ROUTER`, `PANTHEON_COMMAND_AUTOSUGGEST`, `PANTHEON_JEV_AUTO_ROLLOVER` | Nothing: they no longer do anything, and a new month opens by itself |
+  | One model per type of decision (`routes`) | The one in **Decisions**; the old entries are ignored |
+  | `pantheon_local_decision`, the export `pantheon-opencode/local-decision-router` | Nothing replaces them |
+  | The override `gate-j1-risk-gate` | Delete it; Diagnostics lists it as unknown |
+
+- **The first use needs no command.** Picking a model turns it on, with a limit of US$ 5 a
+  month and US$ 0.10 a question. The limit in **Autonomy** is now one for everything: saving
+  it also replaces limits you had set per provider or model.
+- **You can pause and stop.** In the cockpit, `p` pauses and `s` stops everything. A step
+  whose OpenCode closed is now **interrupted**, not "in progress" forever, and one you
+  stopped is **cancelled**. Going back to 2.12 shows both as unknown.
+- **Messages carry the real sender.** `pantheon_board` ignores `from` when OpenCode says
+  who is calling.
 - **Only the agent you talk to asks you.** A subagent hands its open question back to
   the agent that called it, usually `@zeus`, and that agent asks. Opened directly, any
   agent can still ask.

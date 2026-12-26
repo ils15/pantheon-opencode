@@ -16,7 +16,6 @@ import { fileURLToPath } from 'node:url'
 
 export const ENTRY_POINTS = [
   'src/plugin.ts',
-  'src/pantheon/local-decision-router.ts',
   // Bundled by scripts/build-decision-router.mjs, which names them as paths, not imports.
   'src/pantheon/decision-budget.ts',
   'src/pantheon/decision-egress.ts',

@@ -24,6 +24,10 @@ In OpenCode Desktop 2.6 or newer, a **Pantheon** button opens a window with what
 
 *Pantheon's own window, opened in the simulator with sample data.*
 
+## Pause and stop
+
+While there is work, the top of the window has **Pause** and **Stop all**. Stopping asks first, and files already changed stay.
+
 ## What it changes on your computer
 
-The window reads the project's `.pantheon/` files. It writes only your settings, the messages you send to the agents and the clean-up you confirm in a second step. Approvals stay in the conversation.
+The window reads the project's `.pantheon/` files. It writes only your settings, the messages you send to the agents, a pause or a stop, and the clean-up you confirm in a second step. Approvals stay in the conversation.

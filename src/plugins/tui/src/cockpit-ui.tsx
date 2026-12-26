@@ -160,5 +160,7 @@ export function stepGlyph(
   if (state === 'in_progress') return { glyph: ui.sym('●', '*'), color: ui.info() }
   if (state === 'blocked') return { glyph: ui.sym('✗', 'x'), color: ui.error() }
   if (state === 'rolled_back') return { glyph: ui.sym('↺', '<'), color: ui.error() }
+  if (state === 'interrupted') return { glyph: ui.sym('◌', '.'), color: ui.warning() }
+  if (state === 'cancelled') return { glyph: ui.sym('–', '-'), color: ui.muted() }
   return { glyph: ui.sym('○', 'o'), color: ui.muted() }
 }

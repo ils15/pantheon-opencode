@@ -8,10 +8,8 @@
  * administrative interface, so these bundles are committed and shipped as plain
  * JavaScript; `--check` fails when any of them drifts from its TypeScript source.
  *
- * Three entries, one output each:
- *   - `local-decision-budget.ts` → the transactional ledger (caps/period writes);
- *   - `decision-budget.ts`    → the separated cap/period/ledger read surface;
- *   - `decision-egress.ts`    → the opt-in-only egress posture (default off).
+ * `decision-router-budget.mjs` is the transactional ledger (caps/period writes);
+ * `decision-router-budget-gates.mjs` is its read-only cap/period/ledger view.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -46,11 +44,6 @@ export const DECISION_ROUTER_BUNDLES = Object.freeze([
     name: 'v2-budget',
     entry: join(ROOT, 'src', 'pantheon', 'decision-budget.ts'),
     output: join(ROOT, 'scripts', 'decision-router-budget-gates.mjs'),
-  }),
-  Object.freeze({
-    name: 'v2-egress',
-    entry: join(ROOT, 'src', 'pantheon', 'decision-egress.ts'),
-    output: join(ROOT, 'scripts', 'decision-router-egress.mjs'),
   }),
   Object.freeze({
     name: 'behavior-overrides',
@@ -118,12 +111,6 @@ export async function buildDecisionRouterBudget({ outfile } = {}) {
 export async function buildDecisionRouterV2Budget({ outfile } = {}) {
   const v2Budget = DECISION_ROUTER_BUNDLES[1]
   return bundle({ entry: v2Budget.entry, output: outfile ?? v2Budget.output })
-}
-
-/** Bundle the V2 egress posture surface. */
-export async function buildDecisionRouterV2Egress({ outfile } = {}) {
-  const v2Egress = DECISION_ROUTER_BUNDLES[2]
-  return bundle({ entry: v2Egress.entry, output: outfile ?? v2Egress.output })
 }
 
 /** Build every bundle; returns `[{ name, output, text }]`. */

@@ -1,21 +1,17 @@
 /**
- * j1-approvals.ts — the human-approval registry for the J1 enforce gate.
+ * approvals.ts — the user's yes to an edit the guardrails blocked.
  *
- * Field-driven design (the owner's call, beta.20→21): a high-risk call must
- * not be a dead deny — it demands EXPLICIT human approval, then executes.
- * The channel is the `question` tool of the conversation the user is in; a
- * subagent hands the request to its caller. The deny message names a marker
- * `j1-approval-<hash12>`; when the host's after-hook reports the user answered
- * affirmatively to THAT marker, the exact call (session + tool + input hash)
- * is minted approved for a bounded TTL, and the retry passes.
+ * A blocked edit is not a dead end: it asks for EXPLICIT human approval, then
+ * runs. The channel is the `question` tool of the conversation the user is in;
+ * a subagent hands the request to its caller. The deny message names a marker
+ * `guardrail-approval-<hash12>`; when the host's after-hook reports the user
+ * answered yes to THAT marker, the exact call (session + tool + input hash) is
+ * approved for a bounded time, and the retry passes.
  *
- * Durable checkpoints (v2.8.0, PR13): this module is now an adapter over
- * `approval-checkpoint-store.ts`. Approvals persist in
+ * This module is an adapter over `approval-checkpoint-store.ts`. Approvals persist in
  * `.pantheon/ledger/approval-checkpoints.json` (schema v1, atomic writes),
  * so a restart no longer forgets them; the pending request is minted before
  * the deny is thrown and consumed when the user's answer is observed.
- * Public signatures (`mintApproval`, `hasApproval`, `resetApprovals`,
- * `approvalInputHash`, markers, affirmative detection) are unchanged.
  *
  * Safety properties:
  *   - approval is HASH-PINNED to the exact refused call — approving one call
@@ -61,26 +57,11 @@ export {
   computeActionHash,
 } from './approval-checkpoint-store.ts'
 
-/** Marker prefix the deny message instructs the agent to name its question with. */
-export const J1_APPROVAL_MARKER_PREFIX = 'j1-approval-'
-
 /** Approvals expire after this many milliseconds (bounded trust window). */
-export const J1_APPROVAL_TTL_MS = APPROVAL_CHECKPOINT_DEFAULT_TTL_MS
+export const APPROVAL_TTL_MS = APPROVAL_CHECKPOINT_DEFAULT_TTL_MS
 
 /** Affirmative answer tokens the user may give (case-insensitive, exact-word). */
 const AFFIRMATIVE = new Set(['approve', 'approved', 'yes', 'y', 'sim', 'aprovar', 'aprovado'])
-
-/** The marker name for one approval request: `j1-approval-<first 12 hash chars>`. */
-export function j1ApprovalMarker(inputHash: string): string {
-  return `${J1_APPROVAL_MARKER_PREFIX}${inputHash.slice(0, 12)}`
-}
-
-/** Extract the hash12 from a marker name; null when the name is not one. */
-export function hashFromMarker(name: string): string | null {
-  if (!name.startsWith(J1_APPROVAL_MARKER_PREFIX)) return null
-  const tail = name.slice(J1_APPROVAL_MARKER_PREFIX.length)
-  return /^[0-9a-f]{12}$/.test(tail) ? tail : null
-}
 
 /** A refusal anywhere in the answer wins over an affirmative token. */
 const NEGATIVE = new Set([
@@ -94,29 +75,25 @@ function isAffirmativeAnswer(answer: string): boolean {
 }
 
 /**
- * The approval markers the user said yes to in one `question` call. The host
+ * The call hashes the user said yes to in one `question` call. The host
  * reports the answers by position (`result.output.answers[i]` answers
  * `input.questions[i]`), so only the user's own answer is read: the wording of
  * the question ("Approve ...?") must never count as the answer.
  */
-export function approvedQuestionMarkers(
-  input: unknown,
-  result: unknown,
-): { kind: 'j1' | 'guardrail'; hash: string }[] {
+export function approvedQuestionMarkers(input: unknown, result: unknown): string[] {
   const questions = (input as { questions?: unknown } | null | undefined)?.questions
   const answers = (result as { output?: { answers?: unknown } | null } | null | undefined)?.output
     ?.answers
   if (!Array.isArray(questions) || !Array.isArray(answers)) return []
-  const approved: { kind: 'j1' | 'guardrail'; hash: string }[] = []
+  const approved: string[] = []
   for (const [index, question] of questions.entries()) {
     const { question: text, header } = (question ?? {}) as { question?: unknown; header?: unknown }
-    const markers = [...`${text} ${header}`.matchAll(/\b(j1|guardrail)-approval-([0-9a-f]{12})/g)]
+    const markers = [...`${text} ${header}`.matchAll(/\bguardrail-approval-([0-9a-f]{12})/g)]
     // One answer approves one call: two markers in a question are ambiguous.
     if (new Set(markers.map((marker) => marker[0])).size !== 1) continue
     const answer = answers[index]
     if (!Array.isArray(answer) || !isAffirmativeAnswer(answer.join(' '))) continue
-    const [, kind, hash] = markers[0] as unknown as [string, 'j1' | 'guardrail', string]
-    approved.push({ kind, hash })
+    approved.push((markers[0] as RegExpMatchArray)[1] as string)
   }
   return approved
 }

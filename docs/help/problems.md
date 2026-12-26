@@ -31,6 +31,7 @@ It lacks proof, or another step has to finish first. In the dashboard, page `3`,
 
 ## Nothing new starts
 
+- The mission is paused. The dashboard says so; press `p`.
 - There are already four agents working. The dashboard says who.
 - The conversation went over the ceiling in `PANTHEON_MAX_MISSION_COST_USD`.
 

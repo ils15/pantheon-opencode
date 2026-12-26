@@ -2,14 +2,12 @@
  * Pantheon V2 Plugin — full orchestration plugin for OpenCode V2.
  *
  * Registers:
- * - 3 unconditional self-sufficient tools via V2 tool.transform (hashline_edit,
- *   pantheon_cost, pantheon_local_decision) plus up to 2 host-dependent ones: native
+ * - self-sufficient tools via V2 tool.transform (hashline_edit, pantheon_cost, …)
+ *   plus up to 2 host-dependent ones: native
  *   `vision_describe` when the host exposes the V2 model catalog (it resolves
  *   OpenCode Zen auth and sends images directly to the selected multimodal
  *   model), and `pantheon_bounded_read` when the host exposes its permission
  *   and session APIs (root Zeus sessions only).
- *   `pantheon_local_decision` is advisory and rejects execution unless the
- *   host tool context identifies the caller as Zeus.
  * - 4 event subscriptions (session.created, deleted, error, compacted)
  * - Session hooks (prompt, context, compaction), plus the feature-detected
  *   OpenCode 2.6 `experimental.step` single step-hook adapter (B2)
@@ -123,6 +121,14 @@ import {
   isNonInteractiveApprovalMode,
   requestApprovalViaForm,
 } from './pantheon/approval-form.ts'
+import {
+  approvedQuestionMarkers,
+  childApprovalHandoff,
+  configureApprovalCheckpointStore,
+  createApprovalCheckpoint,
+  hasApproval,
+  resolveApprovalAnswer,
+} from './pantheon/approvals.ts'
 import { evaluateAutoPermission, shellCallDenial } from './pantheon/auto-permissions.ts'
 import { type EffectiveOverrides, mergeOverrides } from './pantheon/behavior-overrides.ts'
 import { appendBoardMessage } from './pantheon/board-messages.ts'
@@ -134,7 +140,6 @@ import {
 import { getSharedBus } from './pantheon/bus.ts'
 import { wireCockpitBusRecorder } from './pantheon/cockpit-events.ts'
 import { registerSharedCockpitWorkspace } from './pantheon/cockpit-http.ts'
-import { recordCommandInvocation } from './pantheon/command-autorouting.ts'
 import { buildCompactionContext } from './pantheon/compaction-context.ts'
 import {
   appendCompactionSystemBlocks,
@@ -151,16 +156,6 @@ import {
   pruneMessages,
   resolveContextPrunerConfig,
 } from './pantheon/context-pruner.ts'
-import { createP7LoopPoint, p7LoopEnabledFromEnv } from './pantheon/decision-points/p7-loop.ts'
-import {
-  createP8Guardrail,
-  p8GuardrailEnabledFromEnv,
-} from './pantheon/decision-points/p8-guardrail.ts'
-import { evaluateCompactionMemoryPoint } from './pantheon/decision-points/p9-memory-compaction.ts'
-import { evaluateCatalogPoint } from './pantheon/decision-points/p11-catalog.ts'
-import { DECISION_POINT_REGISTRY } from './pantheon/decision-points.ts'
-import { observePromptSurface } from './pantheon/decision-prompt-surface.ts'
-import { createTelemetrySink, type TelemetrySink } from './pantheon/decision-telemetry.ts'
 import {
   discoverWorkflowManifests,
   renderWorkflowPrompt,
@@ -219,38 +214,15 @@ import {
   assertSupportedPantheonInstall,
   MIN_SUPPORTED_HOST_VERSION,
 } from './pantheon/install-guard.mjs'
-import { createJTelemetryMirror } from './pantheon/j-telemetry-file.ts'
-import {
-  approvalInputHash,
-  approvedQuestionMarkers,
-  childApprovalHandoff,
-  configureApprovalCheckpointStore,
-  createApprovalCheckpoint,
-  hasApproval,
-  j1ApprovalMarker,
-  resolveApprovalAnswer,
-} from './pantheon/j1-approvals.ts'
 import type { V2JevDecisionRuntime } from './pantheon/jev-decision-tool.ts'
 import { specialistCallerAllowlist } from './pantheon/jev-decision-tool.ts'
-import {
-  createJ3EscalationObserver,
-  isSubagentDispatchEvent,
-  j3EscalationEnabledFromEnv,
-} from './pantheon/jev-escalation.ts'
-import {
-  createJ1RiskGateObserver,
-  isRiskGateTarget,
-  type J1Verdict,
-  j1EnforceThresholdFromEnv,
-  j1ModeFromEnv,
-} from './pantheon/jev-risk-gate.ts'
 import {
   ensureLegacyStoresMigratedOnce,
   resolveSafeGlobalConfigDir,
   resolveSafeNpmCacheHome,
 } from './pantheon/legacy-store-migration.mjs'
 import { DECISION_EGRESS_ACTION } from './pantheon/local-decision-egress-gate.ts'
-import { applyDecisionRouterToPrompt } from './pantheon/local-decision-prompt.ts'
+import { wireMissionControl } from './pantheon/mission-control.ts'
 import {
   createModelFailover,
   describeSwitch,
@@ -1232,10 +1204,6 @@ function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain)
       for (const cmd of CANONICAL_SLASH_COMMANDS) {
         const template = readCanonicalCommandTemplate(cmd.name, cmd.description)
         const execute = async (invocation?: unknown) => {
-          // Usage counter: canonical name only — alias registrations share
-          // this closure, so /teamwork counts as pantheon-teamwork. The
-          // counter stores names/counts only, never arguments or prompt text.
-          recordCommandInvocation(cmd.name)
           const promptFn = (
             sessionDomain as { prompt?: (input: Record<string, unknown>) => Promise<unknown> }
           )?.prompt
@@ -1468,12 +1436,8 @@ function transformSkills(draft: SkillDraft): void {
 // ─── V2 Tool Registration ───────────────────────────────────────────────
 
 /**
- * Construct the ONE Jev runtime the plugin threads everywhere: the explicit
- * `pantheon_jev_decide` tool and the J1 risk-score shadow observer both call
- * through this instance, so `decide` and `permissionAssert` are bound to their
- * owning host domains exactly once. `undefined` when the host lacks either the
- * native Decisions API or the model catalog (the route no longer consults the
- * catalog, but the tool registration contract still feature-detects both).
+ * Bind the `pantheon_jev_decide` tool to its host domains. `undefined` when the
+ * host lacks the native Decisions API or the model catalog.
  */
 function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionRuntime | undefined {
   const specialistCallers = specialistCallerAllowlist(process.env.PANTHEON_JEV_SPECIALIST_CALLERS)
@@ -1493,18 +1457,8 @@ function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionR
     typeof permissionAssertFn === 'function'
       ? (input: Record<string, unknown>) => permissionAssertFn.call(host.permission, input)
       : undefined
-  // The J4 output-quality review telemetry sink (jev-quality-score.ts): the
-  // review mode of `pantheon_jev_decide` records ONE observer-style shadow
-  // record per run (q-token or skip token) through the in-memory, bounded 0b
-  // path (`createTelemetrySink`, no I/O), carrying `mode: 'shadow'`. The sink
-  // is created per runtime build so it always matches the runtime that holds
-  // it; the records are advisory and never read back by the tool path.
-  const j4Sink = createTelemetrySink()
-  j4TelemetrySink = j4Sink
-  const j4Mirror = createJTelemetryMirror({ enabled: true })
   return {
     specialistCallers,
-    autoRollover: process.env.PANTHEON_JEV_AUTO_ROLLOVER === '1',
     // Every host method is invoked with its owning domain as receiver: the
     // canary records `ctx.model.list()` (bound) succeeding on 2.2.5 while a
     // detached reference threw in the field and surfaced only as
@@ -1515,11 +1469,6 @@ function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionR
     // catalog-only preset inside the tool.
     listSkills: async () => skillList?.call(skillDomain),
     ...(permissionAssert === undefined ? {} : { permissionAssert }),
-    shadowSink: (record) => {
-      const shadowRecord = { ...record, mode: 'shadow' }
-      j4Sink.emit(shadowRecord)
-      j4Mirror?.record(shadowRecord)
-    },
   }
 }
 
@@ -1594,7 +1543,6 @@ function createV2InstanceLifecycle(): V2InstanceLifecycle {
 async function registerV2Tools(
   context: PluginContext,
   boundedRead?: ReturnType<typeof createV2BoundedReadTool>['definition'],
-  jevRuntime?: V2JevDecisionRuntime,
   lifecycle?: V2InstanceLifecycle,
 ): Promise<boolean> {
   const host = hostDomains(context)
@@ -1627,16 +1575,7 @@ async function registerV2Tools(
     const decisionsFn = host.experimental?.generate?.decisions
     const jevReady = visionReady && typeof decisionsFn === 'function'
     if (!jevReady) markUnsupported('jev-decision-tool')
-    // The setup flow threads the ONE runtime instance it built (shared with
-    // the J1 observer in the execute.before hook); this local fallback keeps a
-    // direct registration call self-sufficient.
-    const runtime = jevRuntime ?? (jevReady ? buildV2JevRuntime(host) : undefined)
-    // P3 (complexity) declares `tool.invoke`; its construction site is the
-    // local selector's execute, fed by that tool's own input schema. The sink
-    // is the 0b record path (in-memory, bounded, I/O-free) and every record
-    // carries `mode: 'shadow'` — the mode the registry declares.
-    const p3Sink = createTelemetrySink()
-    p3TelemetrySink = p3Sink
+    const runtime = jevReady ? buildV2JevRuntime(host) : undefined
     const permissionAssert =
       typeof host.permission?.assert === 'function'
         ? host.permission.assert.bind(host.permission)
@@ -1644,9 +1583,6 @@ async function registerV2Tools(
     const toolDefs = createV2ToolDefinitions(
       visionRuntime,
       {
-        complexitySink: (record) => {
-          p3Sink.emit({ ...record, mode: 'shadow' })
-        },
         ...(host.session !== undefined ? { sessionDomain: host.session } : {}),
         editPermission: createEditPermissionGate(permissionAssert),
         agentForgePermission: createAgentForgePermissionGate(permissionAssert),
@@ -1660,10 +1596,6 @@ async function registerV2Tools(
       toolDefs.push(createHostAutomationsToolDefinition(activeHostAutomationsBridge))
     }
 
-    // P11's record sink, created per registration (in-memory, bounded, I/O-free).
-    const p11Sink = createTelemetrySink()
-    p11TelemetrySink = p11Sink
-
     const registration = await toolCtx.transform((draft: V2ToolDraft) => {
       // The host registers a tool as `<options.namespace>_<name>`, so
       // `placeInCatalog` groups tools without changing the ids that permission
@@ -1674,8 +1606,7 @@ async function registerV2Tools(
         // native one, and with it the host's permission rules and interrupt.
         // Never shadow host-provided native todowrite/todoread (which persist into
         // OpenCode's native Todo panel); register Pantheon's fallback only when
-        // the host does not already ship them. Use `draft.get` (not `draft.list`)
-        // so P11 reads `draft.list()` exactly once.
+        // the host does not already ship them.
         if (
           (def.name === 'todowrite' || def.name === 'todoread') &&
           draft.get?.(def.name) !== undefined
@@ -1695,24 +1626,6 @@ async function registerV2Tools(
           execute: def.execute,
         })
       }
-
-      // P11 (catalog) shadow observation on the only measured catalogue
-      // surface: the draft the host hands this callback — `{list, get,
-      // namespace, add, update, remove}`, 20 host tools, 46 with MCP servers
-      // registered (F-07). `ctx.catalog` is absent at every measured point
-      // (F-05) and is not used. The adapter reads and nothing else: `list()` is
-      // called, the six members are type-checked, and no add/update/remove is
-      // ever invoked, so the registration above is the only mutation. Shadow
-      // has no responder, so the record names the validated `choice` question
-      // (`catalog.no.answer`) instead of inventing a selection. Runs after the
-      // adds so the draft it reads is the one the host will keep.
-      try {
-        evaluateCatalogPoint(draft, (record) => {
-          p11Sink.emit({ ...record, mode: 'shadow' })
-        })
-      } catch {
-        // Observation must never fail the tool registration.
-      }
     })
     lifecycle?.trackRegistration(registration)
     return true
@@ -1722,164 +1635,6 @@ async function registerV2Tools(
 }
 
 // ─── V2 Event Subscription ──────────────────────────────────────────────
-
-/**
- * The P7 telemetry sink created by the most recent event subscription.
- *
- * P7 writes through the 0b record path (`createTelemetrySink`): in-memory,
- * bounded and I/O-free by design, so a test that asserts "the decision was
- * actually recorded" has to read the same collector the wiring wrote to.
- * Exported only for tests/pantheon/plugin-contract.test.ts — production has
- * no caller, and nothing in the plugin reads this back.
- */
-export function getP7TelemetrySinkForTests(): TelemetrySink | undefined {
-  return p7TelemetrySink
-}
-
-let p7TelemetrySink: TelemetrySink | undefined
-
-/**
- * The P8 telemetry sink created by the most recent permission-hook
- * registration.
- *
- * P8 records every outcome it is responsible for — `guardrail.narrow`,
- * `guardrail.keep`, `guardrail.refusal`, `p8.write.rejected`,
- * `p8.write.delegation` and `p8.write.unconfirmed` — through the 0b record path
- * (`createTelemetrySink`, in-memory, bounded, I/O-free). A guardrail that
- * narrows without a record is indistinguishable from an inert one, which is
- * exactly the defect PH5-1 closed. Every record carries the P8 registry `mode`
- * (`off`), never `active`, and a `narrow` is recorded only when a re-read of
- * the event still holds it (N9/N10). Exported only for
- * tests/pantheon/plugin-contract.test.ts.
- */
-export function getP8TelemetrySinkForTests(): TelemetrySink | undefined {
-  return p8TelemetrySink
-}
-
-let p8TelemetrySink: TelemetrySink | undefined
-
-/**
- * The prompt-surface telemetry sink created by the most recent prompt-hook
- * registration.
- *
- * P1 and P2 observe the same admission payload through `observePromptSurface`;
- * each shadow record is reduced through the 0b record path
- * (`createTelemetrySink`, in-memory, bounded, I/O-free) and carries
- * `mode: 'shadow'` — the registry mode both declare. Nothing in production
- * reads this collector back, so the write is only a claim if a reader can
- * assert it: this accessor is that reader, and
- * tests/pantheon/plugin-contract.test.ts is its only caller.
- */
-export function getPromptSurfaceTelemetrySinkForTests(): TelemetrySink | undefined {
-  return promptSurfaceTelemetrySink
-}
-
-let promptSurfaceTelemetrySink: TelemetrySink | undefined
-
-/**
- * The P3 telemetry sink created by the most recent tool registration.
- *
- * P3 is constructed at `tool.invoke`: `pantheon_local_decision`'s execute calls
- * the adapter with the tool input, which carries `complexity` and `gateStatus`.
- * Records are reduced through the same in-memory 0b path and carry the P3
- * registry `mode` (`shadow`). Exported only for
- * tests/pantheon/plugin-contract.test.ts and the wiring audit.
- */
-export function getP3TelemetrySinkForTests(): TelemetrySink | undefined {
-  return p3TelemetrySink
-}
-
-let p3TelemetrySink: TelemetrySink | undefined
-
-/**
- * The P9 telemetry sink created by the most recent compaction-hook
- * registration.
- *
- * P9 declares `session.hook('compaction')` and observes the MEASURED carrier
- * only: the top-level `sessionID` and the `system` part array (F-01, F-02).
- * Records go through the same in-memory, bounded 0b path and carry the P9
- * registry `mode` (`shadow`). Exported only for
- * tests/pantheon/plugin-contract.test.ts and the wiring audit.
- */
-export function getP9TelemetrySinkForTests(): TelemetrySink | undefined {
-  return p9TelemetrySink
-}
-
-let p9TelemetrySink: TelemetrySink | undefined
-
-/**
- * The P11 telemetry sink created by the most recent tool registration.
- *
- * P11 declares `tool.transform` and reads the draft the host hands that
- * callback (F-07) — the only measured catalogue surface, since `ctx.catalog` is
- * absent (F-05). Records go through the in-memory, bounded 0b path and carry the
- * P11 registry `mode` (`shadow`). Exported only for
- * tests/pantheon/plugin-contract.test.ts and the wiring audit.
- */
-export function getP11TelemetrySinkForTests(): TelemetrySink | undefined {
-  return p11TelemetrySink
-}
-
-let p11TelemetrySink: TelemetrySink | undefined
-
-/**
- * The J1 risk-score telemetry sink created by the most recent tool-hook
- * registration.
- *
- * J1 (the risk-score advisory gate, `jev-risk-gate.ts`) is NOT a registry
- * point: it is a flag-gated shadow observer on write/execute tool calls. The
- * sink exists only when `PANTHEON_J1_RISK_SCORE` is on AND the host runtime
- * exposes the native Decisions API, so flag-off leaves it undefined — the
- * zero-overhead contract. Records go through the in-memory, bounded 0b path
- * (`createTelemetrySink`, no I/O) and carry `mode: 'shadow'`; the observer is
- * fire-and-observe, so the tool call never waits on it. Exported only for
- * tests/pantheon/plugin-contract.test.ts.
- */
-export function getJ1TelemetrySinkForTests(): TelemetrySink | undefined {
-  return j1TelemetrySink
-}
-
-let j1TelemetrySink: TelemetrySink | undefined
-
-/**
- * The J3 turn-complexity escalation telemetry sink created by the most recent
- * tool-hook registration.
- *
- * J3 (the escalation shadow classifier, `jev-escalation.ts`) is NOT a registry
- * point: it is a flag-gated shadow observer on delegate dispatches (the native
- * `subagent` tool). The sink exists only when `PANTHEON_J3_ESCALATION` is on
- * AND the host runtime exposes the native Decisions API, so flag-off leaves it
- * undefined — the zero-overhead contract. Records go through the in-memory,
- * bounded 0b path (`createTelemetrySink`, no I/O) and carry `mode: 'shadow'`;
- * the observer is fire-and-observe, so the dispatch never waits on it. The
- * recorded verdict never changes the dispatched model: the override mechanism
- * for the activation step lives in `jev-escalation.ts` and is unreachable from
- * this wiring. Exported only for tests/pantheon/plugin-contract.test.ts.
- */
-export function getJ3TelemetrySinkForTests(): TelemetrySink | undefined {
-  return j3TelemetrySink
-}
-
-let j3TelemetrySink: TelemetrySink | undefined
-
-/**
- * The J4 output-quality review telemetry sink created by the most recent Jev
- * runtime build.
- *
- * J4 (the review mode of `pantheon_jev_decide`, `jev-quality-score.ts`) is
- * NOT a registry point and has no flag: the review runs only when Zeus
- * explicitly requests it, and the record (`point: 'J4'`, `mode: 'shadow'`,
- * `effect: 'none'`, reason token `q-<n>-review-<yes|no|na>` or a `skip-…`
- * token) is the whole effect — advisory, never read back by the tool path.
- * The sink is created inside `buildV2JevRuntime`, so it exists exactly when
- * the runtime (and with it the tool) exists. Exported only for
- * tests/pantheon/plugin-contract.test.ts.
- */
-export function getJ4TelemetrySinkForTests(): TelemetrySink | undefined {
-  return j4TelemetrySink
-}
-
-let j4TelemetrySink: TelemetrySink | undefined
 
 /**
  * Attempt to subscribe to session events via V2 ctx.event.subscribe.
@@ -1899,27 +1654,6 @@ function subscribeV2Events(
     return undefined
   }
 
-  // P7 loop adapter (PLAN §5.1 branch 1, selected by PROBE-D §7). Constructed
-  // here but inert unless PANTHEON_P7_LOOP is set: the flag is OFF by
-  // default, and activation is Phase 4b — not this change. Observation is
-  // synchronous and self-contained, so it cannot block the stream, cannot
-  // throw into the dispatch, and does not alter the cleanup below.
-  //
-  // The sink is the 0b telemetry record path (`createTelemetrySink`, in-memory
-  // and bounded, no I/O). Each shadow record is reduced to its own allowlisted
-  // fields plus `mode: 'migration'` — the P7 registry mode — and nothing else:
-  // the execution count is not on the allowlist, so it is not recorded, and no
-  // prompt, response or user content can reach the record. A disabled adapter
-  // never calls the sink, so flag-off still emits zero records.
-  const telemetrySink = createTelemetrySink()
-  p7TelemetrySink = telemetrySink
-  const loopPoint = createP7LoopPoint({
-    enabled: p7LoopEnabledFromEnv(),
-    sink: (record) => {
-      telemetrySink.emit({ ...record, mode: 'migration' })
-    },
-  })
-
   const controller = new AbortController()
   void (async () => {
     try {
@@ -1927,12 +1661,6 @@ function subscribeV2Events(
       for await (const event of eventCtx.subscribe!({ signal: controller.signal })) {
         observeWorkerEvent(event)
         await handleV2SessionEvent(event)
-        try {
-          loopPoint.observe(event)
-        } catch {
-          // The adapter contains its own failures; this keeps a future
-          // regression out of the dispatch loop.
-        }
         // KNOWN DEFECT, out of scope for Phase 4a: this branch and
         // `handleV2SessionEvent`'s `session.compacted` case key on types the
         // measured host never delivers — `session.idle` 0/11 runs and
@@ -2504,13 +2232,6 @@ async function registerV2SessionHooks(
   }
 
   try {
-    // Prompt-surface shadow points (P1 and P2) share this payload. P3 moved to
-    // `tool.invoke`, where its input actually carries a complexity vector; P6
-    // and P10 are unwired because no measured surface carries their inputs.
-    // The sink is in-memory and bounded, exactly like P7/P8; it is created per
-    // registration so one setup cannot observe another's records.
-    const promptSurfaceSink = createTelemetrySink()
-    promptSurfaceTelemetrySink = promptSurfaceSink
     // "prompt" hook — preserve attached image references and add model-visible
     // instructions so Zeus can inspect visual context and pass it to the
     // implementation specialist before editing.
@@ -2528,7 +2249,6 @@ async function registerV2SessionHooks(
         } | null
         const prompt = admission?.prompt
         if (!prompt || typeof prompt.text !== 'string') return
-        const userRequest = prompt.text
         if (!prompt.text.includes('<!-- pantheon-visual-context -->')) {
           const sessionID =
             typeof admission?.sessionID === 'string' && admission.sessionID.trim() !== ''
@@ -2559,19 +2279,6 @@ async function registerV2SessionHooks(
             if (visualContext) prompt.text = `${prompt.text}\n\n${visualContext}`
           }
         }
-
-        // Local deterministic recommendations are advisory only. This path
-        // never consults provider consent/credentials or invokes remote egress.
-        await applyDecisionRouterToPrompt(admission, userRequest)
-
-        // Shadow observation only. The projection carries `prompt.agents` and
-        // `prompt.skills` and nothing else, so no prompt text or file bytes
-        // reach a record; observeShadow clones and freezes it, so admission is
-        // not mutated. A failure here is contained by the outer catch and never
-        // reaches the host.
-        observePromptSurface(admission, (record) => {
-          promptSurfaceSink.emit({ ...record, mode: 'shadow' })
-        })
       } catch {
         // Fail-open: malformed/unsupported prompt shapes must not block input.
       }
@@ -3080,7 +2787,6 @@ async function registerV2ToolHooks(
   context: PluginContext,
   subagentOrigins: V2SubagentOriginRegistry,
   boundedReadOrigins?: V2BoundedReadOriginRegistry,
-  jevRuntime?: V2JevDecisionRuntime,
   lifecycle?: V2InstanceLifecycle,
 ): Promise<{ registered: boolean; beforeRegistered: boolean }> {
   const host = hostDomains(context)
@@ -3103,67 +2809,6 @@ async function registerV2ToolHooks(
     ...(shellRunnerOverride === undefined ? {} : { run: shellRunnerOverride }),
     onUnkeyed: appendV2HookLog,
   })
-
-  // J1 risk-score advisory gate (jev-risk-gate.ts). Constructed ONLY when
-  // PANTHEON_J1_RISK_SCORE is on AND the host runtime exposes the native
-  // Decisions API (the same instance `pantheon_jev_decide` uses), so flag-off
-  // is a hard zero: no sink, no observer, no per-call work. When enabled, the
-  // observer runs the SAME gate chain as the explicit tool (config, consent,
-  // ledger reservation, permission kill-switch) and records shadow records
-  // only — it is fired WITHOUT await inside the before-handler (fire-and-
-  // observe), self-bounds at 2s with an AbortController, and never retries.
-  const j1Mode = j1ModeFromEnv()
-  loadRuntimeOverrides()
-  const j1OverrideOff = gateDisabled('gate-j1-risk-gate')
-  if (j1OverrideOff) {
-    appendV2HookLog(
-      '[gate-j1-risk-gate] disabled by override — the J1 risk gate is off this session',
-    )
-  }
-  let j1Observer: ((event: unknown) => Promise<J1Verdict | undefined>) | undefined
-  if (jevRuntime !== undefined && j1Mode !== 'off' && !j1OverrideOff) {
-    const j1Sink = createTelemetrySink()
-    j1TelemetrySink = j1Sink
-    const j1Mirror = createJTelemetryMirror({ enabled: true })
-    j1Observer = createJ1RiskGateObserver({
-      runtime: jevRuntime,
-      mode: j1Mode,
-      threshold: j1EnforceThresholdFromEnv(),
-      sink: (record) => {
-        const j1Record = { ...record, mode: j1Mode === 'enforce' ? 'enforce' : 'shadow' }
-        j1Sink.emit(j1Record)
-        j1Mirror?.record(j1Record)
-      },
-    })
-  }
-
-  // J3 turn-complexity escalation (jev-escalation.ts) — SHADOW. Constructed
-  // ONLY when PANTHEON_J3_ESCALATION is on AND the host runtime exposes the
-  // native Decisions API (the same instance `pantheon_jev_decide` uses), so
-  // flag-off is a hard zero: no sink, no observer, no per-dispatch work. When
-  // enabled, the observer classifies ONE delegate dispatch (the native
-  // `subagent` tool) through the SAME gate chain as the explicit tool and
-  // records shadow records only — fired WITHOUT await inside the before-
-  // handler (fire-and-observe), self-bounded at 2s with an AbortController,
-  // never retried. The verdict NEVER changes the dispatched model in this
-  // phase: the per-agent override mechanism for activation lives in
-  // jev-escalation.ts and this wiring has no path to it (asserted
-  // structurally by the contract test below — the override function's name
-  // must not appear in this file at all).
-  let j3Observer: ((event: unknown) => Promise<void>) | undefined
-  if (jevRuntime !== undefined && j3EscalationEnabledFromEnv()) {
-    const j3Sink = createTelemetrySink()
-    j3TelemetrySink = j3Sink
-    const j3Mirror = createJTelemetryMirror({ enabled: true })
-    j3Observer = createJ3EscalationObserver({
-      runtime: jevRuntime,
-      sink: (record) => {
-        const shadowRecord = { ...record, mode: 'shadow' }
-        j3Sink.emit(shadowRecord)
-        j3Mirror?.record(shadowRecord)
-      },
-    })
-  }
 
   // Symlink resolution for the Zeus read guard (#272). The predicate is pure,
   // so the filesystem work happens at this call site, rooted at the project
@@ -3321,7 +2966,6 @@ async function registerV2ToolHooks(
                 ? await requestApprovalViaForm(host, {
                     sessionID: gSessionID,
                     actionHash: gHash,
-                    kind: 'guardrail',
                     marker:
                       guardrailVerdict.approvalMarker ?? `guardrail-approval-${gHash.slice(0, 12)}`,
                     tool: input.tool,
@@ -3439,131 +3083,6 @@ async function registerV2ToolHooks(
         if (origin !== undefined) {
           writeV2AdmissionProof('tool.execute.before', { ...origin })
         }
-        // J1 risk-score shadow observation. Deliberately AFTER every guard: a
-        // denied call must not spend decision budget. Fire-and-observe — the
-        // promise is deliberately NOT awaited, so the hook's latency is
-        // unchanged; the observer self-bounds at 2s (AbortController),
-        // contains its own failures, records at most one shadow record per
-        // event, and never blocks, retries, or queues. Undefined (no-op) when
-        // the flag is off — the only cost of the flag-on check below is the
-        // truthiness read.
-        if (j1Observer !== undefined && isRiskGateTarget((event as { tool?: unknown }).tool)) {
-          // Ladder semantics: shadow/warn stay fire-and-observe (latency
-          // unchanged); ENFORCE awaits (bounded 2s) and DENIES via throw —
-          // the host surfaces the thrown message in the session, which is the
-          // block's visible form. Unavailability never denies (fail-open by
-          // design: a dead budget must not brick every shell call).
-          if (j1Mode === 'enforce') {
-            // The approval path (a deny must be askable,
-            // not destructive): an
-            // approved retry of the EXACT call (session + input hash, TTL
-            // bounded) passes without re-asking.
-            const enforceEvent = event as { tool?: unknown; input?: unknown; sessionID?: unknown }
-            const ownSessionID =
-              typeof enforceEvent.sessionID === 'string' ? enforceEvent.sessionID : ''
-            const sessionID = await approvalSessionOf(ownSessionID)
-            const inputHash = approvalInputHash(enforceEvent.input)
-            if (sessionID !== '' && hasApproval(sessionID, inputHash)) {
-              // Approved by the user: execute — and still observe (the
-              // approved execution is exactly the record the baseline wants).
-              void j1Observer(event)
-              return
-            }
-            const verdict = (await j1Observer(event)) as J1Verdict | undefined
-            if (verdict?.block === true) {
-              const j1Marker = j1ApprovalMarker(inputHash)
-              if (isNonInteractiveApprovalMode()) {
-                throw new Error(formatNonInteractiveApprovalError(j1Marker))
-              }
-              // The block is an APPROVAL REQUEST (not an error to route
-              // around): ask the user through the `question` tool with the
-              // marker below; an affirmative answer mints a hash-pinned,
-              // TTL-bounded approval and the retry passes. Never echo the
-              // tool input here — the arguments may carry the very secret
-              // the risk score flagged; the agent owns its own rendering.
-              // Durable pending checkpoint first (PR13): the answer to this
-              // request will consume it, even across a restart. Best-effort —
-              // the throw below denies regardless of store health.
-              try {
-                if (sessionID !== '') {
-                  createApprovalCheckpoint({
-                    sessionID,
-                    actionHash: inputHash,
-                    ...(typeof enforceEvent.tool === 'string' ? { tool: enforceEvent.tool } : {}),
-                  })
-                }
-              } catch {
-                /* corrupt/unavailable store still denies */
-              }
-              // OpenCode 2.6+ structured approval: ask through the host form
-              // first when available; `fallthrough` keeps the question handoff
-              // below byte-for-byte. Never echo the tool input (may hold the
-              // flagged secret); only the tool name and risk score are shown.
-              const j1FormResult =
-                sessionID !== '' && sessionID === ownSessionID
-                  ? await requestApprovalViaForm(host, {
-                      sessionID,
-                      actionHash: inputHash,
-                      kind: 'j1',
-                      marker: j1Marker,
-                      title: 'Approval needed: high-risk call (J1)',
-                      description:
-                        `Risk ${verdict.riskScore?.toFixed(2)} is at or above the threshold. ` +
-                        `Tool: ${typeof enforceEvent.tool === 'string' ? enforceEvent.tool : 'unknown'}. ` +
-                        'Approve this exact call?',
-                      ...(typeof enforceEvent.tool === 'string' ? { tool: enforceEvent.tool } : {}),
-                    })
-                  : undefined
-              if (
-                j1FormResult !== undefined &&
-                j1FormResult.fallthrough === false &&
-                j1FormResult.decision !== 'timeout'
-              ) {
-                if (isApprovedFormDecision(j1FormResult)) {
-                  const resolved = resolveApprovalAnswer(sessionID, inputHash)
-                  if (resolved.allowed) {
-                    // Approved via form: allow this exact call now; the
-                    // hash-pinned approval also covers an identical retry.
-                    return
-                  }
-                }
-                throw new Error(
-                  `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold — ` +
-                    `approval was not granted in the host form (${j1FormResult.decision}); ` +
-                    'go on without the risky step or hand the manual run to the user.',
-                )
-              }
-              if (sessionID !== ownSessionID) {
-                throw new Error(
-                  `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold — ` +
-                    childApprovalHandoff(j1Marker),
-                )
-              }
-              throw new Error(
-                `[J1 enforce] risk ${verdict.riskScore?.toFixed(2)} >= threshold ` +
-                  `— EXPLICIT APPROVAL NEEDED: use the question tool named ` +
-                  `"${j1Marker}" to ask the USER whether they approve this exact call ` +
-                  '(say which tool and what it would do, without running or working around it). ' +
-                  'If they approve, retry the SAME call and it will pass. If they decline, go on ' +
-                  'without the risky step or hand the manual run to them.',
-              )
-            }
-          } else {
-            void j1Observer(event)
-          }
-        }
-        // J3 turn-complexity shadow classification. Same fire-and-observe
-        // discipline as J1: the dispatch's latency is unchanged, the observer
-        // self-bounds at 2s, contains its own failures, records at most one
-        // shadow record per dispatch, and never blocks, retries, or queues.
-        // The recorded verdict NEVER changes the dispatched model (shadow
-        // contract); undefined (no-op) when the flag is off.
-        if (
-          j3Observer !== undefined &&
-          isSubagentDispatchEvent(event, isAllowedProjectAgentTarget)
-        ) {
-          void j3Observer(event)
-        }
         // Last gate before a native delegation starts: a free slot in this
         // mission. Nothing after it can deny, so a taken slot always has a
         // running worker behind it.
@@ -3628,12 +3147,8 @@ async function registerV2ToolHooks(
         boundedReadOrigins?.forget(event)
         const afterSession = (event as { sessionID?: unknown } | null)?.sessionID
         if (typeof afterSession === 'string') markWorkerTool(afterSession, false)
-        // J1 approval minter: the user's affirmative answer to a
-        // `j1-approval-<hash12>` question mints the hash-pinned, TTL-bounded
-        // approval the enforce gate checks. Only the OBSERVED host result can
-        // mint — the agent cannot fabricate an answer.
-        // Mint explicit human approvals from `question` tool responses for both
-        // J1 risk-gate and edit-guardrail escape-hatch requests.
+        // The user's yes to a blocked edit, read from the OBSERVED `question`
+        // result: the agent cannot make one up.
         try {
           const after = (event ?? {}) as {
             tool?: unknown
@@ -3642,12 +3157,10 @@ async function registerV2ToolHooks(
             result?: unknown
           }
           if (after.tool === 'question' && typeof after.sessionID === 'string') {
-            for (const { kind, hash } of approvedQuestionMarkers(after.input, after.result)) {
+            for (const hash of approvedQuestionMarkers(after.input, after.result)) {
               // Consume the durable pending checkpoint (or mint the legacy
               // approval when none was recorded); corrupt store denies.
-              if (kind === 'guardrail' || j1Mode === 'enforce') {
-                resolveApprovalAnswer(after.sessionID, hash)
-              }
+              resolveApprovalAnswer(after.sessionID, hash)
             }
           }
         } catch {
@@ -3697,23 +3210,6 @@ async function registerV2ToolHooks(
 // ─── V2 Permission Hook ─────────────────────────────────────────────────
 
 /**
- * Read `event.effect` after P8 wrote to it, for the record.
- *
- * A hostile getter reads as `null`, which can only downgrade a recorded
- * `narrow` to `keep`, never upgrade one — the failure direction is "the record
- * claims less", never "the record claims an effect the event does not hold".
- */
-function readPermissionEffect(event: unknown): string | null {
-  try {
-    if (event === null || typeof event !== 'object') return null
-    const effect = (event as { readonly effect?: unknown }).effect
-    return typeof effect === 'string' ? effect : null
-  } catch {
-    return null
-  }
-}
-
-/**
  * Register permission hook via V2 ctx.permission.hook.
  *
  * The V2 permission.hook API (when available) provides:
@@ -3734,48 +3230,6 @@ async function registerV2PermissionHook(
   if (!permCtx?.hook) {
     markUnsupported('permission-hook')
     return false
-  }
-
-  // P8 guardrail (PLAN §5 P8, Phase 5). Constructed once at registration and
-  // inert by default: `PANTHEON_P8_GUARDRAIL` is absent in a default
-  // install, and absent means disabled — this ships no behavioural change.
-  // Enabled, it may only replace a wider effect with `deny`; it is synchronous,
-  // never throws, and never runs for `decision.egress` or an existing deny.
-  // Its outcome is recorded through the 0b telemetry path (in-memory, bounded,
-  // I/O-free) so a narrow, a refusal and a rejected write are observable; the
-  // disabled guardrail emits nothing.
-  const p8Guardrail = createP8Guardrail({ enabled: p8GuardrailEnabledFromEnv() })
-  const p8Sink = createTelemetrySink()
-  p8TelemetrySink = p8Sink
-  // The record's `mode` mirrors the P8 registry entry — `off` today — instead
-  // of asserting `active` (N10a). A record may never advertise an activation
-  // the registry and C8 deny, and deriving the value from the registry means
-  // the two cannot drift apart again. `mode` describes the point's declared
-  // mode; `decision`/`reason` carry the observation.
-  const p8RegistryMode = DECISION_POINT_REGISTRY.find((point) => point.id === 'P8')?.mode ?? 'off'
-  /**
-   * Record one P8 outcome.
-   *
-   * `event` is re-read immediately before emitting: `narrowed`/`wrote` are the
-   * guardrail's own post-write read, and a `Proxy` whose descriptor trap lies
-   * can make that read and the next one disagree (N9). A `narrow` is therefore
-   * recorded only when the event still holds `deny`; otherwise the record
-   * states the effect that is actually there (`guardrail.keep` with
-   * `p8.write.unconfirmed`), so sink and proof cannot contradict each other.
-   */
-  const recordP8 = (result: ReturnType<typeof p8Guardrail.apply>, event: unknown): void => {
-    if (!p8Guardrail.enabled) return
-    try {
-      const unconfirmed = result.narrowed && readPermissionEffect(event) !== 'deny'
-      p8Sink.emit({
-        point: 'P8',
-        decision: unconfirmed ? 'guardrail.keep' : result.decision,
-        reason: unconfirmed ? 'p8.write.unconfirmed' : result.reason,
-        mode: p8RegistryMode,
-      })
-    } catch {
-      // Telemetry is best-effort and must not affect permission flow.
-    }
   }
 
   try {
@@ -3918,22 +3372,6 @@ async function registerV2PermissionHook(
         isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget,
       })
 
-      // P8 (Phase 5): read the effect left in place and, only when the flag is
-      // on and a declared rule matches, replace it with `deny`. Off by default,
-      // synchronous, contained — it cannot grant, delay or throw into admission.
-      //
-      // Apply BEFORE recording (PH5-1): `writeProof` reads `event.effect`, so a
-      // proof written first recorded `effectAfter: allow` for an event P8 then
-      // narrowed. The order below is apply → final effect → record, and the
-      // record carries the post-apply effect plus the guardrail outcome.
-      //
-      // Record only after the effect is final (N10b). `deny()` below rewrites
-      // the effect, and a record emitted before it would describe a state the
-      // handler never leaves behind; when the delegation policy already denies,
-      // the deny is the policy's, so P8 claims no narrowing at all — it changed
-      // nothing about that outcome. `deny()` also throws on an immutable event,
-      // and a record emitted after a throw would describe an unreached state.
-      const p8Result = p8Guardrail.apply(event)
       if (decision === 'deny') {
         const root = activeHostWorkspaceDir ?? process.cwd()
         const targetReasons = targets
@@ -3961,7 +3399,6 @@ async function registerV2PermissionHook(
       }
 
       writeProof()
-      recordP8(p8Result, event)
     })
     lifecycle?.trackRegistration(permReg)
     return true
@@ -4358,8 +3795,7 @@ export const plugin: Plugin = {
     // fires behaves exactly like the legacy path. All per-step handlers share
     // ONE adapter/deduplicator (per-step key) so a legacy event and the step
     // hook cannot double-count the same step. The only handler wired today is
-    // the shape-only observation counter: J1/J3/reproduction are per-tool-call
-    // gates and stay on the verified legacy triggers.
+    // the shape-only observation counter.
     const stepHandler: StepHandler = (step) => {
       pluginStepHandlerCount += 1
       pluginStepHandlerLastSessionID = step.sessionID
@@ -4397,17 +3833,10 @@ export const plugin: Plugin = {
     }
 
     // ─── Phase 5: V2 Tool Hooks (best-effort) ────────────────────────
-    // The Jev runtime is built ONCE here and threaded to both consumers — the
-    // tool registration (Phase 6) and the J1 risk-score observer inside the
-    // execute.before hook — so `decide` and `permissionAssert` are bound to
-    // their owning host domains exactly once. Pure construction over the host
-    // domains: nothing is marked unsupported here; Phase 6 keeps that job.
-    const jevRuntime = buildV2JevRuntime(hostDomains(context))
     const toolHookResult = await registerV2ToolHooks(
       context,
       subagentOrigins,
       boundedRead?.origins,
-      jevRuntime,
       lifecycle,
     ).catch(() => ({ registered: false, beforeRegistered: false }))
     if (!toolHookResult.registered) {
@@ -4421,12 +3850,9 @@ export const plugin: Plugin = {
     if (boundedRead !== undefined && boundedReadDefinition === undefined) {
       markUnsupported('bounded-read')
     }
-    const toolsRegistered = await registerV2Tools(
-      context,
-      boundedReadDefinition,
-      jevRuntime,
-      lifecycle,
-    ).catch(() => false)
+    const toolsRegistered = await registerV2Tools(context, boundedReadDefinition, lifecycle).catch(
+      () => false,
+    )
     if (!toolsRegistered) markUnsupported('tool-transform')
 
     if (typeof setupHost.worktree?.transform === 'function') {
@@ -4446,12 +3872,14 @@ export const plugin: Plugin = {
       configureApprovalCheckpointStore({ workspaceDir: hostLocationDir })
       const stopRecorder = wireCockpitBusRecorder(hostLocationDir)
       const stopWatchdog = wireWorkerWatchdog(hostLocationDir)
+      const stopMissionControl = wireMissionControl(hostLocationDir, setupHost.session)
       let busStopped = false
       const safeBusCleanup = () => {
         if (busStopped) return
         busStopped = true
         stopRecorder()
         stopWatchdog()
+        stopMissionControl()
       }
       activeCleanups.push(safeBusCleanup)
       lifecycle.trackCleanup(safeBusCleanup)
@@ -4460,10 +3888,6 @@ export const plugin: Plugin = {
     // ─── Phase 7: V2 Compaction Hook (best-effort) ───────────────────
     const compactionCtx = setupHost.session
     if (compactionCtx?.hook) {
-      // P9's record sink, created per registration (in-memory, bounded,
-      // I/O-free) so one setup cannot observe another's records.
-      const p9Sink = createTelemetrySink()
-      p9TelemetrySink = p9Sink
       try {
         // 2.0.16 `SessionHooks` key is `compaction` (the migration doc maps
         // `experimental.session.compacting` → `ctx.session.hook("compaction")`).
@@ -4522,33 +3946,6 @@ export const plugin: Plugin = {
             const payload = payloadView.payload
             const sessionID = payloadView.sessionID
 
-            // P9 (compaction) shadow observation, on the MEASURED carrier only.
-            // The 2.2.5 compaction payload carries a TOP-LEVEL `sessionID` and
-            // no nested `session` object at all (PROBE-A, 11/11 runs), so the
-            // event is handed to the adapter as-is and it reads
-            // `payload.sessionID` — never `session.id`, which is absent there.
-            // A payload that carries only a nested id therefore produces NO
-            // decision (fail-closed) rather than being keyed by a carrier the
-            // host was never observed to send. This runs BEFORE the pruner and
-            // the context injection below, so `systemPartCount` describes the
-            // host payload and not the blocks Pantheon appends; the adapter
-            // clones what it reads and pushes nothing itself, so the injected
-            // context is unchanged — shadow is the record, nothing else.
-            // Child-session compaction is measured and needs no separate path:
-            // PROBE-G §3.1 fired this hook on a real child 3/3 with the CHILD
-            // sessionID at top level and the same payload shape (7 keys, no
-            // nested `session`, `system` array of 4). Compaction with
-            // `reason:"overflow"` was NOT inducible in 6 error shapes (PROBE-G
-            // §3.2 — the host retried and completed, and the one
-            // failure-recovery compaction was persisted as `reason:"auto"`), so
-            // that path remains unmeasured and is not designed for here.
-            try {
-              evaluateCompactionMemoryPoint({ payload }, (record) => {
-                p9Sink.emit({ ...record, mode: 'shadow' })
-              })
-            } catch {
-              // Observation must never reach the compaction request.
-            }
             const prunerConfig = resolveContextPrunerConfig(context.options)
             loadRuntimeOverrides()
             if (gateDisabled('gate-context-pruner')) {

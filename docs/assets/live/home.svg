@@ -91,12 +91,12 @@
 <path d="M201.2 204V214" stroke="#7699fe" stroke-width="3"/>
 <path d="M201.2 214V224" stroke="#7699fe" stroke-width="3"/>
 <rect x="206" y="214" width="710.4" height="10" fill="#202020"/>
-<text x="225.2" y="168.8" fill="#808080" textLength="528" lengthAdjust="spacingAndGlyphs">Ask anything… "What is the tech stack of this project?"</text>
+<text x="225.2" y="168.8" fill="#808080" textLength="403.2" lengthAdjust="spacingAndGlyphs">Ask anything… "Fix a TODO in the codebase"</text>
 <text x="225.2" y="208.8" fill="#7699fe" textLength="38.4" lengthAdjust="spacingAndGlyphs">Zeus</text>
 <text x="273.2" y="208.8" fill="#808080" textLength="9.6" lengthAdjust="spacingAndGlyphs">·</text>
 <text x="292.4" y="208.8" fill="#ffffff" textLength="124.8" lengthAdjust="spacingAndGlyphs">Example model</text>
 <text x="426.8" y="208.8" fill="#808080" textLength="67.2" lengthAdjust="spacingAndGlyphs">Example</text>
-<text x="196.4" y="248.8" fill="#808080" textLength="384" lengthAdjust="spacingAndGlyphs">/…/pantheon-shots-nsP…/my-dashboard:main</text>
+<text x="196.4" y="248.8" fill="#808080" textLength="384" lengthAdjust="spacingAndGlyphs">/…/pantheon-shots-uiQ…/my-dashboard:main</text>
 <text x="599.6" y="248.8" fill="#ffffff" textLength="86.4" lengthAdjust="spacingAndGlyphs">shift+tab</text>
 <text x="695.6" y="248.8" fill="#808080" textLength="57.6" lengthAdjust="spacingAndGlyphs">agents</text>
 <text x="772.4" y="248.8" fill="#ffffff" textLength="57.6" lengthAdjust="spacingAndGlyphs">ctrl+p</text>

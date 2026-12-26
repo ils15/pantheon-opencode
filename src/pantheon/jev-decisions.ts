@@ -1,8 +1,7 @@
 /**
  * Native Jev Decisions selection, preparation, and consumption.
  *
- * This is the production half of the offline scaffold in
- * `native-decisions.ts`: it selects a decision-capable model route from the
+ * It selects a decision-capable model route from the
  * user-level decision-router configuration, prepares a bounded typed request,
  * and consumes a host response as non-authoritative advice. It performs no
  * I/O of its own: no fetch, no credentials, no transport — egress happens only
@@ -23,10 +22,10 @@ import {
   type DecisionProviderId,
 } from './local-decision-provider-matrix.ts'
 import {
-  findRouteKind,
   NATIVE_DECISION_MAX_PROMPT_LENGTH,
   type NativeDecisionRequest,
   type ResolvedNativeDecisionRoute,
+  routeBilling,
 } from './native-decisions.ts'
 import { PANTHEON_AGENT_CATALOG, PANTHEON_SKILL_CATALOG } from './pantheon-decision-catalog.ts'
 
@@ -101,25 +100,6 @@ function isAdmissionEligible(result: NativeAdmissionCheckResult): boolean {
   )
 }
 
-/**
- * Keep only candidates that both map to a native route and pass the caller's
- * admission check. Pure: the admission check is injected so tests can run
- * without a ledger; the production caller passes `ledger.canReserve(...)`.
- */
-export function filterNativeCapValidCandidates(
-  candidates: readonly UserDecisionRouterCandidate[],
-  checkAdmission: (provider: BudgetProvider, model: string) => NativeAdmissionCheckResult,
-): UserDecisionRouterCandidate[] {
-  const valid: UserDecisionRouterCandidate[] = []
-  for (const candidate of candidates) {
-    if (!isNativeJevProvider(candidate.provider)) continue
-    const adapter = DECISION_PROVIDER_ADAPTERS[candidate.provider]
-    if (!isAdmissionEligible(checkAdmission(adapter.accountingProvider, candidate.model))) continue
-    valid.push(candidate)
-  }
-  return valid
-}
-
 function readEnabledCandidates(config: unknown): UserDecisionRouterCandidate[] {
   if (config === null || typeof config !== 'object' || Array.isArray(config)) return []
   const value = (config as { enabled_candidates?: unknown }).enabled_candidates
@@ -147,7 +127,6 @@ function readEnabledCandidates(config: unknown): UserDecisionRouterCandidate[] {
 export function resolveNativeJevRoute(
   config: unknown,
   checkAdmission: (provider: BudgetProvider, model: string) => NativeAdmissionCheckResult,
-  decisionType?: string,
 ): NativeJevRouteResolution {
   const record =
     config !== null && typeof config === 'object' && !Array.isArray(config)
@@ -155,22 +134,12 @@ export function resolveNativeJevRoute(
           enabled?: unknown
           egress_consent?: unknown
           selection?: unknown
-          routes?: unknown
         })
       : undefined
   if (record?.enabled !== true || record.egress_consent !== true) {
     return { ok: false, reasonCode: 'NO_ELIGIBLE_CANDIDATE' }
   }
-  const routesRecord =
-    record.routes !== null && typeof record.routes === 'object' && !Array.isArray(record.routes)
-      ? (record.routes as Record<string, unknown>)
-      : undefined
-  const rawSelection =
-    decisionType !== undefined &&
-    routesRecord !== undefined &&
-    Object.hasOwn(routesRecord, decisionType)
-      ? routesRecord[decisionType]
-      : record.selection
+  const rawSelection = record.selection
   const selection =
     rawSelection !== null && typeof rawSelection === 'object' && !Array.isArray(rawSelection)
       ? (rawSelection as { mode?: unknown; provider?: unknown; model?: unknown })
@@ -241,7 +210,7 @@ export function resolveNativeJevRoute(
   return {
     ok: true,
     selection: {
-      route: Object.freeze({ model: routeModel, ...findRouteKind(routeModel) }),
+      route: Object.freeze({ model: routeModel, billing: routeBilling(hostProvider) }),
       provider: selected.provider,
       accountingProvider: DECISION_PROVIDER_ADAPTERS[selected.provider].accountingProvider,
       model: selected.model,

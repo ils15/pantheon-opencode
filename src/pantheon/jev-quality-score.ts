@@ -1,5 +1,5 @@
 /**
- * J4 output-quality scoring — advisory, on-demand review of a delegated
+ * Output-quality scoring — advisory, on-demand review of a delegated
  * result through the native Jev route (the jev-dsh-decision pattern).
  *
  * After a delegation completes, Zeus can explicitly request a review through
@@ -13,7 +13,7 @@
  * ## Advisory contract
  *
  * The verdict ({@link qualityVerdict}) is PURE policy and its
- * `flag-for-review` outcome is advisory telemetry plus a flag the tool output
+ * `flag-for-review` outcome is a flag the tool output
  * may surface — it NEVER blocks, retries, or alters the delegated result. The
  * verdict follows the host's explicit review answer only: a LOW quality score
  * with an explicit no-review answer records without flagging (the score is
@@ -21,7 +21,7 @@
  * no automatic hook: review happens when Zeus asks, matching the reference
  * design's on-demand scoring.
  *
- * ## Sanitization contract (J1/J3 discipline, one step stricter)
+ * ## Sanitization contract (bounded, structure only)
  *
  * The result itself NEVER leaves the machine — the request has NO content
  * field at all (structural, not a scrub): the state is an exact bounded
@@ -29,7 +29,7 @@
  * `ok|empty|error`, the output character count, the task duration, the
  * criteria count), and the criteria are the ONLY free text admitted, riding
  * the score question's instructions. Criteria are caller-provided instruction
- * strings (1–120 chars each, at most {@link J4_MAX_CRITERIA} of them) that
+ * strings (1–120 chars each, at most {@link REVIEW_MAX_CRITERIA} of them) that
  * come from the tool schema, never user text; hostile shapes — paths, path
  * separators, credential assignments and key material, control characters,
  * over-length — are rejected `CRITERIA_INVALID`, never sanitized on the way
@@ -39,7 +39,7 @@
  * ## DSH hard caps, mirrored
  *
  * The reference design's request bounds are mirrored where this surface can
- * enforce them: at most 4 criteria per call ({@link J4_MAX_CRITERIA}), each a
+ * enforce them: at most 4 criteria per call ({@link REVIEW_MAX_CRITERIA}), each a
  * bounded 1–120-char instruction string, ONE request per review (no retry, no
  * queue — settlement is the shared runner's fail-closed contract), and
  * redacted errors everywhere (gate failures surface reason codes; call
@@ -59,7 +59,6 @@ import { consumeJevDecisionResult } from './jev-decisions.ts'
 import type { NativeDecisionRequest, ResolvedNativeDecisionRoute } from './native-decisions.ts'
 
 /** Telemetry point id for the output-quality review (J-series: Jev uplift). */
-export const J4_QUALITY_SCORE_POINT = 'J4'
 
 /** Question names of the two prepared questions, matched on consumption. */
 export const QUALITY_QUESTION_NAME = 'quality'
@@ -71,7 +70,7 @@ export const QUALITY_QUESTION_NAME = 'quality'
 export const REVIEW_QUESTION_NAME = 'needs_review'
 
 /** DSH hard-cap mirror: at most 4 criteria per review request. */
-export const J4_MAX_CRITERIA = 4
+export const REVIEW_MAX_CRITERIA = 4
 
 /**
  * Normalize one criterion: a plain string, or a `{ id?, description }` record
@@ -91,20 +90,20 @@ export function normalizeJevCriterion(raw: unknown): string | null {
   return null
 }
 /** A rubric needs at least one named criterion. */
-export const J4_MIN_CRITERIA = 1
+export const REVIEW_MIN_CRITERIA = 1
 /** Each criterion is a bounded instruction string (1–120 chars). */
-export const J4_CRITERIA_MAX_LENGTH = 120
+export const REVIEW_CRITERIA_MAX_LENGTH = 120
 
 /** Rubric levels offered to the host: the full 2..10 score-question bound. */
-export const J4_QUALITY_LEVEL_COUNT = 9
+export const REVIEW_QUALITY_LEVEL_COUNT = 9
 
 /**
  * Predicate probability at or above which `noul` counts as "needs review".
  */
-export const J4_REVIEW_THRESHOLD = 0.5
+export const REVIEW_THRESHOLD = 0.5
 
 /** Bound for the composed state text (the template is ~370 chars at worst). */
-export const J4_QUALITY_SCORE_STATE_MAX_LENGTH = 512
+export const REVIEW_QUALITY_SCORE_STATE_MAX_LENGTH = 512
 
 /** Upper bound for the structural metrics printed into the template. */
 const METRICS_MAX = 100_000_000
@@ -245,7 +244,7 @@ export function buildQualityScoreRequest(
   }
   const criteria = record?.criteria
   if (!Array.isArray(criteria)) return { ok: false, reasonCode: 'CRITERIA_INVALID' }
-  if (criteria.length < J4_MIN_CRITERIA || criteria.length > J4_MAX_CRITERIA) {
+  if (criteria.length < REVIEW_MIN_CRITERIA || criteria.length > REVIEW_MAX_CRITERIA) {
     return { ok: false, reasonCode: 'CRITERIA_INVALID' }
   }
   const normalized: string[] = []
@@ -254,7 +253,7 @@ export function buildQualityScoreRequest(
     if (
       text === null ||
       text.length < 1 ||
-      text.length > J4_CRITERIA_MAX_LENGTH ||
+      text.length > REVIEW_CRITERIA_MAX_LENGTH ||
       text.trim().length === 0 ||
       isHostileCriterion(text)
     ) {
@@ -274,7 +273,7 @@ export function buildQualityScoreRequest(
     `criteria_count: ${criteria.length}. ` +
     'The result content never leaves this machine; the criteria are listed in the quality ' +
     'question; judge from the structural fields and the criteria alone.'
-  if (state.length > J4_QUALITY_SCORE_STATE_MAX_LENGTH) {
+  if (state.length > REVIEW_QUALITY_SCORE_STATE_MAX_LENGTH) {
     return { ok: false, reasonCode: 'INPUT_INVALID' }
   }
   const qualityInstructions =
@@ -337,7 +336,7 @@ export function evaluateQualityScoreDecision(
     if (answer.type === 'score' && answer.name === QUALITY_QUESTION_NAME) {
       quality = answer.score ?? null
     } else if (answer.type === 'predicate' && answer.name === REVIEW_QUESTION_NAME) {
-      needsReview = (answer.probability ?? 0) >= J4_REVIEW_THRESHOLD
+      needsReview = (answer.probability ?? 0) >= REVIEW_THRESHOLD
     }
   }
   return { quality, needsReview }
@@ -345,7 +344,7 @@ export function evaluateQualityScoreDecision(
 
 /**
  * The verdict of one review: `recorded` or `flag-for-review`. PURE and
- * advisory — the flag is telemetry plus a tool-output field the caller may
+ * advisory — the flag is a tool-output field the caller may
  * surface; nothing is ever blocked, retried, or altered. An affirmative
  * `needsReview` is the ONE flagging condition; a negative or absent answer
  * records, and the quality score never flags on its own.
@@ -358,30 +357,6 @@ export function qualityVerdict(input: {
 }): QualityVerdict {
   void input.quality // the score is surfaced, never enforced
   return input.needsReview === true ? 'flag-for-review' : 'recorded'
-}
-
-const REASON_TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/
-
-function formatScoreToken(value: number): string {
-  if (!Number.isFinite(value) || value < 0 || value > 1000) return 'na'
-  const text = String(Math.round(value * 100) / 100)
-  return TOKEN_PATTERN.test(text) ? text : 'na'
-}
-
-/**
- * Encode the evaluation into ONE telemetry reason token (the sink's allowlist
- * has no slot for structured fields, and that is its strength): e.g.
- * `q-7-review-yes`, `q-na-review-na`. Always a bounded token; a score outside
- * 0..1000 or not finitely representable encodes as `na`.
- */
-export function encodeQualityScoreReason(input: {
-  readonly quality: number | null
-  readonly needsReview: boolean | null
-}): string {
-  const score = input.quality === null ? 'na' : formatScoreToken(input.quality)
-  const review = input.needsReview === null ? 'na' : input.needsReview ? 'yes' : 'no'
-  const reason = `q-${score}-review-${review}`
-  return REASON_TOKEN.test(reason) ? reason : 'invalid-reason'
 }
 
 // ─── Tool-surface preparation (the review mode) ──────────────────────────

@@ -31,6 +31,7 @@ Falta prova, ou outra etapa precisa terminar antes. No painel, página `3`, o mo
 
 ## Nada novo começa
 
+- A missão está pausada. O painel avisa; aperte `p`.
 - Já há quatro agentes trabalhando. O painel diz quem são.
 - A conversa passou do teto em `PANTHEON_MAX_MISSION_COST_USD`.
 

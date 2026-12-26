@@ -24,11 +24,8 @@ const {
   compactChildren,
   clockTime,
   listRow,
-  metric,
   segmentedNode,
   selectNode,
-  collapsibleNode,
-  formatUsdOrUnreported,
 } = require('./helpers')
 
 const WORKER_STATES = Object.freeze({
@@ -289,10 +286,12 @@ const OVERVIEW_MESSAGES = 4
 /** state -> [en, pt, color, order]: unfinished work first, finished last. */
 const STEP_STATES = Object.freeze({
   blocked: ['Blocked', 'Bloqueada', 'status-danger', 0],
-  in_progress: ['In progress', 'Em andamento', 'accent', 1],
-  pending: ['Waiting', 'Na fila', 'text-weaker', 2],
-  rolled_back: ['Rolled back', 'Revertida', 'status-warning', 3],
-  done: ['Done', 'Pronta', 'status-success', 4],
+  interrupted: ['Interrupted', 'Interrompida', 'status-warning', 1],
+  in_progress: ['In progress', 'Em andamento', 'accent', 2],
+  pending: ['Waiting', 'Na fila', 'text-weaker', 3],
+  rolled_back: ['Rolled back', 'Revertida', 'status-warning', 4],
+  done: ['Done', 'Pronta', 'status-success', 5],
+  cancelled: ['Cancelled', 'Cancelada', 'text-weaker', 6],
 })
 
 const MESSAGE_TAGS = Object.freeze({
@@ -377,6 +376,7 @@ function progress(ui, locale, counts) {
     ['done', counts.done],
     ['in_progress', counts.inProgress],
     ['blocked', counts.blocked],
+    ['interrupted', counts.interrupted],
     ['rolled_back', counts.rolledBack],
     ['pending', counts.pending + counts.other],
   ].filter(([, count]) => count > 0)
@@ -433,6 +433,7 @@ const REASONS = Object.freeze({
   missing_verification_evidence: ['nobody checked the result', 'ninguém verificou o resultado'],
   review_finding: ['the review found a problem', 'a revisão achou um problema'],
   stale_approval: ['the approval is out of date', 'a aprovação ficou desatualizada'],
+  mission_paused: ['the mission is paused', 'a missão está pausada'],
   worker_limit: [
     'too many workers at once, waiting for a free slot',
     'muitos agentes ao mesmo tempo, esperando vaga',
@@ -828,6 +829,136 @@ function headerStatus(locale, snapshotState) {
     : [tr(locale, `Updated at ${at}`, `Atualizado às ${at}`), 'status-success']
 }
 
+const MISSION_NOTICE_MS = 60_000
+
+/** What runs now and what is still to do. */
+function missionCounts(state) {
+  const steps = countSteps(objectItems(safeGet(state.snapshotState.snapshot, 'steps'), 500))
+  return {
+    running: state.workers.filter((worker) => worker.status === 'busy').length,
+    open: steps.total - steps.done - steps.rolledBack,
+  }
+}
+
+function amount(locale, count, en, pt) {
+  const [one, many] = tr(locale, en, pt).split('|')
+  return `${count} ${count === 1 ? one : many}`
+}
+
+/** `cockpit-view-model.ts` says the same in the terminal. */
+function missionNotice(locale, mission, counts) {
+  const recent = (at) => at !== '' && Date.now() - Date.parse(at) < MISSION_NOTICE_MS
+  if (mission.stopping) return tr(locale, 'Stopping…', 'Parando tudo…')
+  if (mission.paused) {
+    const still =
+      counts.running > 0
+        ? tr(
+            locale,
+            `; ${counts.running} still finishing a step`,
+            `; ${amount(locale, counts.running, '|', 'ainda termina a etapa|ainda terminam a etapa')}`,
+          )
+        : ''
+    return tr(
+      locale,
+      `Paused. No new agent starts${still}.`,
+      `Pausada. Nenhum agente novo começa${still}.`,
+    )
+  }
+  if (recent(asText(mission.resumedAt, ''))) {
+    return tr(locale, 'Resumed. Ask Zeus to carry on.', 'Retomada. Peça ao Zeus para continuar.')
+  }
+  if (recent(asText(mission.stoppedAt, ''))) {
+    return tr(
+      locale,
+      'Everything stopped. Files already changed stayed.',
+      'Tudo parado. Os arquivos já alterados ficaram.',
+    )
+  }
+  return ''
+}
+
+function stopQuestion(locale, counts) {
+  const what = [
+    counts.running > 0
+      ? tr(locale, 'stops ', 'para ') +
+        amount(locale, counts.running, 'agent|agents', 'agente|agentes')
+      : '',
+    counts.open > 0
+      ? tr(locale, 'cancels ', 'cancela ') +
+        amount(locale, counts.open, 'step|steps', 'etapa|etapas')
+      : '',
+  ]
+    .filter(Boolean)
+    .join(tr(locale, ' and ', ' e '))
+  return tr(
+    locale,
+    `Stop everything? This ${what}. Files already changed stay.`,
+    `Parar tudo? Isso ${what}. Os arquivos já alterados ficam.`,
+  )
+}
+
+/** Pause and stop. Shown only while there is something to pause, and the server can be asked. */
+function missionButtons(ui, view, state) {
+  const { locale, actions } = state
+  const counts = missionCounts(state)
+  const mission = asObject(safeGet(state.snapshotState.snapshot, 'mission'))
+  const live = counts.running > 0 || counts.open > 0
+  if (!asBool(asObject(state.bridge).rpcReady) || state.confirmStop) return []
+  const button = (key, text, onPress) =>
+    ui.button({ key, text, size: 'small', variant: 'outline', onPress: view.Handler(onPress) })
+  return [
+    mission.paused
+      ? button('mission-resume', tr(locale, 'Resume', 'Retomar'), () =>
+          actions.controlMission('resume'),
+        )
+      : live
+        ? button('mission-pause', tr(locale, 'Pause', 'Pausar'), () =>
+            actions.controlMission('pause'),
+          )
+        : null,
+    live
+      ? button('mission-stop', tr(locale, 'Stop all', 'Parar tudo'), () => actions.askStop(true))
+      : null,
+  ]
+}
+
+function renderMission(ui, view, state) {
+  const { locale, actions } = state
+  const counts = missionCounts(state)
+  const mission = asObject(safeGet(state.snapshotState.snapshot, 'mission'))
+  const box = (key, fill, children) =>
+    ui.row(
+      { key, w: 'full', gap: 10, pad: 12, radius: 10, fill, align: 'center', wrap: true },
+      children,
+    )
+  if (state.confirmStop && (counts.running > 0 || counts.open > 0)) {
+    return box('mission-confirm', 'status-danger-bg', [
+      ui.text(stopQuestion(locale, counts), { size: 13, color: 'text-strong', wrap: true }),
+      ui.spacer(),
+      ui.button({
+        key: 'mission-keep',
+        text: tr(locale, 'Go back', 'Voltar'),
+        size: 'small',
+        variant: 'ghost',
+        onPress: view.Handler(() => actions.askStop(false)),
+      }),
+      ui.button({
+        key: 'mission-stop-confirm',
+        text: tr(locale, 'Stop all', 'Parar tudo'),
+        size: 'small',
+        variant: 'primary',
+        onPress: view.Handler(() => actions.controlMission('stop')),
+      }),
+    ])
+  }
+  const notice = missionNotice(locale, mission, counts)
+  return notice
+    ? box('mission-notice', mission.paused ? 'status-warning-bg' : 'surface-1', [
+        ui.text(notice, { size: 13, color: 'text-strong', wrap: true }),
+      ])
+    : null
+}
+
 function renderHeader(ui, view, state) {
   const { locale, actions, snapshotState } = state
   const busy = state.workers.filter((worker) => worker.status === 'busy').length
@@ -838,6 +969,7 @@ function renderHeader(ui, view, state) {
       dot(ui, statusColor),
       ui.text(status, { size: 12, color: 'text-weak' }),
       ui.spacer(),
+      ...compactChildren(missionButtons(ui, view, state)),
       ui.button({
         text: tr(locale, 'Refresh', 'Atualizar'),
         size: 'small',
@@ -880,7 +1012,7 @@ function renderTeam(ui, view, state, rawSnapshot) {
   const counts = countSteps(steps)
   const active = workers.filter((worker) => worker.status === 'busy')
   const current = steps.filter((step) =>
-    ['blocked', 'in_progress'].includes(asText(safeGet(step, 'state'), '')),
+    ['blocked', 'interrupted', 'in_progress'].includes(asText(safeGet(step, 'state'), '')),
   )
   const messages = objectItems(safeGet(asObject(safeGet(snapshot, 'board')), 'messages'), 200)
   const verdicts = collectReviewVerdicts(snapshot)
@@ -1381,49 +1513,12 @@ function renderApprovals(ui, locale, approvals) {
   )
 }
 
-/** The safety checks: numbers only the curious need, so the block starts closed. */
-function renderSafety(ui, locale, telemetry) {
-  const total = asNumber(safeGet(telemetry, 'total'), 0)
-  const blocks = asNumber(safeGet(telemetry, 'blocks'), 0)
-  const latency = asNumber(safeGet(telemetry, 'avgLatencyMs'), NaN)
-  return collapsibleNode(
-    ui,
-    'safety',
-    tr(
-      locale,
-      `Safety checks: ${total}, ${blocks} blocked`,
-      `Verificações de segurança: ${total}, ${blocks} ${blocks === 1 ? 'bloqueada' : 'bloqueadas'}`,
-    ),
-    [
-      ui.row({ w: 'full', gap: 24, wrap: true, pad: 8 }, [
-        metric(ui, tr(locale, 'Warnings', 'Avisos'), asNumber(safeGet(telemetry, 'warns'), 0)),
-        metric(
-          ui,
-          tr(locale, 'Watched only', 'Só observadas'),
-          asNumber(safeGet(telemetry, 'shadows'), 0),
-        ),
-        metric(
-          ui,
-          tr(locale, 'Average time', 'Tempo médio'),
-          Number.isFinite(latency) ? `${Math.round(latency)} ms` : '—',
-        ),
-        metric(
-          ui,
-          tr(locale, 'Cost', 'Custo'),
-          formatUsdOrUnreported(safeGet(telemetry, 'totalCostUsd'), locale),
-        ),
-      ]),
-    ],
-  )
-}
-
 function renderFlightdeck(ui, state, rawSnapshot) {
   const locale = state.locale
   const snapshot = asObject(rawSnapshot)
   const steps = objectItems(safeGet(snapshot, 'steps'), 500)
   const counts = countSteps(steps)
   const verdicts = collectReviewVerdicts(snapshot)
-  const telemetry = safeGet(snapshot, 'jTelemetry')
   const approvals = objectItems(safeGet(snapshot, 'approvals'), 50)
   return [
     planProblems(ui, locale, asObject(safeGet(snapshot, 'graph'))),
@@ -1452,7 +1547,6 @@ function renderFlightdeck(ui, state, rawSnapshot) {
     ),
     planOrder(ui, locale, snapshot),
     verdicts.length > 0 ? renderReviews(ui, locale, verdicts) : null,
-    isRenderableObject(telemetry) ? renderSafety(ui, locale, telemetry) : null,
   ]
 }
 
@@ -1472,6 +1566,7 @@ module.exports = {
   renderAttention,
   headerStatus,
   renderHeader,
+  renderMission,
   renderTeam,
   renderBoard,
   renderWorkers,

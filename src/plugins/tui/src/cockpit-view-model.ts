@@ -5,6 +5,7 @@
  * on screen goes through here, so each screen speaks one language and no raw
  * identifier leaks into a sentence.
  */
+
 import type {
   CockpitAttentionItem,
   CockpitChildActivity,
@@ -12,6 +13,7 @@ import type {
   CockpitStepEntry,
   CockpitStepSummary,
 } from './cockpit-state.ts'
+import type { Mission } from './mission-state.ts'
 
 const STEP_STATES: Readonly<Record<string, readonly [en: string, pt: string]>> = {
   done: ['done', 'pronta'],
@@ -19,6 +21,8 @@ const STEP_STATES: Readonly<Record<string, readonly [en: string, pt: string]>> =
   pending: ['waiting', 'na fila'],
   blocked: ['blocked', 'bloqueada'],
   rolled_back: ['rolled back', 'revertida'],
+  interrupted: ['interrupted', 'interrompida'],
+  cancelled: ['cancelled', 'cancelada'],
 }
 
 const WORKER_STATES: Readonly<Record<string, readonly [en: string, pt: string]>> = {
@@ -91,6 +95,7 @@ export const REASONS: Readonly<Record<string, readonly [en: string, pt: string]>
   missing_verification_evidence: ['nobody checked the result', 'ninguém verificou o resultado'],
   review_finding: ['the review found a problem', 'a revisão achou um problema'],
   stale_approval: ['the approval is out of date', 'a aprovação ficou desatualizada'],
+  mission_paused: ['the mission is paused', 'a missão está pausada'],
   worker_limit: [
     'too many workers at once, waiting for a free slot',
     'muitos agentes ao mesmo tempo, esperando vaga',
@@ -141,6 +146,71 @@ export function attentionLabel(item: CockpitAttentionItem, isPt: boolean): strin
   }
 }
 
+/** How long the screen keeps saying that everything was stopped. */
+const CANCEL_NOTICE_MS = 60_000
+
+export interface MissionCounts {
+  readonly running: number
+  readonly open: number
+}
+
+/** Something is running or still to do, so there is something to pause or stop. */
+export const hasLiveMission = (counts: MissionCounts): boolean =>
+  counts.running > 0 || counts.open > 0
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+/** The question asked before everything stops. */
+export function stopQuestion(counts: MissionCounts, isPt: boolean): string {
+  const parts = [
+    counts.running > 0
+      ? isPt
+        ? `para ${plural(counts.running, 'agente', 'agentes')}`
+        : `stops ${plural(counts.running, 'agent', 'agents')}`
+      : '',
+    counts.open > 0
+      ? isPt
+        ? `cancela ${plural(counts.open, 'etapa', 'etapas')}`
+        : `cancels ${plural(counts.open, 'step', 'steps')}`
+      : '',
+  ].filter(Boolean)
+  const what = parts.join(isPt ? ' e ' : ' and ')
+  return isPt
+    ? `Parar tudo? Isso ${what}. Os arquivos já alterados ficam.`
+    : `Stop everything? This ${what}. Files already changed stay.`
+}
+
+/** One sentence about a pause or a stop, or nothing when the work simply goes on. */
+export function missionNotice(
+  mission: Mission | undefined,
+  counts: MissionCounts,
+  now: number,
+  isPt: boolean,
+): string | undefined {
+  if (mission?.cancel && !mission.cancel.doneAt) return isPt ? 'Parando tudo…' : 'Stopping…'
+  if (mission?.paused) {
+    const { running } = counts
+    if (isPt) {
+      return running > 0
+        ? `Pausada. Nenhum agente novo começa; ${plural(running, 'ainda termina a etapa', 'ainda terminam a etapa')}.`
+        : 'Pausada. Nenhum agente novo começa.'
+    }
+    return running > 0
+      ? `Paused. No new agent starts; ${running} still finishing a step.`
+      : 'Paused. No new agent starts.'
+  }
+  const last = mission?.journal.at(-1)
+  if (last?.action === 'resumed' && now - Date.parse(last.at) < CANCEL_NOTICE_MS) {
+    return isPt ? 'Retomada. Peça ao Zeus para continuar.' : 'Resumed. Ask Zeus to carry on.'
+  }
+  if (mission?.cancel?.doneAt && now - Date.parse(mission.cancel.doneAt) < CANCEL_NOTICE_MS) {
+    return isPt
+      ? 'Tudo parado. Os arquivos já alterados ficaram.'
+      : 'Everything stopped. Files already changed stayed.'
+  }
+  return undefined
+}
+
 export interface BarSegment {
   readonly kind: 'done' | 'active' | 'blocked' | 'empty'
   readonly cells: number
@@ -151,7 +221,7 @@ export function stepProgressSegments(summary: CockpitStepSummary, width: number)
   const counts = [
     ['done', summary.done],
     ['active', summary.inProgress],
-    ['blocked', summary.blocked + summary.rolledBack],
+    ['blocked', summary.blocked + summary.rolledBack + summary.interrupted],
     ['empty', summary.pending],
   ] as const
   const total = counts.reduce((sum, [, count]) => sum + count, 0)

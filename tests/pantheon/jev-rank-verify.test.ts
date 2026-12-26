@@ -84,7 +84,6 @@ function label(value: unknown): string {
 
 const ROUTE: ResolvedNativeDecisionRoute = Object.freeze({
   model: Object.freeze({ providerID: 'opencode', id: 'jev-1.13' }),
-  kind: 'opencode-console-jev',
   billing: 'OpenCode Console',
 })
 

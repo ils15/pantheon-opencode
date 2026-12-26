@@ -45,3 +45,5 @@ Se outra etapa pronta depende dela, o pedido é recusado e o Pantheon diz qual.
 | Em andamento | Um agente está nela. |
 | Na fila | Espera outra etapa terminar. |
 | Bloqueada | Parou por uma falha ou uma decisão. O motivo aparece embaixo. |
+| Interrompida | O OpenCode fechou com um agente nela. Pode começar de novo. |
+| Cancelada | Você parou. Não entra no total. |

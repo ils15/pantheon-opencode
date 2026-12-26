@@ -381,6 +381,3 @@ behaviors:
   - id: gate-context-pruner
     kind: runtime
     owner: src/pantheon/context-pruner.ts
-  - id: gate-j1-risk-gate
-    kind: runtime
-    owner: src/pantheon/jev-risk-gate.ts

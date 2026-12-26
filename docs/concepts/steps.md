@@ -45,3 +45,5 @@ If another finished step depends on it, the request is refused and Pantheon says
 | In progress | An agent is on it. |
 | Waiting | It waits for another step to finish. |
 | Blocked | It stopped on a failure or a decision. The reason shows below it. |
+| Interrupted | OpenCode closed while an agent was on it. It can start again. |
+| Cancelled | You stopped it. It does not count in the total. |
