@@ -45,6 +45,7 @@ import {
 } from './context-sandbox.ts'
 import { type PostEditLintOptions, runPostEditLint } from './edit-guardrails.ts'
 import { createReadEnhancer } from './hashline/read-enhancer.ts'
+import { createUnchangedRead, leanShellOutput } from './lean-results.ts'
 import { type PostEditDiagnosticsOptions, runPostEditDiagnostics } from './lsp-diagnostics.ts'
 import {
   createTaskResultGuard,
@@ -94,6 +95,10 @@ export interface V2ExecuteAfterOptions {
   sandbox?: ContextSandboxConfig
   /** When `read` results carry hashline tags. Defaults to `auto`. */
   readTags?: ReadTagsMode
+  /** Repeated reads and command noise stay out of results. On unless `false`. */
+  lean?: boolean
+  /** What a session already read; shared with whoever knows its history was cut. */
+  unchangedRead?: ReturnType<typeof createUnchangedRead>
   /** Active workspace root used to resolve relative edited paths. */
   cwd?: string | (() => string | undefined)
   /** Configure or disable per-edit diff-scoped lint diagnostics. */
@@ -293,6 +298,7 @@ export function createV2ExecuteAfter(
   const readTags = options.readTags ?? 'auto'
   const taggedSessions = new Set<string>()
   const repeatNotice = createRepeatNotice()
+  const unchangedRead = options.unchangedRead ?? createUnchangedRead()
 
   return async function v2ExecuteAfter(event: unknown): Promise<void> {
     try {
@@ -348,6 +354,14 @@ export function createV2ExecuteAfter(
 
       await taskResultGuard(input, output)
       await sandbox(input, output)
+      if (options.lean !== false) {
+        if (tool === 'shell' || tool === 'bash') output.output = leanShellOutput(output.output)
+        // A session that uses hashline tags reads again to get them.
+        else if (tool === 'read' && readTags !== 'always' && !taggedSessions.has(sessionID)) {
+          const note = unchangedRead.check(sessionID, payload.input, output.output)
+          if (note !== undefined) output.output = note
+        }
+      }
       if (readTags === 'always' || (readTags === 'auto' && taggedSessions.has(sessionID))) {
         await readEnhancer(input, output)
       }

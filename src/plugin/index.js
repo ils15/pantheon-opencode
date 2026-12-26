@@ -22704,7 +22704,7 @@ Fix these issues on the edited lines before moving on.`;
 }
 
 // src/pantheon/execute-after.ts
-import { createHash as createHash14 } from "node:crypto";
+import { createHash as createHash15 } from "node:crypto";
 import { existsSync as existsSync26, statSync as statSync11 } from "node:fs";
 import { resolve as resolve23 } from "node:path";
 
@@ -22893,9 +22893,83 @@ function createReadEnhancer() {
   };
 }
 
+// src/pantheon/lean-results.ts
+import { createHash as createHash13 } from "node:crypto";
+var MIN_SAVING = 400;
+var MAX_SESSIONS2 = 512;
+var MAX_READS = 200;
+function createUnchangedRead() {
+  const sessions = /* @__PURE__ */ new Map();
+  return {
+    check(sessionID, input, text3) {
+      if (sessionID === "" || text3.length < MIN_SAVING) return void 0;
+      let reads = sessions.get(sessionID);
+      if (reads === void 0) {
+        reads = /* @__PURE__ */ new Map();
+        sessions.set(sessionID, reads);
+        if (sessions.size > MAX_SESSIONS2) dropOldest(sessions);
+      }
+      const key = JSON.stringify(input ?? null);
+      const hash = createHash13("sha256").update(text3).digest("base64");
+      const before = reads.get(key);
+      const repeat = before?.hash === hash && !before.told;
+      reads.delete(key);
+      reads.set(key, { hash, told: repeat });
+      if (reads.size > MAX_READS) dropOldest(reads);
+      return repeat ? "[Pantheon: nothing changed since you read these lines in this conversation. Use that result, or read once more if you no longer see it.]" : void 0;
+    },
+    forget: (sessionID) => void sessions.delete(sessionID)
+  };
+}
+var unchangedRead = createUnchangedRead();
+function dropOldest(map) {
+  for (const oldest of map.keys()) {
+    map.delete(oldest);
+    return;
+  }
+}
+var TERMINAL_CODES = /\x1b\[[0-9;?]*[A-Za-z]/g;
+var PASSING = /^\s*(?:[✔✓√] .*|ok \d+\b(?!.*# (?:TODO|SKIP)).*|--- PASS: .*|=== (?:RUN|PAUSE|CONT) .*|test .* \.\.\. ok|\S+::\S+ PASSED(?: +\[ *\d+%\])?)$/;
+var TAP_DETAIL = /^\s*(?:# Subtest: .*|---|\.\.\.|duration_ms: [\d.]+|type: '(?:test|suite)')$/;
+var MIN_PASSING = 10;
+var MIN_REPEATS = 4;
+function leanShellOutput(text3) {
+  if (text3.length < MIN_SAVING) return text3;
+  const lines = text3.replace(TERMINAL_CODES, "").split("\n").map((line) => {
+    const whole = line.endsWith("\r") ? line.slice(0, -1) : line;
+    return whole.slice(whole.lastIndexOf("\r") + 1);
+  });
+  const passing = lines.filter((line) => PASSING.test(line)).length;
+  const hide = passing >= MIN_PASSING;
+  const out = [];
+  let failed = false;
+  let noted = false;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i] ?? "";
+    if (hide) {
+      const passed = PASSING.test(line);
+      if (passed) failed = false;
+      else if (/^\s*not ok \d+/.test(line)) failed = true;
+      if (passed || !failed && TAP_DETAIL.test(line)) {
+        if (!noted) out.push(`[Pantheon: ${passing} lines of passing tests not shown]`);
+        noted = true;
+        continue;
+      }
+    }
+    let same2 = 1;
+    if (line.trim() !== "") while (lines[i + same2] === line) same2 += 1;
+    if (same2 >= MIN_REPEATS) {
+      out.push(line, `[Pantheon: the line above ${same2} times in a row]`);
+      i += same2 - 1;
+    } else out.push(line);
+  }
+  const lean = out.join("\n");
+  return text3.length - lean.length >= MIN_SAVING / 2 ? lean : text3;
+}
+
 // src/pantheon/lsp-diagnostics.ts
 import { execFile as execFile6, spawn as spawn2 } from "node:child_process";
-import { createHash as createHash13 } from "node:crypto";
+import { createHash as createHash14 } from "node:crypto";
 import { existsSync as existsSync25, mkdirSync as mkdirSync16, readFileSync as readFileSync25 } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir as homedir8 } from "node:os";
@@ -23241,7 +23315,7 @@ function buildInfoPath(tsConfig) {
     const base = process.env.XDG_CACHE_HOME?.trim() || join27(homedir8(), ".cache");
     const dir = join27(base, "pantheon", "tsc");
     mkdirSync16(dir, { recursive: true, mode: 448 });
-    const name = createHash13("sha256").update(tsConfig).digest("hex").slice(0, 24);
+    const name = createHash14("sha256").update(tsConfig).digest("hex").slice(0, 24);
     return join27(dir, `${name}.tsbuildinfo`);
   } catch {
     return null;
@@ -23558,7 +23632,7 @@ function createRepeatNotice() {
   const last = /* @__PURE__ */ new Map();
   return (sessionID, tool, input, result) => {
     if (sessionID === "") return void 0;
-    const call = createHash14("sha256").update(JSON.stringify([tool, input ?? null, result])).digest("base64");
+    const call = createHash15("sha256").update(JSON.stringify([tool, input ?? null, result])).digest("base64");
     const previous = last.get(sessionID);
     const count = previous?.call === call ? previous.count + 1 : 1;
     last.delete(sessionID);
@@ -23580,6 +23654,7 @@ function createV2ExecuteAfter(options = {}) {
   const readTags = options.readTags ?? "auto";
   const taggedSessions = /* @__PURE__ */ new Set();
   const repeatNotice = createRepeatNotice();
+  const unchangedRead2 = options.unchangedRead ?? createUnchangedRead();
   return async function v2ExecuteAfter(event) {
     try {
       if (event === null || typeof event !== "object" || Array.isArray(event)) return;
@@ -23611,6 +23686,13 @@ function createV2ExecuteAfter(options = {}) {
       const output = { output: original.text };
       await taskResultGuard(input, output);
       await sandbox(input, output);
+      if (options.lean !== false) {
+        if (tool === "shell" || tool === "bash") output.output = leanShellOutput(output.output);
+        else if (tool === "read" && readTags !== "always" && !taggedSessions.has(sessionID)) {
+          const note = unchangedRead2.check(sessionID, payload.input, output.output);
+          if (note !== void 0) output.output = note;
+        }
+      }
       if (readTags === "always" || readTags === "auto" && taggedSessions.has(sessionID)) {
         await readEnhancer(input, output);
       }
@@ -24839,7 +24921,7 @@ function formatterApplies(tool, input) {
 }
 
 // src/pantheon/host-automations-bridge.ts
-import { createHash as createHash15 } from "node:crypto";
+import { createHash as createHash16 } from "node:crypto";
 import { resolve as resolve26 } from "node:path";
 
 // src/pantheon/schedule-store.ts
@@ -25195,7 +25277,7 @@ function mapScheduleToHostAutomation(schedule) {
   }
 }
 function hashHostAutomationDescriptor(descriptor) {
-  return createHash15("sha256").update(JSON.stringify(descriptor)).digest("hex");
+  return createHash16("sha256").update(JSON.stringify(descriptor)).digest("hex");
 }
 function parseActionTimeout(action) {
   const timeout = safeGet4(action, "timeout");
@@ -28306,7 +28388,7 @@ var PATIENCE = 2;
 var LONGEST_WAIT_MS = 3e4;
 var REST_MS = 30 * 6e4;
 var SWITCH_DELAY_MS = 250;
-var MAX_SESSIONS2 = 256;
+var MAX_SESSIONS3 = 256;
 var keyOf = (model) => `${model.providerID}/${model.id}`;
 var same = (a, b) => keyOf(a) === keyOf(b);
 function parseReserve(raw) {
@@ -28382,7 +28464,7 @@ function createModelFailover(options) {
       descent.switchedAt = now();
       descents.delete(event.sessionID);
       descents.set(event.sessionID, descent);
-      if (descents.size > MAX_SESSIONS2) {
+      if (descents.size > MAX_SESSIONS3) {
         const oldest = descents.keys().next().value;
         if (oldest !== void 0) descents.delete(oldest);
       }
@@ -28453,7 +28535,7 @@ function isValidSessionId(id) {
 }
 
 // src/pantheon/vision.ts
-import { createHash as createHash16, randomUUID as randomUUID9 } from "node:crypto";
+import { createHash as createHash17, randomUUID as randomUUID9 } from "node:crypto";
 import {
   chmodSync as chmodSync4,
   existsSync as existsSync29,
@@ -29028,7 +29110,7 @@ async function describeImagesNative(payloads, target, prompt = NATIVE_PROMPTS[us
   }
 }
 function hashContent2(content) {
-  return createHash16("sha256").update(content).digest("hex");
+  return createHash17("sha256").update(content).digest("hex");
 }
 var MAX_PROMPT_USER_TEXT_CHARS = 2e3;
 function truncateUserText(text3, maxChars = MAX_PROMPT_USER_TEXT_CHARS) {
@@ -32291,7 +32373,7 @@ function createAstTools(fallbackDir, editPermission) {
 }
 
 // src/pantheon/codemap-tools.ts
-import { createHash as createHash17 } from "node:crypto";
+import { createHash as createHash18 } from "node:crypto";
 import { existsSync as existsSync33, mkdirSync as mkdirSync21, readdirSync as readdirSync13, readFileSync as readFileSync35, realpathSync as realpathSync17, statSync as statSync15 } from "node:fs";
 import { extname as extname4, join as join41, relative as relative13, resolve as resolve32, sep as sep16 } from "node:path";
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
@@ -32626,7 +32708,7 @@ function createCodemapTools(fallbackDir) {
             if (!lang) continue;
             const relFile = relative13(canonicalRoot, filePath).replace(/\\/g, "/");
             const content = readFileSync35(filePath, "utf8");
-            const hash = createHash17("sha256").update(content).digest("hex");
+            const hash = createHash18("sha256").update(content).digest("hex");
             const existing = db.prepare("SELECT hash FROM code_files WHERE path = ?").get(relFile);
             if (!force && existing?.hash === hash) {
               skipped += 1;
@@ -38174,6 +38256,7 @@ function observeWorkerEvent(event) {
       forgetMission(sessionID);
       reviewDue.forget(sessionID);
       briefContext.forget(sessionID);
+      unchangedRead.forget(sessionID);
       return;
     default:
       if (event.type.startsWith("session.")) touchWorkerSession(sessionID);
@@ -38861,6 +38944,8 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
     const v2ExecuteAfter = createV2ExecuteAfter({
       sandbox: resolveV2SandboxConfig(context.options),
       readTags: resolveReadTagsMode(context.options),
+      lean: context.options?.lean_results !== false,
+      unchangedRead,
       cwd: () => activeHostWorkspaceDir ?? process.cwd()
     });
     const afterReg = await toolCtx.hook("execute.after", async (event) => {
@@ -39397,6 +39482,7 @@ var plugin = {
             if (payloadView === null) return;
             const payload = payloadView.payload;
             const sessionID = payloadView.sessionID;
+            if (typeof sessionID === "string") unchangedRead.forget(sessionID);
             const prunerConfig = resolveContextPrunerConfig(context.options);
             loadRuntimeOverrides();
             if (gateDisabled("gate-context-pruner")) {

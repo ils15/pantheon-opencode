@@ -453,6 +453,10 @@ The host writes the entry in its object form when you register with
 That object is the place to put `context_pruner` — a bare-string entry leaves
 the host with no options at all. `enabled` defaults to `false`.
 
+Results are kept short without losing anything: a file read twice unchanged comes back as a note, and the
+output of a command loses colors, overwritten progress and the lines of passing tests. Set
+`options.lean_results` to `false` to get every line.
+
 The same object takes `read_tags`. `hashline_edit` needs a short ref on every line of a
 `read` result, and those refs make a file about 16% longer for the model. With `auto`
 (the default) they appear in a session from its first `hashline_edit` call on; `always`

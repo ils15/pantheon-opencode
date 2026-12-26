@@ -217,6 +217,7 @@ import {
 } from './pantheon/install-guard.mjs'
 import type { V2JevDecisionRuntime } from './pantheon/jev-decision-tool.ts'
 import { specialistCallerAllowlist } from './pantheon/jev-decision-tool.ts'
+import { unchangedRead } from './pantheon/lean-results.ts'
 import {
   ensureLegacyStoresMigratedOnce,
   resolveSafeGlobalConfigDir,
@@ -1751,6 +1752,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       forgetMission(sessionID)
       reviewDue.forget(sessionID)
       briefContext.forget(sessionID)
+      unchangedRead.forget(sessionID)
       return
     default:
       if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
@@ -3210,6 +3212,8 @@ async function registerV2ToolHooks(
     const v2ExecuteAfter = createV2ExecuteAfter({
       sandbox: resolveV2SandboxConfig(context.options),
       readTags: resolveReadTagsMode(context.options),
+      lean: (context.options as { lean_results?: unknown } | undefined)?.lean_results !== false,
+      unchangedRead,
       cwd: () => activeHostWorkspaceDir ?? process.cwd(),
     })
     const afterReg = await toolCtx.hook('execute.after', async (event: unknown) => {
@@ -4018,6 +4022,8 @@ export const plugin: Plugin = {
             if (payloadView === null) return
             const payload = payloadView.payload
             const sessionID = payloadView.sessionID
+            // What was read may leave the conversation with this cut.
+            if (typeof sessionID === 'string') unchangedRead.forget(sessionID)
 
             const prunerConfig = resolveContextPrunerConfig(context.options)
             loadRuntimeOverrides()
