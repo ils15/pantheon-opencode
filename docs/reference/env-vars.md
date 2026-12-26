@@ -98,7 +98,7 @@ because decision-router code mentions them; none is read on a production path.
 | Variable | Default | Purpose |
 |---|---|---|
 | `OPENAI_API_KEY` | unset | Not read anywhere. Direct OpenAI has no native Decisions route and is never substituted. |
-| `TYPESAFE_API_KEY` | unset | Not read anywhere. The native TypeSafe route uses host-owned `/connect` credentials, never a Pantheon env read. |
+| `TYPESAFE_API_KEY` | unset | Not read by the plugin. A direct TypeSafe key is not one of the decision choices; use OpenCode Go, OpenCode or OpenRouter. |
 | `OPENCODE_API_KEY` | unset | Not read by the decision router for OpenCode Console/Free; the native route uses the host's own Console auth. It remains in use by other documented OpenCode integrations. |
 
 There is no configurable base URL, retry, failover, or fan-out switch, and caps

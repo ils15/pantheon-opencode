@@ -82,53 +82,15 @@ user, provider, and model levels, and an open budget period. On the first questi
 missing cap gets the default above, and the current month is opened. The gate chain that consumes them is
 described below.
 
-### Ready-to-copy provider examples
+### No entry in `opencode.json` is needed
 
-The stock route needs no `opencode.json` change. The others do — merge (never
-replace) into your own config:
+The three providers in the table are native to OpenCode: sign in, pick the model, and that is all.
+A direct TypeSafe key is not one of the choices, because Pantheon's own settings do not accept that
+provider; use one of the three.
 
-**TypeSafe direct** (your TypeSafe key; the catalog id must equal the config
-candidate's model). Merge this into your own config:
-
-```json
-{
-  "providers": {
-    "typesafe-ai": {
-      "npm": "@ai-sdk/openai-compatible",
-      "name": "TypeSafe AI",
-      "options": {
-        "baseURL": "https://api.typesafe.ai/v1",
-        "apiKey": "{env:TYPESAFE_API_KEY}"
-      },
-      "models": {
-        "jev-1.14.0": { "name": "Jev (TypeSafe direct)", "modelID": "jev-latest", "type": "decision" }
-      }
-    }
-  }
-}
-```
-
-Then: `export TYPESAFE_API_KEY=<your key>`, restart OpenCode, and set
-`typesafe-jev/jev-1.14.0` as the selection with caps of your choice.
-A models-only entry (no adapter/baseURL/apiKey) is inert: the host cannot
-resolve the provider and the decisions call 404s. `/connect` and
-`opencode auth login` list only registry (models.dev) providers — TypeSafe
-is not one.
-
-**OpenRouter-hosted Jev** (billed by OpenRouter; the config candidate is not in
-Pantheon's matrix, so set an explicit selection through the host):
-
-```json
-{
-  "providers": {
-    "openrouter": {
-      "models": {
-        "typesafe/jev-1.13": { "name": "Jev (OpenRouter)", "type": "decision" }
-      }
-    }
-  }
-}
-```
+If you do define one of them yourself in `opencode.json`, point its decision models at a decision
+package, such as `@opencode/ai/providers/opencode/decisions`. With a chat package OpenCode 2.6.0
+refuses the question with `UnsupportedModelError`.
 
 Who can invoke: the orchestrator (`zeus`) always; allowlisted specialists for
 **explicit typed questions only** (owner/skill selection and result scoring
