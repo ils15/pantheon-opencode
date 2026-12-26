@@ -152,11 +152,7 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function checkPages(
-  label,
-  content,
-  { expectedTag, commands, aliases = [], coreMarkers },
-) {
+function checkPages(label, content, { expectedTag, commands, aliases = [], coreMarkers }) {
   const findings = []
   if (!expectedTag) {
     findings.push(`${label}: could not determine package.json major.minor version`)
