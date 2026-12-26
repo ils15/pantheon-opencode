@@ -14,19 +14,14 @@
  * An arm is a name and the checkout whose plugin it loads; `none` is OpenCode
  * alone with its own `build` agent. --plan prints the runs and calls nothing.
  * --config adds a base OpenCode config, for a provider declared by hand.
+ * Agents can read outside their sandbox. Keep this folder and its answers out of the
+ * checkouts you compare: remove `bench/` and `tests/` from those copies first.
  * --price (US$ per million tokens) is needed when the host has no price for the
  * model: without a cost there is no cap.
  */
 
 import { execFileSync, spawn } from 'node:child_process'
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  writeFileSync,
-} from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -197,6 +192,8 @@ function runTask({ task, arm }, { model, home, configs, price, left, database })
           () => null,
           (error) => String(error?.message ?? error).slice(0, 300),
         )
+      // Agents look around: a finished run left on disk would show the next one an answer.
+      rmSync(dir, { recursive: true, force: true })
       done({
         passed: why === null,
         why,
@@ -290,7 +287,8 @@ async function main() {
   }
   console.log(end)
   console.table(summarize(records, options.arms))
-  console.log(`${file}\nsandboxes: ${home} (${readdirSync(home).length})`)
+  rmSync(home, { recursive: true, force: true })
+  console.log(file)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

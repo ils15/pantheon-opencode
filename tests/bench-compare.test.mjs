@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -16,8 +16,9 @@ const write = (dir, files) => {
 }
 
 for (const task of COMPARE_TASKS) {
-  test(`compare task "${task.id}": its check fails before the work and passes after it`, async () => {
+  test(`compare task "${task.id}": its check fails before the work and passes after it`, async (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'compare-task-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
     write(dir, task.files)
     await assert.rejects(async () => task.check(dir), 'the untouched repository must not pass')
     write(dir, task.solution)
