@@ -61,7 +61,7 @@ Anything else is a note, three at most. A trigger, index, input or caller that t
 
 ## 4. Report
 
-Close with `pantheon_review_verdict`: `APPROVE`, `APPROVE_WITH_NOTES` or `BLOCK`, and the same word in your answer.
+Your answer is the verdict. Only when the brief names a plan step, record it too, through `execute` and with no search first: `await tools.pantheon.review_verdict({ verdict, summary, stepKey })`.
 
 ```text
 Verdict: APPROVE | APPROVE_WITH_NOTES | BLOCK
@@ -70,6 +70,6 @@ Notes: <one line each, three at most>, or "none"
 Checked: <what you read and ran, with the result>
 ```
 
-- When the change solves another problem than the one asked, `BLOCK` with `block_reason: "intent_mismatch"`.
+- When the change solves another problem than the one asked, `BLOCK` and say so in the first line of "Blocks".
 - A verdict is about the code you read. If it changed since, the old verdict no longer counts.
 - On a second review, look only at the repair and at what it could have broken.

@@ -38755,6 +38755,9 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         if (input.tool === "subagent" || input.tool === "task") {
           const call = output.args ?? {};
           const target = normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? "";
+          if (typeof call.sessionID === "string" && !/^ses_\w{8,}$/.test(call.sessionID)) {
+            delete call.sessionID;
+          }
           const diff = await reviewDue.delegated(input.sessionID, target, activeHostWorkspaceDir ?? process.cwd()).catch(() => void 0);
           if (typeof call.prompt === "string") {
             const request = typeof call.sessionID === "string" && call.sessionID !== "" ? void 0 : briefContext.forWorker(input.sessionID, target, call.prompt);

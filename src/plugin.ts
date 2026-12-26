@@ -2935,6 +2935,10 @@ async function registerV2ToolHooks(
             prompt?: unknown
           }
           const target = normalizeDelegationAgent(call.agent ?? call.subagent_type) ?? ''
+          // A made-up id ("ses") fails the call, and models repeat it. A new child does the work.
+          if (typeof call.sessionID === 'string' && !/^ses_\w{8,}$/.test(call.sessionID)) {
+            delete call.sessionID
+          }
           const diff = await reviewDue
             .delegated(input.sessionID, target, activeHostWorkspaceDir ?? process.cwd())
             .catch(() => undefined)
