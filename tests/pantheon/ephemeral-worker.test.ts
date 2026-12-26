@@ -841,3 +841,61 @@ test('spawnEphemeralWorker joins coordination thread, forwards replyToSeq, and o
     rmSync(parent, { recursive: true, force: true })
   }
 })
+
+test('a temporary worker names the uncommitted files it did not see, its own first', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-dirty-'))
+  const repoDir = join(parent, 'repo')
+  try {
+    initGitRepo(repoDir)
+    const prompts: string[] = []
+    const sessionDomain = {
+      create: async () => ({ id: 'ses-dirty' }),
+      prompt: async (input: unknown) => {
+        prompts.push(JSON.stringify(input))
+        return { ok: true }
+      },
+      remove: async () => ({}),
+    }
+    const spawn = (stepKey: string) =>
+      spawnEphemeralWorker({
+        sessionDomain,
+        cwd: repoDir,
+        stepKey,
+        role: 'fixer',
+        objective: 'Fix it',
+        ownedFiles: ['index.ts'],
+      })
+    const clean = await spawn('clean')
+    assert.equal(clean.uncommitted, undefined)
+    assert.doesNotMatch(prompts.join('\n'), /uncommitted/)
+
+    writeFileSync(join(repoDir, 'a new.ts'), 'export {}\n')
+    writeFileSync(join(repoDir, 'index.ts'), 'export const ok = false\n')
+    const dirty = await spawn('dirty')
+    assert.deepEqual(dirty.uncommitted?.files, ['index.ts', 'a new.ts'])
+    assert.equal(dirty.uncommitted?.total, 2)
+    assert.match(dirty.uncommitted?.note ?? '', /older version of index\.ts/)
+    assert.match(prompts.join('\n'), /2 uncommitted file\(s\) that you do not see here/)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
+
+test('a project without a first commit gets a plain answer, not a git error', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-eph-empty-'))
+  try {
+    execFileSync('git', ['init', '-q', join(parent, 'repo')])
+    const result = await spawnEphemeralWorker({
+      sessionDomain: { create: async () => ({ id: 'none' }), prompt: async () => ({ ok: true }) },
+      cwd: join(parent, 'repo'),
+      stepKey: 'first',
+      role: 'fixer',
+      objective: 'Fix it',
+    })
+    assert.equal(result.ok, false)
+    assert.match(result.error ?? '', /^this project has no commit yet.*Make a first commit/)
+    assert.equal(result.sessionID, undefined)
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
