@@ -10,9 +10,9 @@
 | Know how it works | [The path of a request](concepts/request-path.md), [Agents](concepts/agents.md), [Limits and approvals](concepts/limits.md), [Steps and proof](concepts/steps.md), [Work in parallel](concepts/parallel.md), [Memory](concepts/memory.md) |
 | Get something done | [A small change](guides/small-change.md), [A project in phases](guides/big-project.md), [Council](guides/council.md), [Team](guides/teamwork.md), [Review](guides/review.md), [Images](guides/images.md), [Your own agent](guides/own-agents.md), [Models and cost](guides/models-and-cost.md), [From another agent](guides/other-agents.md) |
 | Know the screens | [Terminal](screens/terminal.md), [Desktop](screens/desktop.md), [Documents](screens/documents.md), [Settings](screens/settings.md) |
-| See what you gain | [Measured results](gains/measured.md), [With and without Pantheon](gains/compare.md) |
-| Look something up | [Agents](reference/agents.md), [Commands and keys](reference/commands.md), [Skills](reference/skills.md), [Tools](reference/tools.md), [Environment variables](reference/environment.md), [Files](reference/files.md), [Compatibility](reference/compatibility.md) |
-| Get help | [Common problems](help/problems.md), [Upgrade](help/upgrade.md), [Glossary](help/glossary.md), [What’s new](help/whats-new.md) |
+| See what you gain | [Measured results](gains/measured.md), [Real jobs](gains/examples.md), [With and without Pantheon](gains/compare.md) |
+| Look something up | [Agents](reference/agents.md), [Commands and keys](reference/commands.md), [Skills](reference/skills.md), [Tools](reference/tools.md), [Notices and refusals](reference/messages.md), [Environment variables](reference/environment.md), [Files](reference/files.md), [Compatibility](reference/compatibility.md) |
+| Get help | [Frequent questions](help/questions.md), [What leaves your computer](help/privacy.md), [Common problems](help/problems.md), [Upgrade](help/upgrade.md), [Glossary](help/glossary.md), [What’s new](help/whats-new.md) |
 
 ## Work on Pantheon
 

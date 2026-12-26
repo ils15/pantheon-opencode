@@ -43,7 +43,7 @@ O ponto de entrada padrão para cada servidor abaixo é a única bridge Node:
 `pantheon-resources`, `pantheon-memory`, `pantheon-persistence`,
 `pantheon-code-mode`, `pantheon-vision` ou `all`).
 
-**O registro é manual.** Nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais; adicione a entrada da bridge manualmente na seção de configuração abaixo. Um servidor que você adiciona manualmente é responsabilidade sua: veja [Adicionando um servidor MCP customizado](../MCP.md#adding-a-custom-mcp-server) para o formato da config e [Allowlists por agente](#allowlists-de-permisses-por-agente) para a concessão do lado do agente.
+**O registro é manual.** Nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais; adicione a entrada da bridge manualmente na seção de configuração abaixo. Um servidor que você adiciona manualmente é responsabilidade sua: veja [Adicionando um servidor MCP customizado](../MCP.md#adding-a-custom-mcp-server) para o formato da config e [Allowlists por agente](#allowlists-de-permissões-por-agente) para a concessão do lado do agente.
 
 ---
 

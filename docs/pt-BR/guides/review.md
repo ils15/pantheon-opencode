@@ -41,7 +41,15 @@ Ele corta cada registro até a parte que explica a falha e diz a que área cada 
 
 ## Garanta que ela aconteça
 
-Quando uma mudança mexe em dados gravados, API, acesso ou segredos, o Pantheon avisa `@zeus` para chamar `@themis`. É um aviso, não uma trava. Para ter sempre, escreva no `AGENTS.md` do seu projeto, que todo agente lê:
+Quando uma mudança mexe em dados gravados, API, acesso ou segredos, o Pantheon avisa `@zeus` para chamar `@themis`:
+
+```text
+[Pantheon] REVIEW DUE
+This change touches what a mistake would damage:
+- src/auth/sessions.mjs (access or secrets)
+```
+
+É um aviso, não uma trava. Para ter sempre, escreva no `AGENTS.md` do seu projeto, que todo agente lê:
 
 ```markdown
 Toda mudança em src/auth/ precisa de revisão da @themis antes de ser dada como pronta.
@@ -58,4 +66,4 @@ Quem revisa é `@themis`. Para gastar um pouco menos, `@zeus` pode reler ele mes
 No [nosso teste](../gains/measured.md) os dois acertaram o mesmo tanto, e `self` custou 7% menos, diferença que pode ser acaso. Com um **modelo diferente** para `@themis`, a mudança ganha uma segunda opinião que uma releitura não dá; quanto isso vale, ainda não medimos.
 
 > [!NOTE]
-> Uma revisão feita por um modelo acha muita coisa, não tudo. No que não pode falhar, uma pessoa lê também.
+> Uma revisão feita por um modelo acha muita coisa, não tudo. Nos nossos testes ela [pegou dois defeitos de verdade e deixou passar um](../gains/examples.md#o-que-a-revisão-pegou). No que não pode falhar, uma pessoa lê também.

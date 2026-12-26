@@ -21,7 +21,26 @@ git init && git add . && git commit -m "starting point"
 npm test
 ```
 
-The example's three tests pass. This is where the agents start from.
+The end of the output says that the example's three tests pass:
+
+```text
+# tests 3
+# pass 3
+# fail 0
+```
+
+This is where the agent starts from. See also what the program answers today:
+
+```bash
+node bin/repo-health.mjs
+```
+
+```text
+Pantheon Repo Health Diagnostic
+──────────────────────────────────────
+Score: 100/100 [EXCELLENT]
+Nothing to fix. The repository is healthy!
+```
 
 ## 1. Install and open
 
@@ -62,8 +81,14 @@ When `@zeus` says it is done, look at the change and run the tests yourself:
 ```bash
 git diff
 npm test
-node bin/repo-health.mjs --min 90; echo "exit code: $?"
+node bin/repo-health.mjs --min 100; echo "exit code: $?"
 ```
+
+| Command | What you should see |
+|---|---|
+| `git diff` | The new option in `bin/repo-health.mjs`, and its test |
+| `npm test` | `# pass 4` or more, and `# fail 0` |
+| `--min 100` | `exit code: 1`. The files you have not committed take points off, so the score is below 100. Before the change, the answer was `0`. |
 
 If something is not what you wanted, answer in the same conversation. `@zeus` still has the context.
 

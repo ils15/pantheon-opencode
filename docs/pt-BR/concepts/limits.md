@@ -6,11 +6,19 @@ O Pantheon bloqueia algumas coisas sempre, pergunta em outras e faz o resto sozi
 
 | O quê | Detalhe |
 |---|---|
-| Edição por quem não constrói | `@athena`, `@apollo`, `@themis` e `@iris` não editam seu código, nem pelo terminal. |
+| Edição por quem não constrói | `@athena`, `@apollo`, `@themis` e `@iris` não editam seu código, nem escrevem nele com um comando do terminal. |
 | Dois agentes no mesmo arquivo | Um trabalhador que edita fora dos arquivos dele é recusado. |
 | Mais de quatro ao mesmo tempo | O quinto espera, e o painel diz por quem. |
 | Subagente chamando subagente | Só quem conversa com você distribui trabalho. |
 | Dizer que terminou sem prova | Uma tarefa de um plano só fecha com evidência. Veja [Etapas e provas](steps.md). |
+
+É isto que `@themis` recebe quando tenta mudar um arquivo pelo terminal:
+
+```text
+shell denied: 'themis' may not write src/server/metrics.mjs. Leave the change to the agent that owns the file.
+```
+
+Em português: `@themis` não pode escrever nesse arquivo, e a mudança fica para o agente dono dele. As outras respostas, e o que fazer em cada uma, estão em [Avisos e recusas](../reference/messages.md).
 
 ## Pergunta antes
 
@@ -50,4 +58,5 @@ No painel, `p` pausa: nenhum agente novo começa, e quem está trabalhando termi
 
 - **A revisão de `@themis` é um aviso, não uma trava.** O Pantheon avisa `@zeus` quando uma mudança precisa dela, e ele ainda pode terminar sem. Se importa, peça.
 - **Os limites protegem contra engano, não contra ataque.** Outro programa no seu computador pode mudar os mesmos arquivos.
+- **Um script pode gravar arquivos.** `@themis` roda os seus testes, e o Pantheon não sabe o que há dentro de um script. Se um deles muda o projeto, ele percebe depois e diz quais arquivos.
 - **Suas `permissions` valem mais.** Se você liberar `edit` para `@themis`, ela edita.

@@ -15,7 +15,17 @@ When the command passes, the record says where the information came from:
 - **Seen by Pantheon:** the plugin watched that exact command end well.
 - **Declared by the agent:** the agent said it passed, and nobody else saw it.
 
-If Pantheon saw the command fail, the criterion does not pass, whatever the agent says.
+If Pantheon saw the command fail, the criterion does not pass, whatever the agent says. This is the real answer to an agent that recorded "5 tests pass" when two had failed:
+
+```text
+`npm test` ended with exit code 1, so it does not prove this. Fix it, run it again, and then record the result.
+```
+
+And this is what comes back when it tries to close the step anyway:
+
+```text
+Task "T01" is not done yet: criterion #0 (npm test) not verified.
+```
 
 ## Fixes start from the defect
 

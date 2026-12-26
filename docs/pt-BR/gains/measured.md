@@ -57,7 +57,7 @@ Ele abre um OpenCode de verdade em uma pasta temporária, com um modelo falso. N
 
 ## Os mesmos trabalhos com um modelo de verdade
 
-Na 2.13, `@zeus` passou a fazer o trabalho em vez de distribuir tudo, com `@themis` revisando o que tem risco. Para saber se isso é melhor, escrevemos doze trabalhos que ninguém tinha usado para ajustar os agentes, em Python, Go, TypeScript, Ruby, PHP, SQL, bash e HTML. O resultado de cada um é executado para saber se está certo.
+Na 2.13, `@zeus` passou a fazer o trabalho em vez de distribuir tudo, com `@themis` revisando o que tem risco. Para saber se isso é melhor, escrevemos doze trabalhos que ninguém tinha usado para ajustar os agentes, em Python, Go, TypeScript, Ruby, PHP, SQL, bash e HTML. O resultado de cada um é executado para saber se está certo. [Outros trabalhos parecidos](examples.md) são públicos, com o pedido e as armadilhas.
 
 Com o DeepSeek V4.1 Flash, três vezes cada trabalho:
 

@@ -64,6 +64,7 @@ export const PAGE_MAP = [
     pt: 'O que você ganha',
     pages: [
       ['gains/measured', 'Measured results', 'Resultados medidos'],
+      ['gains/examples', 'Real jobs', 'Trabalhos de verdade'],
       ['gains/compare', 'With and without Pantheon', 'Com e sem o Pantheon'],
     ],
   },
@@ -75,6 +76,7 @@ export const PAGE_MAP = [
       ['reference/commands', 'Commands and keys', 'Comandos e teclas'],
       ['reference/skills', 'Skills', 'Skills'],
       ['reference/tools', 'Tools', 'Ferramentas'],
+      ['reference/messages', 'Notices and refusals', 'Avisos e recusas'],
       ['reference/environment', 'Environment variables', 'Variáveis de ambiente'],
       ['reference/files', 'Files it writes', 'Arquivos que ele grava'],
       ['reference/compatibility', 'Compatibility', 'Compatibilidade'],
@@ -84,6 +86,8 @@ export const PAGE_MAP = [
     en: 'Help',
     pt: 'Ajuda',
     pages: [
+      ['help/questions', 'Frequent questions', 'Perguntas frequentes'],
+      ['help/privacy', 'What leaves your computer', 'O que sai do seu computador'],
       ['help/upgrade', 'Upgrade', 'Atualizar'],
       ['help/problems', 'Common problems', 'Problemas comuns'],
       ['help/glossary', 'Glossary', 'Glossário'],

@@ -6,11 +6,19 @@ Pantheon always blocks some things, asks about others and does the rest alone. T
 
 | What | Detail |
 |---|---|
-| Edits by those who do not build | `@athena`, `@apollo`, `@themis` and `@iris` do not edit your code, not even through the terminal. |
+| Edits by those who do not build | `@athena`, `@apollo`, `@themis` and `@iris` do not edit your code, nor write to it with a terminal command. |
 | Two agents in the same file | A worker that edits outside its own files is refused. |
 | More than four at once | The fifth waits, and the dashboard says for whom. |
 | A subagent calling a subagent | Only the one who talks to you hands out work. |
 | Saying it is done without proof | A task in a plan closes only with evidence. See [Steps and proof](steps.md). |
+
+This is what `@themis` receives when it tries to change a file from the terminal:
+
+```text
+shell denied: 'themis' may not write src/server/metrics.mjs. Leave the change to the agent that owns the file.
+```
+
+The other answers, and what to do about each one, are in [Notices and refusals](../reference/messages.md).
 
 ## Asks first
 
@@ -50,4 +58,5 @@ In the dashboard, `p` pauses: no new agent starts, and the ones working finish t
 
 - **The review by `@themis` is a notice, not a lock.** Pantheon tells `@zeus` when a change needs one, and `@zeus` can still finish without it. If it matters, ask for it.
 - **The limits protect against mistakes, not attacks.** Another program on your computer can change the same files.
+- **A script can write files.** `@themis` runs your tests, and Pantheon does not know what is inside a script. If one changes the project, it notices afterwards and says which files.
 - **Your `permissions` win.** If you allow `edit` for `@themis`, it edits.

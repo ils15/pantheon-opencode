@@ -57,7 +57,7 @@ It opens a real OpenCode in a temporary folder, with a fake model. It costs noth
 
 ## The same jobs with a real model
 
-In 2.13, `@zeus` started doing the work instead of handing all of it out, with `@themis` reviewing what is risky. To know whether that is better, we wrote twelve jobs that nobody had used while adjusting the agents, in Python, Go, TypeScript, Ruby, PHP, SQL, bash and HTML. Each result is run to know whether it is right.
+In 2.13, `@zeus` started doing the work instead of handing all of it out, with `@themis` reviewing what is risky. To know whether that is better, we wrote twelve jobs that nobody had used while adjusting the agents, in Python, Go, TypeScript, Ruby, PHP, SQL, bash and HTML. Each result is run to know whether it is right. [Other jobs like these](examples.md) are public, with the request and the traps.
 
 With DeepSeek V4.1 Flash, three runs of each job:
 

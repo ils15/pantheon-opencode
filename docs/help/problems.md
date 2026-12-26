@@ -25,6 +25,8 @@ It is one of these:
 - **The file belongs to another worker.** The message says whose it is. Wait for it to finish.
 - **A rule of yours denies it.** Look at `permissions` in `opencode.json`.
 
+The exact message, and what to do about it, are in [Notices and refusals](../reference/messages.md).
+
 ## A step does not close
 
 It lacks proof, or another step has to finish first. In the dashboard, page `3`, the reason is below the step.

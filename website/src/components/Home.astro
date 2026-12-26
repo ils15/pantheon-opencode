@@ -24,6 +24,11 @@ const screen = (name: string) => {
   return image.default
 }
 const number = new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en-US')
+const money = new Intl.NumberFormat(lang === 'pt' ? 'pt-BR' : 'en-US', { minimumFractionDigits: 4 })
+const costs = Math.max(...facts.jobs.map(({ cost }) => cost))
+const times = Math.max(...facts.jobs.map(({ seconds }) => seconds))
+const carried = Math.max(...facts.carried.map(({ before }) => before))
+const percent = (value: number, max: number) => `${((value / max) * 100).toFixed(1)}%`
 const install = 'opencode plugin add pantheon-opencode'
 const order = [
   'zeus',
@@ -64,6 +69,10 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
         <a class="primary" href={`${root}start/first-task/`}>{t.start}</a>
         <a href="#path">{t.how}</a>
       </div>
+      <p class="facts">
+        <a href={`${root}help/whats-new/`}>{t.version} {facts.version}</a>
+        {t.factsLine(facts.skills, facts.license)}
+      </p>
     </div>
     <div class="shot">
       <Image
@@ -74,6 +83,48 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
         sizes="58rem"
       />
     </div>
+  </section>
+
+  <section>
+    <h2>{t.jobTitle}</h2>
+    <p class="lead">{t.jobLead}</p>
+    <ol class="request">
+      <li>
+        <h3>{t.job.you}</h3>
+        <blockquote>{t.job.ask}</blockquote>
+      </li>
+      <li>
+        <h3><b>@zeus</b> {t.job.zeus}</h3>
+        <pre class="diff" tabindex="0"><code><span class="file">src/auth/sessions.mjs</span>
+<del>-const DAY = 24 * 60 * 60 * 1000</del>
+<ins>+const IDLE = 30 * 60 * 1000</ins>
+ const SUPPORT = 60 * 60 * 1000</code></pre>
+      </li>
+      <li>
+        <h3>{t.job.told}</h3>
+        <pre tabindex="0"><code>[Pantheon] REVIEW DUE
+This change touches what a mistake would damage:
+- src/auth/sessions.mjs (access or secrets)
+When the work is complete, dispatch @themis before you
+answer the user.</code></pre>
+        <p>{t.job.toldNote}</p>
+      </li>
+      <li>
+        <h3><b>@themis</b> {t.job.themis}</h3>
+        <dl>
+          {
+            t.job.verdicts.map(([verdict, meaning]) => (
+              <div>
+                <dt>{verdict}</dt>
+                <dd>{meaning}</dd>
+              </div>
+            ))
+          }
+        </dl>
+      </li>
+    </ol>
+    <p class="note">{t.jobNote}</p>
+    <p class="more"><a href={`${root}gains/examples/`}>{t.jobMore}</a></p>
   </section>
 
   <section id="path">
@@ -115,7 +166,9 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
                   {edits ? `✓ ${t.yes}` : t.no}
                 </td>
                 <td data-label={t.whoHead[3]} class:list={[{ yes: shell !== 'no' }]}>
-                  {shell === 'yes' ? (
+                  {id === 'themis' ? (
+                    `✓ ${t.checks}`
+                  ) : shell === 'yes' ? (
                     `✓ ${t.yes}`
                   ) : shell === 'no' ? (
                     t.no
@@ -131,34 +184,103 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
         }
       </tbody>
     </table>
+    <h3 class="refused-title">{t.refusedTitle}</h3>
+    <dl class="refused">
+      {
+        t.refused.map(([tried, answer]) => (
+          <div>
+            <dt>{tried}</dt>
+            <dd><code>{answer}</code></dd>
+          </div>
+        ))
+      }
+    </dl>
+    <p class="more"><a href={`${root}reference/messages/`}>{t.refusedMore}</a></p>
   </section>
 
   <section>
-    <h2>{t.gainTitle}</h2>
-    <p class="lead">{t.gainLead}</p>
-    <div class="gains">
+    <h2>{t.resultTitle}</h2>
+    <p class="lead">{t.resultLead}</p>
+    <table class="results">
+      <thead>
+        <tr>{t.resultHead.map((head) => <th scope="col">{head}</th>)}</tr>
+      </thead>
+      <tbody>
+        {
+          facts.jobs.map(({ correct: [right, runs], cost, seconds }, index) => (
+            <tr class:list={{ now: index === 1 }}>
+              <th scope="row">{t.jobs[index]}</th>
+              <td data-label={t.resultHead[1]}>
+                {right} {t.of} {runs}
+              </td>
+              <td data-label={t.resultHead[2]} class="measure">
+                <span class="meter">
+                  <span aria-hidden="true"><i style={`width:${percent(cost, costs)}`} /></span>
+                  <b>US$ {money.format(cost)}</b>
+                </span>
+              </td>
+              <td data-label={t.resultHead[3]} class="measure">
+                <span class="meter">
+                  <span aria-hidden="true"><i style={`width:${percent(seconds, times)}`} /></span>
+                  <b>{seconds} s</b>
+                </span>
+              </td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+    <ul class="limits">
+      {t.resultLimits.map((limit) => <li>{limit}</li>)}
+    </ul>
+    <p class="more"><a href={`${root}gains/measured/`}>{t.resultMore}</a></p>
+  </section>
+
+  <section>
+    <h2>{t.carryTitle}</h2>
+    <p class="lead">{t.carryLead}</p>
+    <div class="carry" style={`--alone:${percent(facts.alone, carried)}`}>
+      <p class="legend" aria-hidden="true">
+        <span class="was">{t.before}</span>
+        <span class="is">{t.after}</span>
+        <span class="ref">{t.alone}: {number.format(facts.alone)}</span>
+      </p>
+      <ul>
+        {
+          facts.carried.map(({ id, before, now }) => (
+            <li>
+              <span class="name">@{id}</span>
+              <span class="track" aria-hidden="true">
+                <i class="was" style={`width:${percent(before, carried)}`} />
+                <i class="is" style={`width:${percent(now, carried)}`} />
+              </span>
+              <span class="values">
+                <span>
+                  <span class="old">{number.format(before)}</span> → {number.format(now)}
+                </span>
+                <b>−{Math.round((1 - now / before) * 100)}%</b>
+              </span>
+            </li>
+          ))
+        }
+      </ul>
+    </div>
+    <p class="note">{t.carryNote}</p>
+  </section>
+
+  <section>
+    <h2>{t.reviewTitle}</h2>
+    <ul class="found">
       {
-        t.gains.map(([what, before, after, less]) => (
-          <figure>
-            <figcaption>
-              <span>{what}</span>
-              <strong>{less}</strong>
-            </figcaption>
-            <div class="bar">
-              <i style="width:100%" />
-              <span>{t.before}</span>
-              <b>{number.format(before)}</b>
-            </div>
-            <div class="bar now">
-              <i style={`width:${((after / before) * 100).toFixed(1)}%`} />
-              <span>{t.after}</span>
-              <b>{number.format(after)}</b>
-            </div>
-          </figure>
+        t.review.map(([what, detail], index) => (
+          <li class:list={{ missed: index === 2 }}>
+            <b>{what}</b>
+            <span>{detail}</span>
+          </li>
         ))
       }
-    </div>
-    <p class="note">{t.gainNote}</p>
+    </ul>
+    <p class="note">{t.reviewNote}</p>
   </section>
 
   <section>
@@ -231,6 +353,7 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
     container-type: inline-size;
     --gap: clamp(4.5rem, 9vw, 7rem);
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--gap);
     color: var(--sl-color-gray-2);
     line-height: 1.6;
@@ -447,56 +570,312 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
     background: none;
   }
 
-  .gains {
-    display: grid;
-    gap: 2.25rem;
-    margin-top: 2rem;
-  }
-  .gains figure,
   .screens figure {
     margin: 0;
   }
-  .gains figcaption {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: baseline;
-    gap: 0 1rem;
-    margin-bottom: 0.75rem;
-    color: var(--sl-color-white);
-  }
-  .gains strong {
-    font-family: var(--pt-display);
-    font-size: 1.5rem;
-    letter-spacing: -0.02em;
-  }
-  .bar {
-    position: relative;
-    display: flex;
-    justify-content: space-between;
-    margin-top: 0.375rem;
-    padding: 0.5rem 0.875rem;
-    border-radius: 7px;
-    overflow: hidden;
+
+  .hero .pitch > .facts {
+    margin-top: 1.25rem;
     font-size: 0.875rem;
-    font-variant-numeric: tabular-nums;
+    color: var(--sl-color-gray-3);
+  }
+  .facts a,
+  .more a {
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--sl-color-text-accent);
+  }
+  .facts a {
+    margin-inline-end: 0.75rem;
+  }
+  .more {
+    margin-top: 1.25rem !important;
+  }
+  .more a {
+    display: inline-block;
+    padding-block: 0.5rem;
+  }
+  :is(.facts, .more) a:hover {
+    text-decoration: underline;
+  }
+
+  /* One request, step by step, on a line. */
+  .request {
+    max-width: 48rem;
+    margin: 2.25rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .request > li {
+    position: relative;
+    padding: 0 0 2rem 2rem;
+    border-inline-start: 2px solid var(--sl-color-gray-5);
+  }
+  .request > li:last-child {
+    padding-bottom: 0;
+    border-color: transparent;
+  }
+  .request > li::before {
+    content: "";
+    position: absolute;
+    inset: 0.4rem auto auto -0.4375rem;
+    width: 0.75rem;
+    height: 0.75rem;
+    border-radius: 50%;
+    background: var(--sl-color-accent);
+    box-shadow: 0 0 0 4px var(--sl-color-bg);
+  }
+  .request > li:nth-child(3)::before {
+    background: var(--pt-you);
+  }
+  .request h3 {
+    font-size: 1.0625rem;
+    font-weight: 700;
+  }
+  .request h3 b {
+    font-weight: 700;
+    color: var(--sl-color-text-accent);
+  }
+  .request blockquote {
+    margin: 0.625rem 0 0;
+    padding: 0;
+    border: 0;
+    font-size: 1.0625rem;
+    color: var(--sl-color-gray-1);
+  }
+  .request li > p {
+    margin-top: 0.75rem;
+    font-size: 0.9375rem;
+  }
+  .home pre {
+    margin: 0.75rem 0 0;
+    padding: 0.875rem 1rem;
+    border: 0;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-size: 0.8125rem;
+    line-height: 1.65;
     background: var(--pt-raised);
   }
-  .bar i {
-    position: absolute;
-    inset: 0 auto 0 0;
-    background: var(--sl-color-gray-5);
+  .home pre code {
+    font-family: var(--__sl-font-mono);
+    color: var(--sl-color-gray-1);
+    background: none;
   }
-  .bar.now i {
-    background: #5b46e5;
+  .diff .file {
+    color: var(--sl-color-gray-3);
   }
-  .bar :is(span, b) {
-    position: relative;
-    font-weight: 500;
+  .diff :is(ins, del) {
+    text-decoration: none;
+  }
+  .diff ins {
+    color: var(--pt-yes);
+  }
+  .diff del {
+    color: var(--sl-color-gray-3);
+  }
+  .request dl {
+    margin: 0.75rem 0 0;
+    font-size: 0.9375rem;
+  }
+  .request dl div {
+    display: grid;
+    gap: 0 1rem;
+    padding-block: 0.375rem;
+  }
+  .request dt {
+    font-family: var(--__sl-font-mono);
+    font-size: 0.8125rem;
+    line-height: 1.8;
     color: var(--sl-color-white);
   }
-  .bar.now span {
-    color: #ffffff;
+  .request dd {
+    margin: 0;
+  }
+
+  .refused-title {
+    margin-top: 2.75rem !important;
+    font-size: 1.1875rem;
+    font-weight: 700;
+  }
+  .refused {
+    margin: 0.75rem 0 0;
+  }
+  .refused div {
+    display: grid;
+    gap: 0.375rem 1.5rem;
+    padding-block: 0.875rem;
+    border-bottom: 1px solid var(--sl-color-hairline);
+    font-size: 0.9375rem;
+  }
+  .refused dt {
+    color: var(--sl-color-white);
+  }
+  .refused dd {
+    margin: 0;
+  }
+  .refused code {
+    font-family: var(--__sl-font-mono);
+    font-size: 0.8125rem;
+    overflow-wrap: anywhere;
+    color: var(--sl-color-gray-2);
+    background: none;
+  }
+
+  .results {
+    width: 100%;
+    margin-top: 1.75rem;
+    border-collapse: collapse;
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .results :is(th, td) {
+    padding: 0.8125rem 1.25rem 0.8125rem 0;
+    border-bottom: 1px solid var(--sl-color-hairline);
+    text-align: start;
+    font-weight: 400;
+    vertical-align: middle;
+  }
+  .results thead th {
+    font-size: 0.8125rem;
+    color: var(--sl-color-gray-3);
+  }
+  .results tr.now :is(th, b, td) {
+    font-weight: 650;
+    color: var(--sl-color-white);
+  }
+  .measure {
+    width: 27%;
+  }
+  .meter {
+    display: grid;
+    grid-template-columns: 1fr 5.75rem;
+    align-items: center;
+    gap: 0.625rem;
+  }
+  .meter i {
+    display: block;
+    height: 0.75rem;
+    border-radius: 0 4px 4px 0;
+    background: var(--sl-color-gray-4);
+  }
+  .now .meter i {
+    background: var(--sl-color-accent);
+  }
+  .meter b {
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .limits {
+    max-width: 44rem;
+    margin: 1.5rem 0 0;
+    padding-inline-start: 1.125rem;
+    font-size: 0.9375rem;
+  }
+  .limits li {
+    padding-block: 0.1875rem;
+  }
+
+  .carry {
+    margin-top: 1.75rem;
+  }
+  .carry ul {
+    margin: 1rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .carry li {
+    display: grid;
+    grid-template-columns: 6rem 1fr 11.5rem;
+    align-items: center;
+    gap: 0 1rem;
+    font-size: 0.9375rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .carry .name {
+    font-weight: 600;
+    color: var(--sl-color-white);
+  }
+  .track {
+    position: relative;
+    height: 2.5rem;
+  }
+  .track i {
+    position: absolute;
+    left: 0;
+    height: 0.625rem;
+    border-radius: 0 4px 4px 0;
+  }
+  .track .was {
+    top: 0.5625rem;
+    background: var(--sl-color-gray-4);
+  }
+  .track .is {
+    top: 1.3125rem;
+    background: var(--sl-color-accent);
+  }
+  .track::after {
+    content: "";
+    position: absolute;
+    inset: 0 auto 0 var(--alone);
+    border-inline-start: 1px dashed var(--sl-color-gray-3);
+  }
+  .values {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+  .values .old {
+    color: var(--sl-color-gray-3);
+  }
+  .values b {
+    font-weight: 650;
+    color: var(--sl-color-white);
+  }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.25rem;
+    font-size: 0.8125rem;
+  }
+  .legend span::before {
+    content: "";
+    display: inline-block;
+    width: 1rem;
+    height: 0.625rem;
+    margin-inline-end: 0.4375rem;
+    border-radius: 2px;
+    background: var(--sl-color-gray-4);
+  }
+  .legend .is::before {
+    background: var(--sl-color-accent);
+  }
+  .legend .ref::before {
+    width: 0;
+    height: 0.875rem;
+    border-inline-start: 1px dashed var(--sl-color-gray-3);
+    border-radius: 0;
+    background: none;
+    vertical-align: -0.125rem;
+  }
+
+  .found {
+    margin: 1.5rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .found li {
+    display: grid;
+    gap: 0.125rem 1.5rem;
+    padding-block: 1rem;
+    border-top: 1px solid var(--sl-color-hairline);
+  }
+  .found b {
+    font-weight: 650;
+    color: var(--pt-yes);
+  }
+  .found .missed b {
+    color: var(--pt-you);
   }
 
   .screens {
@@ -563,6 +942,49 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
   }
 
   @media (max-width: 39.99rem) {
+    .home pre {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .results thead {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+    .results tr {
+      display: grid;
+      padding-block: 0.875rem;
+      border-bottom: 1px solid var(--sl-color-hairline);
+    }
+    .results :is(th, td) {
+      width: auto;
+      padding: 0;
+      border: 0;
+    }
+    .results th {
+      font-weight: 600;
+      color: var(--sl-color-white);
+    }
+    .results td {
+      display: grid;
+      grid-template-columns: 7.5rem 1fr;
+      align-items: center;
+      margin-top: 0.375rem;
+      font-size: 0.875rem;
+    }
+    .results td::before {
+      content: attr(data-label);
+      font-weight: 400;
+      line-height: 1.3;
+      color: var(--sl-color-gray-3);
+    }
+    .carry li {
+      grid-template-columns: 1fr auto;
+      margin-top: 0.75rem;
+    }
+    .carry .track {
+      grid-row: 2;
+      grid-column: 1 / -1;
+    }
     .who thead {
       position: absolute;
       clip-path: inset(50%);
@@ -583,6 +1005,7 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
     .who td:not(.job) {
       margin-top: 0.375rem;
       font-size: 0.875rem;
+      white-space: normal;
     }
     .who td[data-label]::before {
       content: attr(data-label) ': ';
@@ -600,9 +1023,14 @@ const next = t.next.filter(([, slug]) => preview || pages.has(slug))
     .next li {
       grid-template-columns: 17rem 1fr;
     }
-    .gains {
-      grid-template-columns: 1fr 1fr;
-      gap: 3rem;
+    .found li {
+      grid-template-columns: 9rem 1fr;
+    }
+    .refused div {
+      grid-template-columns: 19rem 1fr;
+    }
+    .request dl div {
+      grid-template-columns: 11.5rem 1fr;
     }
     .screens {
       grid-template-columns: 1.2fr 1fr;

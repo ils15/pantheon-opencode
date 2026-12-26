@@ -97,6 +97,6 @@ O `npm publish` retorna antes de o registro servir o documento da nova versão. 
 
 Quando o workflow de release falhar **depois** de a tag e o GitHub Release já existirem:
 
-1. Antes de diagnosticar falha de autenticação, trate a publicação como possivelmente assíncrona: faça polling de `npm view pantheon-opencode@<ver> version` por ~10 min (ver [Propagação no registro npm](#propagao-no-registro-npm)).
+1. Antes de diagnosticar falha de autenticação, trate a publicação como possivelmente assíncrona: faça polling de `npm view pantheon-opencode@<ver> version` por ~10 min (ver [Propagação no registro npm](#propagação-no-registro-npm)).
 2. Só investigue credenciais se a versão continuar ausente após essa janela, confirmando antes o estado pré-execução (`git tag`, GitHub Release, versão no npm).
 3. Corrija por dispatch (recovery beta ou patch seguinte); nunca mova/recrie tags, nunca `npm unpublish`.

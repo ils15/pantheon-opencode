@@ -20,11 +20,11 @@ export function checkRepoHealth(targetDir = process.cwd()) {
     }).trim()
     if (gitStatus.length > 0) {
       const changedFiles = gitStatus.split('\n').length
-      issues.push(`Aviso: ${changedFiles} arquivo(s) modificados ou não rastreados no Git`)
+      issues.push(`Warning: ${changedFiles} file(s) changed or not tracked in Git`)
       score -= Math.min(20, changedFiles * 5)
     }
   } catch {
-    issues.push('Alerta: Diretório não é um repositório Git válido')
+    issues.push('Alert: this folder is not a Git repository')
     score -= 40
   }
 
@@ -34,30 +34,30 @@ export function checkRepoHealth(targetDir = process.cwd()) {
     try {
       const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
       if (!pkg.scripts?.test) {
-        issues.push('Aviso: package.json não define o script "test"')
+        issues.push('Warning: package.json has no "test" script')
         score -= 15
       }
       if (!pkg.description || pkg.description.trim() === '') {
-        issues.push('Aviso: package.json não possui descrição')
+        issues.push('Warning: package.json has no description')
         score -= 5
       }
     } catch {
-      issues.push('Erro: package.json possui sintaxe JSON inválida')
+      issues.push('Error: package.json is not valid JSON')
       score -= 30
     }
   } else {
-    issues.push('Aviso: package.json não encontrado na raiz')
+    issues.push('Warning: there is no package.json')
     score -= 20
   }
 
   // 3. README check
   if (!existsSync(join(targetDir, 'README.md'))) {
-    issues.push('Aviso: README.md não encontrado')
+    issues.push('Warning: there is no README.md')
     score -= 15
   }
 
   const finalScore = Math.max(0, score)
-  const status = finalScore >= 80 ? 'EXCELENTE' : finalScore >= 50 ? 'REGULAR' : 'CRÍTICO'
+  const status = finalScore >= 80 ? 'EXCELLENT' : finalScore >= 50 ? 'FAIR' : 'CRITICAL'
 
   return {
     score: finalScore,
@@ -74,13 +74,13 @@ if (process.argv[1]?.endsWith('repo-health.mjs')) {
   if (isJson) {
     console.log(JSON.stringify(result, null, 2))
   } else {
-    console.log('\n🏥 Pantheon Repo Health Diagnostic')
+    console.log('\nPantheon Repo Health Diagnostic')
     console.log('──────────────────────────────────────')
-    console.log(`Pontuação Geral: ${result.score}/100 [${result.status}]`)
+    console.log(`Score: ${result.score}/100 [${result.status}]`)
     if (result.issues.length === 0) {
-      console.log('✅ Nenhuma inconsistência encontrada. Repositório saudável!')
+      console.log('Nothing to fix. The repository is healthy!')
     } else {
-      console.log('\nApontamentos:')
+      console.log('\nTo fix:')
       for (const issue of result.issues) {
         console.log(`  • ${issue}`)
       }

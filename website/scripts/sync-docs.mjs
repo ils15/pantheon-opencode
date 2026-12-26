@@ -11,10 +11,11 @@
  *   - pictures keep pointing at docs/assets, so none is copied into git.
  *
  * It also writes src/data/facts.json, the facts the home page shows: the
- * version, the published pages and what each agent may do, read from the agents'
- * own definitions. A wiki page with a broken link fails the build.
+ * version, the published pages, what each agent may do, read from the agents'
+ * own definitions, and the measured numbers, read from docs/gains/measured.md.
+ * A wiki page with a broken link fails the build.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DOCS, publishedSlugs, sources } from './page-map.mjs'
@@ -111,8 +112,45 @@ for (const slug of slugs) {
 const roster = JSON.parse(readFileSync(join(REPO, 'src/agents/roster.json'), 'utf8'))
 const shell = (value) =>
   value === 'deny' ? 'no' : typeof value === 'string' ? 'yes' : Object.keys(value).join(', ')
+
+/** The rows of the table under a heading of the measured results, as cells. */
+const measured = readFileSync(join(DOCS, 'gains', 'measured.md'), 'utf8')
+function rows(heading) {
+  const section = measured.split(/^## /m).find((part) => part.startsWith(`${heading}\n`)) ?? ''
+  return section
+    .split('\n')
+    .filter((line) => line.startsWith('|'))
+    .slice(2) // the head and the line under it
+    .map((line) =>
+      line
+        .split('|')
+        .slice(1, -1)
+        .map((cell) => cell.trim()),
+    )
+}
+const number = (cell) => Number(/[\d.,]*\d/.exec(cell)?.[0].replaceAll(',', ''))
+const carried = rows('What each agent carries').map(([agent, before, now]) => ({
+  id: /`@(\w+)`/.exec(agent)[1],
+  before: number(before),
+  now: number(now),
+}))
+const jobs = rows('The same jobs with a real model').map(([, correct, cost, time]) => ({
+  correct: correct.split(' of ').map(Number),
+  cost: number(cost),
+  seconds: number(time),
+}))
+const alone = number(/OpenCode without Pantheon sends ([\d,]+) tokens/.exec(measured)?.[1] ?? '')
+if (carried.length !== 8 || jobs.length !== 4)
+  throw new Error('docs/gains/measured.md: the tables the home page shows have changed')
+
+const manifest = JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8'))
 const facts = {
-  version: JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version,
+  version: manifest.version,
+  license: manifest.license,
+  skills: readdirSync(join(REPO, 'src', 'skills')).filter((name) => !name.includes('.')).length,
+  carried,
+  alone,
+  jobs,
   pages: slugs,
   agents: Object.fromEntries(
     Object.entries(roster.agents).map(([id, { permission }]) => [
