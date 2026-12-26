@@ -324,7 +324,7 @@ var PantheonBus = class {
    * Wait asynchronously for a specific event matching a predicate, with an optional timeout.
    */
   waitFor(event, predicate, timeoutMs = 3e4) {
-    return new Promise((resolve34, reject) => {
+    return new Promise((resolve35, reject) => {
       let timer = null;
       let unsubscribe = null;
       if (timeoutMs > 0 && Number.isFinite(timeoutMs)) {
@@ -338,7 +338,7 @@ var PantheonBus = class {
           if (predicate(payload)) {
             if (timer) clearTimeout(timer);
             unsubscribe?.();
-            resolve34(payload);
+            resolve35(payload);
           }
         } catch (err) {
           if (timer) clearTimeout(timer);
@@ -982,7 +982,7 @@ function isAborted(signal) {
   }
 }
 function sleep(ms, signal) {
-  return new Promise((resolve34) => {
+  return new Promise((resolve35) => {
     let settled = false;
     let timer;
     const finish = () => {
@@ -990,7 +990,7 @@ function sleep(ms, signal) {
       settled = true;
       if (timer !== void 0) clearTimeout(timer);
       signal?.removeEventListener?.("abort", finish);
-      resolve34();
+      resolve35();
     };
     timer = setTimeout(finish, ms);
     try {
@@ -7798,7 +7798,7 @@ function planMergeCheck(ledger, stepKey, baseHead, env = process.env) {
   };
 }
 function runProcess(argv, cwd, timeoutMs) {
-  return new Promise((resolve34) => {
+  return new Promise((resolve35) => {
     let output = "";
     let timedOut = false;
     const [bin = "", ...args] = argv;
@@ -7826,11 +7826,11 @@ function runProcess(argv, cwd, timeoutMs) {
     }, timeoutMs);
     child.once("error", (error) => {
       clearTimeout(timer);
-      resolve34({ exitCode: null, output, timedOut, startError: error.message });
+      resolve35({ exitCode: null, output, timedOut, startError: error.message });
     });
     child.once("close", (exitCode) => {
       clearTimeout(timer);
-      resolve34({ exitCode, output, timedOut });
+      resolve35({ exitCode, output, timedOut });
     });
   });
 }
@@ -8397,7 +8397,7 @@ var MergeLockError = class extends Error {
   }
 };
 function sleepMs(ms) {
-  return new Promise((resolve34) => setTimeout(resolve34, ms));
+  return new Promise((resolve35) => setTimeout(resolve35, ms));
 }
 function mergeLockToken(path5) {
   try {
@@ -9660,7 +9660,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 function spawnAsync(cmd, args, options = {}) {
   const { timeout, stdio = ["ignore", "pipe", "pipe"] } = options;
-  return new Promise((resolve34) => {
+  return new Promise((resolve35) => {
     let settled = false;
     let stdout = "";
     let stderr = "";
@@ -9669,7 +9669,7 @@ function spawnAsync(cmd, args, options = {}) {
       if (settled) return;
       settled = true;
       if (timer !== void 0) clearTimeout(timer);
-      resolve34(result);
+      resolve35(result);
     };
     let child;
     try {
@@ -10800,8 +10800,8 @@ async function runAtomicStepSubSession(input) {
       let timerId;
       const turnOutcome = await Promise.race([
         runTurn(),
-        new Promise((resolve34) => {
-          timerId = setTimeout(() => resolve34("timeout"), remainingMs);
+        new Promise((resolve35) => {
+          timerId = setTimeout(() => resolve35("timeout"), remainingMs);
           if (typeof timerId === "object" && "unref" in timerId) timerId.unref();
         })
       ]).finally(() => {
@@ -11630,7 +11630,7 @@ ${d.patch || "(empty diff)"}`)
               (target) => parseVerifierVerdict(transcript ?? [], target.branch) !== void 0
             );
             if (allHaveVerdict) break;
-            await new Promise((resolve34) => setTimeout(resolve34, delayMs));
+            await new Promise((resolve35) => setTimeout(resolve35, delayMs));
             const next = await readSessionTranscript(input.sessionDomain, verifierSessionId);
             if (Array.isArray(next) && next.length > (transcript?.length ?? 0)) transcript = next;
           }
@@ -23655,11 +23655,42 @@ function resolveV2SandboxConfig(options) {
   return resolveSandboxConfig(raw);
 }
 
+// src/pantheon/git-exclude.ts
+import { execFile as execFile7 } from "node:child_process";
+import { appendFile as appendFile3, mkdir as mkdir3, readFile as readFile2 } from "node:fs/promises";
+import { dirname as dirname17, resolve as resolve24 } from "node:path";
+var RULE = ".pantheon/";
+function git2(cwd, args) {
+  return new Promise((done) => {
+    execFile7("git", [...args], { cwd, timeout: 5e3 }, (error, stdout) => {
+      const code = error ? typeof error.code === "number" ? error.code : -1 : 0;
+      done({ code, out: String(stdout).trim() });
+    });
+  });
+}
+async function keepPantheonOutOfGit(root) {
+  const ignored = await git2(root, ["check-ignore", "-q", `${RULE}ledger/step-ledger.json`]);
+  if (ignored.code !== 1) return false;
+  const tracked = await git2(root, ["ls-files", "--", RULE]);
+  if (tracked.code !== 0 || tracked.out !== "") return false;
+  const located = await git2(root, ["rev-parse", "--git-path", "info/exclude"]);
+  if (located.code !== 0 || located.out === "") return false;
+  const file = resolve24(root, located.out);
+  const current = await readFile2(file, "utf8").catch(() => "");
+  if (current.split(/\r?\n/).includes(RULE)) return false;
+  await mkdir3(dirname17(file), { recursive: true });
+  const gap = current === "" || current.endsWith("\n") ? "" : "\n";
+  await appendFile3(file, `${gap}# Pantheon's plans, memories and logs
+${RULE}
+`, "utf8");
+  return true;
+}
+
 // src/pantheon/gui-rpc-bridge.ts
 var import_paths = __toESM(require_paths(), 1);
 import { constants as constants3, existsSync as existsSync27, realpathSync as realpathSync14 } from "node:fs";
 import { open as open2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute12, join as join28, relative as relative10, resolve as resolve24, sep as sep13 } from "node:path";
+import { isAbsolute as isAbsolute12, join as join28, relative as relative10, resolve as resolve25, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 var GUI_RPC_ID = "pantheon.bridge";
 var GUI_RPC_METHODS = Object.freeze([
@@ -24084,7 +24115,7 @@ function parseArtifactPath(value) {
 async function readArtifactFromWorkspace(workspaceDir, relativePath) {
   let workspaceReal;
   try {
-    workspaceReal = realpathSync14(resolve24(workspaceDir));
+    workspaceReal = realpathSync14(resolve25(workspaceDir));
   } catch (error) {
     if (isErrno(error, "ENOENT") || isErrno(error, "ENOTDIR")) {
       return { ok: false, status: 500, error: "workspace_unavailable" };
@@ -24431,7 +24462,7 @@ function rpcRegisterFromContext(context) {
   }
 }
 function normalizeWorkspaceKey2(workspaceDir) {
-  const normalized = resolve24(workspaceDir.trim());
+  const normalized = resolve25(workspaceDir.trim());
   return process.platform === "win32" ? normalized.toLowerCase() : normalized;
 }
 var activeRegistrations = /* @__PURE__ */ new Map();
@@ -24733,12 +24764,12 @@ function formatterApplies(tool, input) {
 
 // src/pantheon/host-automations-bridge.ts
 import { createHash as createHash15 } from "node:crypto";
-import { resolve as resolve26 } from "node:path";
+import { resolve as resolve27 } from "node:path";
 
 // src/pantheon/schedule-store.ts
 import { randomUUID as randomUUID8 } from "node:crypto";
 import { existsSync as existsSync28, mkdirSync as mkdirSync18, readFileSync as readFileSync26, renameSync as renameSync8, rmSync as rmSync7, writeFileSync as writeFileSync12 } from "node:fs";
-import { dirname as dirname17, join as join30, resolve as resolve25 } from "node:path";
+import { dirname as dirname18, join as join30, resolve as resolve26 } from "node:path";
 var SCHEDULES_SCHEMA_VERSION = 1;
 var ScheduleStoreCorruptError = class extends Error {
   constructor(message) {
@@ -24751,12 +24782,12 @@ var ScheduleStore = class {
   filePath;
   constructor(options = {}) {
     if (options.filePath !== void 0 && options.filePath !== "") {
-      this.filePath = resolve25(options.filePath);
+      this.filePath = resolve26(options.filePath);
     } else if (process.env.PANTHEON_SCHEDULES_FILE) {
-      this.filePath = resolve25(process.env.PANTHEON_SCHEDULES_FILE);
+      this.filePath = resolve26(process.env.PANTHEON_SCHEDULES_FILE);
     } else {
       const workspace = options.workspaceDir ?? process.cwd();
-      this.filePath = join30(resolve25(workspace), ".pantheon", "schedules.json");
+      this.filePath = join30(resolve26(workspace), ".pantheon", "schedules.json");
     }
   }
   load() {
@@ -24794,7 +24825,7 @@ var ScheduleStore = class {
   }
   /** Atomic persist: same-directory temp file + rename (crash-safe). */
   saveAll(schedules) {
-    const dir = dirname17(this.filePath);
+    const dir = dirname18(this.filePath);
     mkdirSync18(dir, { recursive: true });
     const tmpPath = join30(dir, `.schedules.json.tmp-${process.pid}-${randomUUID8()}`);
     try {
@@ -25279,7 +25310,7 @@ function resolveWorkspaceScope(context, workspaceDir) {
     projectID = void 0;
   }
   return {
-    workspaceDir: resolve26(workspaceDir ?? process.cwd()),
+    workspaceDir: resolve27(workspaceDir ?? process.cwd()),
     ...projectID !== void 0 ? { projectID } : {}
   };
 }
@@ -25287,7 +25318,7 @@ function hostItemInScope(item, scope) {
   if (item.directory !== void 0) {
     let resolved;
     try {
-      resolved = resolve26(item.directory);
+      resolved = resolve27(item.directory);
     } catch {
       return false;
     }
@@ -27216,11 +27247,11 @@ async function runGatedNativeJevCall(params) {
   const dbPath = resolveLocalDecisionBudgetDbPath();
   const ledger = openLocalDecisionBudgetLedger({ dbPath });
   try {
-    const resolve34 = () => resolveNativeJevRoute(config, (provider, model) => ledger.canReserve(provider, model));
-    let selection = resolve34();
+    const resolve35 = () => resolveNativeJevRoute(config, (provider, model) => ledger.canReserve(provider, model));
+    let selection = resolve35();
     if (!selection.ok && FIRST_USE_REASONS.has(selection.reasonCode)) {
       prepareBudget(ledger, dbPath, config);
-      selection = resolve34();
+      selection = resolve35();
     }
     if (!selection.ok) {
       const hint = BUDGET_HINTS[selection.reasonCode];
@@ -28332,12 +28363,12 @@ function describeSwitch(change) {
 // src/pantheon/native-vision.ts
 import { lookup as dnsLookup } from "node:dns/promises";
 import { existsSync as existsSync30 } from "node:fs";
-import { readFile as readFile3 } from "node:fs/promises";
+import { readFile as readFile4 } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
 import { isIP } from "node:net";
 import { homedir as homedir10 } from "node:os";
-import { join as join35, resolve as resolve27 } from "node:path";
+import { join as join35, resolve as resolve28 } from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
 // src/pantheon/session-guard.ts
@@ -28358,7 +28389,7 @@ import {
   unlinkSync as unlinkSync6,
   writeFileSync as writeFileSync13
 } from "node:fs";
-import { readFile as readFile2, unlink } from "node:fs/promises";
+import { readFile as readFile3, unlink } from "node:fs/promises";
 import { homedir as homedir9, tmpdir as tmpdir3 } from "node:os";
 import { join as join34 } from "node:path";
 var TEMP_DIR_NAME = "pantheon-vision";
@@ -28629,7 +28660,7 @@ async function readV2CredentialToken(providerIDs, stateDir, env) {
 }
 async function readOpencodeAuthToken(providerIDs, statePath, env = process.env) {
   const stateDir = statePath ?? defaultAuthStateDir();
-  const raw = await readFile2(join34(stateDir, "auth.json"), "utf8").catch(() => null);
+  const raw = await readFile3(join34(stateDir, "auth.json"), "utf8").catch(() => null);
   if (raw !== null) {
     let auth = null;
     try {
@@ -29124,7 +29155,7 @@ async function configuredVisionModel(directory) {
   ];
   for (const path5 of paths) {
     try {
-      const parsed = JSON.parse(await readFile3(path5, "utf8"));
+      const parsed = JSON.parse(await readFile4(path5, "utf8"));
       if (typeof parsed.visionModel === "string" && parsed.visionModel.trim()) {
         return parsed.visionModel.trim();
       }
@@ -29287,11 +29318,11 @@ async function imageAttachment(value, directory, signal) {
     throw new Error("only file, HTTP, HTTPS, and base64 image sources are supported");
   } else {
     const expanded = source.startsWith("~/") ? join35(homedir10(), source.slice(2)) : source;
-    localPath = resolve27(directory, expanded);
+    localPath = resolve28(directory, expanded);
   }
   let bytes;
   try {
-    bytes = await readFile3(localPath, signal ? { signal } : void 0);
+    bytes = await readFile4(localPath, signal ? { signal } : void 0);
   } catch (error) {
     if (error?.code === "ENOENT") {
       throw new Error(
@@ -29528,12 +29559,12 @@ function evaluateReproductionGate(params) {
 }
 
 // src/pantheon/review-due.ts
-import { execFile as execFile8 } from "node:child_process";
+import { execFile as execFile9 } from "node:child_process";
 import { readFileSync as readFileSync31 } from "node:fs";
 import { join as join37 } from "node:path";
 
 // src/pantheon/shell-tree-watch.ts
-import { execFile as execFile7 } from "node:child_process";
+import { execFile as execFile8 } from "node:child_process";
 import { lstatSync as lstatSync7 } from "node:fs";
 import { join as join36 } from "node:path";
 var STATUS_TIMEOUT_MS = 2e3;
@@ -29541,7 +29572,7 @@ var MAX_PENDING = 64;
 var MAX_LISTED = 10;
 function gitStatus(cwd) {
   return new Promise((done) => {
-    execFile7(
+    execFile8(
       "git",
       ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall", "--no-renames"],
       { cwd, timeout: STATUS_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
@@ -29701,9 +29732,9 @@ function filesDueForReview(files) {
   }
   return flags;
 }
-function git2(cwd, args) {
+function git3(cwd, args) {
   return new Promise((done) => {
-    execFile8(
+    execFile9(
       "git",
       ["--no-optional-locks", ...args],
       { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_DIFF_BYTES },
@@ -29713,7 +29744,7 @@ function git2(cwd, args) {
 }
 async function readBaseline(rootDir) {
   const [head, files] = await Promise.all([
-    git2(rootDir, ["rev-parse", "--verify", "HEAD"]),
+    git3(rootDir, ["rev-parse", "--verify", "HEAD"]),
     snapshot(rootDir)
   ]);
   return head === void 0 || files === void 0 ? void 0 : { rootDir, head: head.trim(), files };
@@ -29721,14 +29752,14 @@ async function readBaseline(rootDir) {
 async function changedSince(base, context = 0) {
   const now = await snapshot(base.rootDir);
   if (now === void 0) return [];
-  const committed = await git2(base.rootDir, ["diff", "--name-only", "-z", base.head, "HEAD"]);
+  const committed = await git3(base.rootDir, ["diff", "--name-only", "-z", base.head, "HEAD"]);
   const paths = /* @__PURE__ */ new Set([
     ...changedPaths(base.files, now),
     ...(committed ?? "").split("\0").filter(Boolean)
   ]);
   return Promise.all(
     [...paths].map(async (path5) => {
-      const diff = await git2(base.rootDir, [
+      const diff = await git3(base.rootDir, [
         "diff",
         "--no-ext-diff",
         `--unified=${context}`,
@@ -30003,7 +30034,7 @@ function runHook(script, payload, opts = {}) {
       timedOut: false
     });
   }
-  return new Promise((resolve34) => {
+  return new Promise((resolve35) => {
     const stdoutBuf = { value: "" };
     const stderrBuf = { value: "" };
     let settled = false;
@@ -30013,7 +30044,7 @@ function runHook(script, payload, opts = {}) {
       if (!settled) {
         settled = true;
         if (timeoutHandle !== void 0) clearTimeout(timeoutHandle);
-        resolve34(result);
+        resolve35(result);
       }
     };
     const spawnOpts = {
@@ -30275,7 +30306,7 @@ function createV2ShellHooks(options = {}) {
 
 // src/pantheon/shell-role-guard.ts
 import { tmpdir as tmpdir4 } from "node:os";
-import { isAbsolute as isAbsolute13, relative as relative11, resolve as resolve28, sep as sep14 } from "node:path";
+import { isAbsolute as isAbsolute13, relative as relative11, resolve as resolve29, sep as sep14 } from "node:path";
 
 // src/pantheon/shell-write-guard.ts
 var REDIR_PREFIXES = ["1>>", "2>>", "&>>", "1>", "2>", "&>", ">>", ">|", "<>", ">"];
@@ -30719,9 +30750,9 @@ function insideTemp(path5) {
 }
 function startingDirectory(baseDir, workdir, command) {
   const dir = typeof workdir === "string" && workdir.trim() !== "" ? workdir : ".";
-  const base = resolve28(baseDir, dir);
+  const base = resolve29(baseDir, dir);
   const [first] = listShellCommands(command);
-  return first?.[0] === "cd" && first[1] !== void 0 ? resolve28(base, first[1]) : base;
+  return first?.[0] === "cd" && first[1] !== void 0 ? resolve29(base, first[1]) : base;
 }
 async function assertRoleShellCall(options) {
   const { agent, command, baseDir, context, gate } = options;
@@ -30731,7 +30762,7 @@ async function assertRoleShellCall(options) {
     if (denial !== void 0) throw new Error(denial);
   }
   const start = startingDirectory(baseDir, options.workdir, command);
-  const files = extractShellWriteTargets(command).map((target) => resolve28(start, target)).filter((path5) => !insideTemp(path5) && !path5.startsWith("/dev/"));
+  const files = extractShellWriteTargets(command).map((target) => resolve29(start, target)).filter((path5) => !insideTemp(path5) && !path5.startsWith("/dev/"));
   if (files.length === 0) return;
   try {
     await gate(context, baseDir, files);
@@ -31186,13 +31217,13 @@ import {
   writeFileSync as writeFileSync14
 } from "node:fs";
 import { homedir as homedir11 } from "node:os";
-import { join as join39, resolve as resolve30, sep as sep15 } from "node:path";
+import { join as join39, resolve as resolve31, sep as sep15 } from "node:path";
 
 // scripts/stack-detector.mjs
 import { existsSync as existsSync31, readFileSync as readFileSync32 } from "node:fs";
-import { join as join38, resolve as resolve29 } from "node:path";
+import { join as join38, resolve as resolve30 } from "node:path";
 function detectRepositoryStacks(workspaceDir) {
-  const root = resolve29(workspaceDir);
+  const root = resolve30(workspaceDir);
   const stacks = [];
   const suggestedSpecialists = [];
   const suggestedDocs = /* @__PURE__ */ new Set();
@@ -31362,7 +31393,7 @@ function formatAgentPath(scope, agentsDir, fileName) {
   return scope === "global" ? join39(agentsDir, fileName) : `.opencode/agents/${fileName}`;
 }
 function resolveConfinedAgentFile(agentsDir, name) {
-  const filePath = resolve30(agentsDir, `${name}.md`);
+  const filePath = resolve31(agentsDir, `${name}.md`);
   const prefix = agentsDir.endsWith(sep15) ? agentsDir : `${agentsDir}${sep15}`;
   if (!filePath.startsWith(prefix)) {
     throw new Error("Path traversal denied: agent file escapes .opencode/agents");
@@ -31750,10 +31781,10 @@ import { readFileSync as readFileSync34, realpathSync as realpathSync16, writeFi
 import { extname as extname4, join as join41, relative as relative13 } from "node:path";
 
 // src/pantheon/source-files.ts
-import { execFile as execFile9 } from "node:child_process";
+import { execFile as execFile10 } from "node:child_process";
 import { lstatSync as lstatSync8 } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
-import { extname as extname3, join as join40, relative as relative12, resolve as resolve31 } from "node:path";
+import { extname as extname3, join as join40, relative as relative12, resolve as resolve32 } from "node:path";
 var SKIPPED_DIRS = /* @__PURE__ */ new Set([
   "node_modules",
   "dist",
@@ -31772,9 +31803,9 @@ function createHostBreaks() {
     since = performance.now();
   };
 }
-function git3(root, args) {
+function git4(root, args) {
   return new Promise((done) => {
-    execFile9(
+    execFile10(
       "git",
       ["--literal-pathspecs", "ls-files", "-z", ...args],
       { cwd: root, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } },
@@ -31784,8 +31815,8 @@ function git3(root, args) {
 }
 async function gitFiles(root, scope) {
   const [tracked, added] = await Promise.all([
-    git3(root, ["--cached", "--recurse-submodules", "--", scope]),
-    git3(root, ["--others", "--exclude-standard", "--", scope])
+    git4(root, ["--cached", "--recurse-submodules", "--", scope]),
+    git4(root, ["--others", "--exclude-standard", "--", scope])
   ]);
   if (!tracked || !added) return void 0;
   const files = /* @__PURE__ */ new Set([...tracked, ...added]);
@@ -31793,7 +31824,7 @@ async function gitFiles(root, scope) {
 }
 async function walkedFiles(root, scope) {
   const found = [];
-  const pending = [resolve31(root, scope)];
+  const pending = [resolve32(root, scope)];
   for (let dir = pending.pop(); dir !== void 0; dir = pending.pop()) {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
@@ -31815,7 +31846,7 @@ function plainFile(path5) {
   }
 }
 async function listSourceFiles(root, scope, extensions) {
-  const target = await stat(resolve31(root, scope));
+  const target = await stat(resolve32(root, scope));
   if (target.isFile()) return { files: [scope.replace(/\\/g, "/")], truncated: false };
   const listed = await gitFiles(root, scope) ?? await walkedFiles(root, scope);
   const files = listed.map((path5) => path5.replace(/\\/g, "/")).filter((path5) => extensions.has(extname3(path5).toLowerCase()) && !path5.startsWith(".pantheon/")).sort();
@@ -32293,7 +32324,7 @@ function createAstTools(fallbackDir, editPermission) {
 // src/pantheon/codemap-tools.ts
 import { createHash as createHash17 } from "node:crypto";
 import { existsSync as existsSync33, mkdirSync as mkdirSync21, readFileSync as readFileSync35, realpathSync as realpathSync17 } from "node:fs";
-import { extname as extname5, join as join42, posix, relative as relative14, resolve as resolve32, sep as sep16 } from "node:path";
+import { extname as extname5, join as join42, posix, relative as relative14, resolve as resolve33, sep as sep16 } from "node:path";
 import { DatabaseSync as DatabaseSync8 } from "node:sqlite";
 var SUPPORTED_EXT_LANG = {
   ".ts": "typescript",
@@ -32813,7 +32844,7 @@ function createCodemapTools(fallbackDir) {
       execute: (input, context) => answer(async () => {
         const root = rootOf(context);
         const asked = typeof input.path === "string" && input.path.trim() ? input.path.trim() : ".";
-        const target = resolve32(root, asked);
+        const target = resolve33(root, asked);
         if (target !== root && !target.startsWith(root.endsWith(sep16) ? root : `${root}${sep16}`)) {
           return { ok: false, error: "path escapes workspace root" };
         }
@@ -32900,9 +32931,9 @@ function createCodemapTools(fallbackDir) {
 }
 
 // src/pantheon/cost-command.ts
-import { execFile as execFile10 } from "node:child_process";
+import { execFile as execFile11 } from "node:child_process";
 import { accessSync as accessSync2, constants as constants5, existsSync as existsSync35, statSync as statSync13 } from "node:fs";
-import { delimiter, dirname as dirname19, join as join45 } from "node:path";
+import { delimiter, dirname as dirname20, join as join45 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
 import { z } from "zod";
 
@@ -32913,7 +32944,7 @@ import { join as join44 } from "node:path";
 // src/plugins/tui/src/model-pricing.ts
 import { existsSync as existsSync34, mkdirSync as mkdirSync22, readFileSync as readFileSync36, renameSync as renameSync10, writeFileSync as writeFileSync16 } from "node:fs";
 import { homedir as homedir12 } from "node:os";
-import { dirname as dirname18, join as join43 } from "node:path";
+import { dirname as dirname19, join as join43 } from "node:path";
 var MODELS_DEV_URL = "https://models.dev/api.json";
 var PRICING_CACHE_VERSION = 1;
 var PRICING_TTL_MS = 24 * 60 * 60 * 1e3;
@@ -33066,7 +33097,7 @@ function readPricingCache(cachePath) {
 function writePricingCache(cachePath, catalog) {
   const temp = `${cachePath}.tmp-${process.pid}`;
   try {
-    mkdirSync22(dirname18(cachePath), { recursive: true });
+    mkdirSync22(dirname19(cachePath), { recursive: true });
     writeFileSync16(temp, `${JSON.stringify(catalog)}
 `, "utf8");
     renameSync10(temp, cachePath);
@@ -33383,7 +33414,7 @@ async function forceRefreshPricing2(options) {
 
 // src/pantheon/cost-command.ts
 var __filename = fileURLToPath7(import.meta.url);
-var __dirname = dirname19(__filename);
+var __dirname = dirname20(__filename);
 var costArgs = {
   days: z.number().int().min(1).max(365).optional().describe("Number of rolling 24-hour days of history to include (default 7)."),
   session: z.string().min(1).optional().describe(
@@ -34018,8 +34049,8 @@ function defaultIsExecutable(path5) {
   }
 }
 function defaultExecFile(file, args) {
-  return new Promise((resolve34, reject) => {
-    execFile10(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
+  return new Promise((resolve35, reject) => {
+    execFile11(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const failure = error;
         if (typeof failure.stdout !== "string") failure.stdout = stdout;
@@ -34027,7 +34058,7 @@ function defaultExecFile(file, args) {
         reject(failure);
         return;
       }
-      resolve34({ stdout, stderr });
+      resolve35({ stdout, stderr });
     });
   });
 }
@@ -34701,7 +34732,7 @@ function buildApprovalQuestion(plan, language = userLanguage()) {
 
 // src/pantheon/deepwork/plan-tracker.ts
 import { existsSync as existsSync36 } from "node:fs";
-import { appendFile as appendFile3, mkdir as mkdir3, readdir as readdir2, readFile as readFile4, rename, writeFile } from "node:fs/promises";
+import { appendFile as appendFile4, mkdir as mkdir4, readdir as readdir2, readFile as readFile5, rename, writeFile } from "node:fs/promises";
 import { join as join47 } from "node:path";
 
 // src/pantheon/deepwork/plan-schema.ts
@@ -34979,7 +35010,7 @@ async function readPlan(cwd = process.cwd(), slug) {
   const path5 = deepworkPlanJsonPath(cwd, slug);
   let raw;
   try {
-    raw = await readFile4(path5, "utf8");
+    raw = await readFile5(path5, "utf8");
   } catch (err) {
     if (err.code === "ENOENT") {
       return null;
@@ -35012,8 +35043,8 @@ async function withPlanLock(cwd, slug, fn) {
   const key = `${cwd}::${slug}`;
   const prev = planLocks.get(key) ?? Promise.resolve();
   let resolveCurrent;
-  const current = new Promise((resolve34) => {
-    resolveCurrent = resolve34;
+  const current = new Promise((resolve35) => {
+    resolveCurrent = resolve35;
   });
   planLocks.set(key, current);
   try {
@@ -35028,7 +35059,7 @@ async function withPlanLock(cwd, slug, fn) {
 }
 async function writePlan(cwd = process.cwd(), plan, language = userLanguage()) {
   const dir = deepworkPlanDir(cwd, plan.plan_id);
-  await mkdir3(dir, { recursive: true });
+  await mkdir4(dir, { recursive: true });
   const normalized = computeTaskReadiness({
     ...plan,
     metadata: {
@@ -35051,11 +35082,11 @@ async function writePlan(cwd = process.cwd(), plan, language = userLanguage()) {
 }
 async function appendJournal(cwd = process.cwd(), slug, event) {
   const dir = deepworkPlanDir(cwd, slug);
-  await mkdir3(dir, { recursive: true });
+  await mkdir4(dir, { recursive: true });
   const journalPath = deepworkJournalPath(cwd, slug);
   const line = `${JSON.stringify(event)}
 `;
-  await appendFile3(journalPath, line, "utf8");
+  await appendFile4(journalPath, line, "utf8");
 }
 function evaluateTaskLaunchGuard(plan, taskId) {
   const reasons = [];
@@ -35647,8 +35678,8 @@ ${JSON.stringify(todoPayload, null, 2)}
 }
 
 // src/pantheon/hashline/tool.ts
-import { chmod, readFile as readFile5, realpath as realpath2, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute14, resolve as resolve33, sep as sep17 } from "node:path";
+import { chmod, readFile as readFile6, realpath as realpath2, rename as rename2, rm, stat as stat2, writeFile as writeFile2 } from "node:fs/promises";
+import { isAbsolute as isAbsolute14, resolve as resolve34, sep as sep17 } from "node:path";
 import { z as z4 } from "zod";
 var hashlineEditOpArgs = {
   op: z4.enum(["replace", "append", "prepend", "delete"]),
@@ -35662,9 +35693,9 @@ var hashlineEditArgs = {
   edits: z4.array(z4.object(hashlineEditOpArgs)).min(1)
 };
 function resolveFile(file, ctx, fallbackDir) {
-  if (isAbsolute14(file)) return { ok: true, file: resolve33(file) };
-  const base = resolve33(resolveToolCwd(ctx, fallbackDir));
-  const resolved = resolve33(base, file);
+  if (isAbsolute14(file)) return { ok: true, file: resolve34(file) };
+  const base = resolve34(resolveToolCwd(ctx, fallbackDir));
+  const resolved = resolve34(base, file);
   if (resolved !== base && !resolved.startsWith(base + sep17)) {
     return {
       ok: false,
@@ -35741,7 +35772,7 @@ function createHashlineEditTool(fallbackDir, editPermission) {
             return `hashline_edit: file "${args.file}" links outside the worktree (to "${target}") \u2014 path containment denied`;
           }
         }
-        bytes = await readFile5(target);
+        bytes = await readFile6(target);
         mode = (await stat2(target)).mode & 4095;
       } catch {
         return `hashline_edit: cannot read "${file}" \u2014 check the path and try again`;
@@ -35791,7 +35822,7 @@ function createHashlineEditTool(fallbackDir, editPermission) {
 }
 
 // src/pantheon/pr-feedback.ts
-import { execFile as execFile11 } from "node:child_process";
+import { execFile as execFile12 } from "node:child_process";
 var MAX_LOGS = 5;
 var MAX_COMMENTS = 20;
 var MAX_COMMENT_CHARS = 600;
@@ -35805,14 +35836,14 @@ var FAILED = /* @__PURE__ */ new Set([
   "startup_failure",
   "error"
 ]);
-var runGh = (args, cwd) => new Promise((resolve34, reject) => {
-  execFile11(
+var runGh = (args, cwd) => new Promise((resolve35, reject) => {
+  execFile12(
     "gh",
     [...args],
     { cwd, timeout: 3e4, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
     (error, stdout, stderr) => {
       if (error) reject(new Error(stderr.trim().split("\n")[0] || error.message));
-      else resolve34(stdout);
+      else resolve35(stdout);
     }
   );
 });
@@ -35995,12 +36026,12 @@ async function readByRest(gh, cwd, repo, pr) {
   };
 }
 async function findPullRequest(gh, cwd, repo) {
-  const branch = await new Promise((resolve34) => {
-    execFile11(
+  const branch = await new Promise((resolve35) => {
+    execFile12(
       "git",
       ["branch", "--show-current"],
       { cwd, timeout: 5e3 },
-      (error, stdout) => resolve34(error ? "" : stdout.trim())
+      (error, stdout) => resolve35(error ? "" : stdout.trim())
     );
   });
   if (!branch) throw new Error("no branch is checked out; pass the pull request number");
@@ -39523,6 +39554,10 @@ var plugin = {
       }
     }
     if (hostLocationDir) {
+      void keepPantheonOutOfGit(hostLocationDir).then((added) => {
+        if (added) appendV2HookLog("[git] Added .pantheon/ to .git/info/exclude");
+      }).catch(() => {
+      });
       configureApprovalCheckpointStore({ workspaceDir: hostLocationDir });
       const stopRecorder = wireCockpitBusRecorder(hostLocationDir);
       const stopWatchdog = wireWorkerWatchdog(hostLocationDir);

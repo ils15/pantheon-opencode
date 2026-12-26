@@ -185,6 +185,7 @@ import {
   resolveV2SandboxConfig,
 } from './pantheon/execute-after.ts'
 import { checkFileLease } from './pantheon/file-leases.ts'
+import { keepPantheonOutOfGit } from './pantheon/git-exclude.ts'
 import {
   disposeGuiRpcBridge,
   GUI_RPC_ID,
@@ -3950,6 +3951,13 @@ export const plugin: Plugin = {
     }
 
     if (hostLocationDir) {
+      void keepPantheonOutOfGit(hostLocationDir)
+        .then((added) => {
+          if (added) appendV2HookLog('[git] Added .pantheon/ to .git/info/exclude')
+        })
+        .catch(() => {
+          // A read-only .git: the folder shows up in git status, as before.
+        })
       // Durable approval checkpoints live under the shared .pantheon/ledger
       // of this workspace (PR13); decisions surface in the cockpit stream.
       configureApprovalCheckpointStore({ workspaceDir: hostLocationDir })
