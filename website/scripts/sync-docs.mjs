@@ -10,8 +10,9 @@
  *   - GitHub notes (`> [!NOTE]`) become the site's own notes;
  *   - pictures keep pointing at docs/assets, so none is copied into git.
  *
- * It also writes src/data/facts.json, the facts the home page shows, read from
- * the agents' own definitions. A wiki page with a broken link fails the build.
+ * It also writes src/data/facts.json, the facts the home page shows: the
+ * version, the published pages and what each agent may do, read from the agents'
+ * own definitions. A wiki page with a broken link fails the build.
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
@@ -112,6 +113,7 @@ const shell = (value) =>
   value === 'deny' ? 'no' : typeof value === 'string' ? 'yes' : Object.keys(value).join(', ')
 const facts = {
   version: JSON.parse(readFileSync(join(REPO, 'package.json'), 'utf8')).version,
+  pages: slugs,
   agents: Object.fromEntries(
     Object.entries(roster.agents).map(([id, { permission }]) => [
       id,

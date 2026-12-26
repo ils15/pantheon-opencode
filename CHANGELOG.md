@@ -13,6 +13,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Fixed
+- **docs** — the wiki's home page lists its pages again, says what `@zeus` does in 2.13, and an empty page now stops the build
+
 ## [v2.13.0] - 2026-12-26
 
 ### 🆕 What's New

@@ -100,7 +100,11 @@ export const sources = (slug) => ({
 
 const written = (slug) => Object.values(sources(slug)).every((file) => existsSync(file))
 
-/** Every published page, in reading order. */
+/**
+ * Every published page, in reading order. Only for scripts that run from this
+ * file: Astro bundles it with the pages, where DOCS points at nothing. A page
+ * reads the list from src/data/facts.json.
+ */
 export const publishedSlugs = () =>
   PAGE_MAP.flatMap((section) => section.pages.map(([slug]) => slug)).filter(written)
 
