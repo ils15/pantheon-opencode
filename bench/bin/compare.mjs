@@ -205,7 +205,16 @@ function sandbox(task, home) {
   const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
   git('init', '-q')
   git('add', '-A')
-  git('-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '--allow-empty', '-qm', 'start')
+  git(
+    '-c',
+    'user.name=bench',
+    '-c',
+    'user.email=bench@localhost',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'start',
+  )
   return dir
 }
 
@@ -408,7 +417,10 @@ async function main() {
   let dearest = 0
   let end = 'complete'
   mkdirSync(RESULTS, { recursive: true })
-  const file = join(RESULTS, `compare-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.json`)
+  const file = join(
+    RESULTS,
+    `compare-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.json`,
+  )
   for (const run of runs) {
     // Room for one more run like the dearest so far, so the cap is not hit halfway through one.
     if (spent + dearest > options.maxUsd) {

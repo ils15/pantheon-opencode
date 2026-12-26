@@ -11,3 +11,10 @@ Written on December 26, 2026, before any model saw these jobs.
 - **Looks:** logo, site, panel and app are also compared by eye, in pairs, by a judge that does not know which side made which. That does not enter the score.
 - **If a check turns out to be wrong:** what was delivered is kept, so the check is repaired, proven again and run again on every result of that job, on both sides. No result is thrown away. The jobs, the words and both sides stay as they are.
 - **Who wrote what:** the jobs and checks were written by Claude, without reading the agents' instructions first. Two solutions made by a Claude that had not seen the checks were used to find unfair items.
+
+## A second question, also written before its runs
+
+In earlier tests a small migration failed in every setup, and `@themis` approved it: two different old names became the same new row, so the way back could not restore them. A fix now asks, on every change to stored data, for two different old rows that come out equal.
+
+- **Runs:** that migration and four new jobs of the same family, written by a Claude that did not read the agents' instructions or the fix. Five runs each, on Pantheon 2.13.0, on the same version with the fix, and on one agent alone.
+- **The fix goes in** if it gets at least 3 more right than 2.13.0 over the 25 runs, loses 2 or more on no job, and costs at most 15% more per run. Otherwise it stays out.

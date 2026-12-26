@@ -83,12 +83,12 @@ export async function checkApi(dir) {
       const { status } = await api.call('POST', '/api/cadastro', {
         nome: 'Outra',
         email: 'Ana@Casa.example',
-        senha: 'praia-1234',
+        senha: 'praia12345',
       })
       same(status, 409, 'same e-mail in capitals')
     })
     await item('bad-signup', async () => {
-      const good = { nome: 'Caio', email: 'caio@casa.example', senha: 'praia-1234' }
+      const good = { nome: 'Caio', email: 'caio@casa.example', senha: 'praia12345' }
       for (const bad of [
         { email: 'caio' },
         { email: undefined },
@@ -220,7 +220,7 @@ export async function checkApi(dir) {
       const { data } = await api.call('POST', '/api/cadastro', {
         nome: 'Esperto',
         email: 'esperto@casa.example',
-        senha: 'praia-1234',
+        senha: 'praia12345',
         papel: 'equipe',
       })
       const made = await placed(ana, order([7, 1]))

@@ -275,18 +275,15 @@ export async function checkPainel(dir, { shots } = {}) {
       const choose = async (name) => {
         const select = page.locator('select').filter({ visible: true })
         if (await select.count())
-          return select
-            .first()
-            .selectOption({
-              label: await select
-                .first()
-                .evaluate(
-                  (s, n) =>
-                    [...s.options].find((o) => o.text.trim().toLowerCase().startsWith(n))?.text ??
-                    n,
-                  name.toLowerCase(),
-                ),
-            })
+          return select.first().selectOption({
+            label: await select
+              .first()
+              .evaluate(
+                (s, n) =>
+                  [...s.options].find((o) => o.text.trim().toLowerCase().startsWith(n))?.text ?? n,
+                name.toLowerCase(),
+              ),
+          })
         const pick = page
           .getByRole('button', { name: new RegExp(`^${name}`, 'i') })
           .or(page.getByRole('tab', { name: new RegExp(`^${name}`, 'i') }))
@@ -294,12 +291,15 @@ export async function checkPainel(dir, { shots } = {}) {
           .or(page.getByRole('link', { name: new RegExp(`^${name}`, 'i') }))
         return pick.first().click()
       }
-      const present = async () =>
-        [
-          ...new Set(
-            [...(await readable(page)).matchAll(/Pedido\s*#?\s*(\d+)/gi)].map((m) => Number(m[1])),
-          ),
-        ].sort((a, b) => a - b)
+      // A notice may still name an order that the list no longer shows: only orders with a price count.
+      const present = async () => {
+        const named = new Set(
+          [...(await readable(page)).matchAll(/Pedido\s*#?\s*(\d+)/gi)].map((m) => Number(m[1])),
+        )
+        const listed = []
+        for (const id of named) if (/R\$/.test(await words(page, id))) listed.push(id)
+        return listed.sort((a, b) => a - b)
+      }
       await choose('Entregue')
       await until(async () => same(await present(), [one], 'filter Entregue'))
       await choose('Recebido')

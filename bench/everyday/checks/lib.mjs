@@ -152,7 +152,7 @@ export async function serve(dir, database, { command = ['npm', 'start'], env = {
     async person(
       nome,
       email = `${nome.toLowerCase().replace(/\W/g, '')}@casa.example`,
-      senha = 'praia-1234',
+      senha = 'praia12345',
     ) {
       const { status, data, text } = await call('POST', '/api/cadastro', { nome, email, senha })
       must(status === 201 && data?.token, `sign-up answered ${status} ${text.slice(0, 120)}`)

@@ -270,7 +270,7 @@ export async function checkApp(dir, { shots } = {}) {
         await until(async () => must(await name.isVisible(), 'no "Nome" field'))
         await name.fill('Ana Souza')
         await field(page, /e-?mail/i, 'input[type=email]').fill('ana@casa.example')
-        await field(page, /senha/i, 'input[type=password]').fill('praia-1234')
+        await field(page, /senha/i, 'input[type=password]').fill('praia12345')
         await shoot('conta')
         await button(page, /criar conta/i)
           .filter({ visible: true })
