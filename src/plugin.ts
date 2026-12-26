@@ -264,6 +264,7 @@ import {
 import { CATALOG_NAMESPACES, type CatalogOptions, placeInCatalog } from './pantheon/tool-catalog.ts'
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
+import { uncheckedChange } from './pantheon/unchecked-change.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
 import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { wireWorkerWatchdog } from './pantheon/worker-watchdog.ts'
@@ -1751,6 +1752,7 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       reviewDue.forget(sessionID)
       briefContext.forget(sessionID)
       unchangedRead.forget(sessionID)
+      uncheckedChange.forget(sessionID)
       return
     default:
       if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
@@ -2262,7 +2264,9 @@ async function registerV2SessionHooks(
             ? await reviewDue.workerDone(parentID)
             : waiting
               ? undefined
-              : await reviewDue.rootDone(sessionID)
+              : [uncheckedChange.notice(sessionID), await reviewDue.rootDone(sessionID)]
+                  .filter(Boolean)
+                  .join('\n\n') || undefined
         if (text === undefined) return
         await sessionCtx.synthetic?.({
           sessionID: parentID ?? sessionID,
@@ -2297,6 +2301,7 @@ async function registerV2SessionHooks(
         } | null
         if (typeof admission?.sessionID === 'string') {
           reviewDue.newRequest(admission.sessionID)
+          uncheckedChange.newRequest(admission.sessionID)
           if (typeof admission.prompt?.text === 'string') {
             briefContext.newRequest(admission.sessionID, admission.prompt.text)
           }
@@ -3230,6 +3235,22 @@ async function registerV2ToolHooks(
           // The minter is best-effort; a parse failure just means no approval (fail-closed).
         }
         observeShellResult(event)
+        const work = (event ?? {}) as {
+          agent?: unknown
+          status?: unknown
+          tool?: unknown
+          input?: { path?: unknown; filePath?: unknown }
+        }
+        if (typeof afterSession === 'string' && work.status === 'completed') {
+          if (work.tool === 'shell') uncheckedChange.ran(afterSession)
+          else if (
+            normalizeDelegationAgent(work.agent) === 'zeus' &&
+            (work.tool === 'edit' || work.tool === 'write' || work.tool === 'hashline_edit')
+          ) {
+            const target = work.input?.path ?? work.input?.filePath
+            uncheckedChange.edited(afterSession, typeof target === 'string' ? target : '')
+          }
+        }
         await v2ExecuteAfter(event)
         const finished = (event ?? {}) as { id?: unknown; sessionID?: unknown }
         if (typeof finished.id === 'string' && typeof finished.sessionID === 'string') {

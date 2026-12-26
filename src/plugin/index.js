@@ -37096,6 +37096,42 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
   return definitions;
 }
 
+// src/pantheon/unchecked-change.ts
+var MAX_SESSIONS4 = 512;
+var NOTHING_TO_RUN = /\.(?:md|mdx|txt|css|scss|less|svg|png|jpe?g|gif|webp|ico)$/i;
+function createUncheckedChange() {
+  const sessions = /* @__PURE__ */ new Map();
+  return {
+    newRequest(sessionID) {
+      sessions.delete(sessionID);
+      sessions.set(sessionID, { files: /* @__PURE__ */ new Set(), told: false });
+      if (sessions.size > MAX_SESSIONS4) {
+        for (const oldest of sessions.keys()) {
+          sessions.delete(oldest);
+          break;
+        }
+      }
+    },
+    edited(sessionID, file) {
+      if (file === "" || file.includes(".pantheon/") || NOTHING_TO_RUN.test(file)) return;
+      sessions.get(sessionID)?.files.add(file);
+    },
+    ran: (sessionID) => void sessions.get(sessionID)?.files.clear(),
+    notice(sessionID) {
+      const session = sessions.get(sessionID);
+      if (session === void 0 || session.told || session.files.size === 0) return void 0;
+      session.told = true;
+      return [
+        "[Pantheon] NOT CHECKED",
+        `Nothing ran after your last change to ${[...session.files].slice(0, 5).join(", ")}.`,
+        "Run the narrowest command that covers it, repair what fails, then answer. If nothing here can check it, say so in the answer."
+      ].join("\n");
+    },
+    forget: (sessionID) => void sessions.delete(sessionID)
+  };
+}
+var uncheckedChange = createUncheckedChange();
+
 // src/pantheon/unsupported.mjs
 var UNSUPPORTED_FEATURE_SEED = Object.freeze([
   "legacy-hooks",
@@ -38092,6 +38128,7 @@ function observeWorkerEvent(event) {
       reviewDue.forget(sessionID);
       briefContext.forget(sessionID);
       unchangedRead.forget(sessionID);
+      uncheckedChange.forget(sessionID);
       return;
     default:
       if (event.type.startsWith("session.")) touchWorkerSession(sessionID);
@@ -38361,7 +38398,7 @@ async function registerV2SessionHooks(context, lifecycle) {
         if (typeof sessionID !== "string") return;
         const parentID = await parentOf(sessionID);
         const waiting = Array.isArray(background) && background.length > 0;
-        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : await reviewDue.rootDone(sessionID);
+        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : [uncheckedChange.notice(sessionID), await reviewDue.rootDone(sessionID)].filter(Boolean).join("\n\n") || void 0;
         if (text3 === void 0) return;
         await sessionCtx.synthetic?.({
           sessionID: parentID ?? sessionID,
@@ -38382,6 +38419,7 @@ async function registerV2SessionHooks(context, lifecycle) {
         const admission = event;
         if (typeof admission?.sessionID === "string") {
           reviewDue.newRequest(admission.sessionID);
+          uncheckedChange.newRequest(admission.sessionID);
           if (typeof admission.prompt?.text === "string") {
             briefContext.newRequest(admission.sessionID, admission.prompt.text);
           }
@@ -38803,6 +38841,14 @@ async function registerV2ToolHooks(context, subagentOrigins, boundedReadOrigins,
         } catch {
         }
         observeShellResult(event);
+        const work = event ?? {};
+        if (typeof afterSession === "string" && work.status === "completed") {
+          if (work.tool === "shell") uncheckedChange.ran(afterSession);
+          else if (normalizeDelegationAgent(work.agent) === "zeus" && (work.tool === "edit" || work.tool === "write" || work.tool === "hashline_edit")) {
+            const target = work.input?.path ?? work.input?.filePath;
+            uncheckedChange.edited(afterSession, typeof target === "string" ? target : "");
+          }
+        }
         await v2ExecuteAfter(event);
         const finished = event ?? {};
         if (typeof finished.id === "string" && typeof finished.sessionID === "string") {
