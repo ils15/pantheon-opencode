@@ -40,55 +40,49 @@ keywords = "pantheon language locale idioma"
 [[settings_search]]
 id = "pantheon.full"
 page = "pantheon"
-title = "Full cockpit snapshot (unredacted)"
+title = "Show the full text of messages"
 keywords = "pantheon snapshot full redacted privacy"
 
 [[settings_search]]
 id = "pantheon.endpoint"
 page = "pantheon"
-title = "Pantheon cockpit endpoint"
+title = "Connection"
 keywords = "pantheon endpoint port rpc server diagnostics"
 
 [[settings_search]]
 id = "pantheon.gates"
 page = "pantheon"
-title = "Behavior Gates"
+title = "Checks and skills"
 keywords = "pantheon gates behaviors rules scope global project replace"
 
 [[settings_search]]
 id = "pantheon.decisionRouter"
 page = "pantheon"
-title = "Decision Router"
-keywords = "pantheon decision router model egress consent routes credentials go zen openrouter"
+title = "Decisions"
+keywords = "pantheon decision assistant model consent credentials go zen openrouter"
 
 [[settings_search]]
 id = "pantheon.presets"
 page = "pantheon"
-title = "Presets"
-keywords = "pantheon presets routing profile active"
+title = "Images"
+keywords = "pantheon images vision model profile preset"
 
 [[settings_search]]
 id = "pantheon.tui"
 page = "pantheon"
-title = "TUI & Visual Preferences"
+title = "Look of the terminal"
 keywords = "pantheon tui ui visual theme accent language layout surface bar meter"
 
 [[settings_search]]
 id = "pantheon.autonomy"
 page = "pantheon"
-title = "Autonomy & Budgets"
-keywords = "pantheon autonomy budget cap usd daily monthly schedules ladder"
-
-[[settings_search]]
-id = "pantheon.j1"
-page = "pantheon"
-title = "J1 Risk Gate"
-keywords = "pantheon j1 risk gate mode threshold shadow enforce telemetry"
+title = "Autonomy and spending limit"
+keywords = "pantheon autonomy budget cap usd monthly schedules"
 
 [[settings_search]]
 id = "pantheon.updates"
 page = "pantheon"
-title = "Updates & Legacy Cleanup"
+title = "Updates and cleanup"
 keywords = "pantheon updates channel stable beta legacy cleanup scan migrate purge"
 
 [[settings_search]]
@@ -100,7 +94,7 @@ keywords = "pantheon changelog releases version highlights"
 [[settings_search]]
 id = "pantheon.doctor"
 page = "pantheon"
-title = "Doctor & Semantic Memory"
+title = "Diagnostics and memory search"
 keywords = "pantheon doctor diagnostics health checks semantic memory opt-in consent"
 
 [[settings_search]]

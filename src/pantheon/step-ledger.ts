@@ -32,13 +32,22 @@ import {
 } from 'node:fs'
 import { basename, dirname, join, relative, resolve, sep } from 'node:path'
 import {
+  missionEvent,
+  pauseMission,
+  readMission,
+  recordMissionEvent,
+  resumeMission,
+} from '../plugins/tui/src/mission-state.ts'
+import {
   bindWorkerSession,
   claimWorker,
+  listActiveWorkers,
   releaseWorker,
   type WorkerClaim,
   type WorkerKind,
 } from './active-workers.ts'
 import { canonicalAgentName } from './agent-names.mjs'
+import { registerBoardIdentity, unregisterBoardIdentity } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
 import { isCallerAllowedToTarget } from './delegation-policy.ts'
 import { mergeEphemeralStep } from './ephemeral-merge.ts'
@@ -56,6 +65,7 @@ import {
   restoreGitCheckpoint,
   stripPantheonFromTree,
 } from './git-checkpoint.ts'
+import { cancelMission, cancelStep, recoverInterruptedSteps } from './mission-control.ts'
 import { type EvidenceSource, findObservedCommand } from './observed-commands.ts'
 import { findOwnedFilesOverlap } from './owned-patterns.ts'
 import {
@@ -80,7 +90,16 @@ import { ThemisReflexController } from './themis-reflex.ts'
 import { resolveMemoryStoreCwd, resolveSharedPantheonRoot, resolveToolCwd } from './tool-context.ts'
 import type { PantheonToolDef, PantheonToolResult } from './tools.ts'
 
-export type StepState = 'pending' | 'in_progress' | 'done' | 'blocked' | 'rolled_back'
+export type StepState =
+  | 'pending'
+  | 'in_progress'
+  | 'done'
+  | 'blocked'
+  | 'rolled_back'
+  /** The process running its worker died; it can start again. */
+  | 'interrupted'
+  /** The user called it off; only a new `init_step` brings it back. */
+  | 'cancelled'
 export type StepTaskType = 'feature' | 'bugfix' | 'refactor' | 'chore'
 
 /**
@@ -179,6 +198,8 @@ export interface StepLedgerEntry {
   tokensIn?: number | null
   tokensOut?: number | null
   ephemeral?: EphemeralStepMetadata
+  /** The worker running this step now. Its process tells a crash from slow work. */
+  worker?: { pid: number; startedAt: string; sessionID?: string }
   updatedAt: string
 }
 
@@ -608,6 +629,8 @@ export function updateStepLedger<T>(
   }
 }
 
+const CANCELLED_HINT = 'This step was cancelled. Re-run init_step to start it over.'
+
 /**
  * Hard mechanical invariant: a step can transition to `done` if and only if
  * a verification command exited 0 at or after the last file mutation.
@@ -616,6 +639,7 @@ export function canTransitionStepToDone(step: StepLedgerEntry): {
   allowed: boolean
   reason?: string
 } {
+  if (step.state === 'cancelled') return { allowed: false, reason: CANCELLED_HINT }
   if (step.verificationExitCode !== 0 || step.lastVerifiedAt === null) {
     return {
       allowed: false,
@@ -666,7 +690,11 @@ type LaunchGate =
       readonly cascadeReason?: string
     }
   | { readonly ok: false; readonly error: 'dependencies_unmet'; readonly unmet: string[] }
-  | { readonly ok: false; readonly error: 'step_already_done'; readonly hint: string }
+  | {
+      readonly ok: false
+      readonly error: 'step_already_done' | 'step_cancelled'
+      readonly hint: string
+    }
 
 /**
  * Mechanical launch gate for `execute_step` / `spawn_ephemeral`.
@@ -689,6 +717,9 @@ function evaluateLaunchGate(
       error: 'step_already_done',
       hint: 'Use a new stepKey, or re-run init_step to start this one over.',
     }
+  }
+  if (entry.state === 'cancelled') {
+    return { ok: false, error: 'step_cancelled', hint: CANCELLED_HINT }
   }
   if (entry.state === 'blocked' && entry.cascadeReason) {
     return {
@@ -721,9 +752,10 @@ function claimStepForLaunch(
     if (!entry) return { ok: true as const, resumed: false }
     const gate = evaluateLaunchGate(entry, ledger)
     if (!gate.ok) return { ok: false as const, gate }
-    const resumed = entry.state === 'blocked'
+    const resumed = entry.state === 'blocked' || entry.state === 'interrupted'
     delete entry.blockReason
-    if (entry.state === 'pending' || entry.state === 'blocked') {
+    entry.worker = { pid: process.pid, startedAt: nowIso }
+    if (entry.state === 'pending' || resumed) {
       entry.state = 'in_progress'
       entry.updatedAt = nowIso
       delete entry.blockedBy
@@ -780,7 +812,7 @@ function validateSameWaveOwnedFilesOverlap(
   for (const otherKey of wave) {
     if (otherKey === stepKey) continue
     const other = steps[otherKey]
-    if (!other || other.state === 'done' || other.state === 'rolled_back') continue
+    if (!other || ['done', 'rolled_back', 'cancelled'].includes(other.state)) continue
     const otherOwned = other.ownedFiles ?? []
     if (otherOwned.length === 0) continue
     const overlap = findOwnedFilesOverlap(ownedFiles, otherOwned)
@@ -890,6 +922,24 @@ async function claimStepWorker(input: {
     })
   }
   return slot
+}
+
+/** The worker has a session: note it on the step, so a crash can be told from slow work. */
+function startedWorker(cwd: string, stepKey: string, workerId: string, sessionID: string): void {
+  bindWorkerSession(workerId, sessionID)
+  updateStepLedger(cwd, (ledger) => {
+    const entry = ledger.steps[stepKey]
+    if (!entry) return
+    const startedAt = entry.worker?.startedAt ?? new Date().toISOString()
+    entry.worker = { pid: process.pid, startedAt, sessionID }
+  })
+}
+
+function finishedWorker(cwd: string, stepKey: string, workerId: string, ok: boolean): void {
+  releaseWorker(workerId, ok ? 'completed' : 'error')
+  updateStepLedger(cwd, (ledger) => {
+    delete ledger.steps[stepKey]?.worker
+  })
 }
 
 export interface CheckpointScrubOutcome {
@@ -1262,6 +1312,84 @@ async function autoRollbackStep(
   }
 }
 
+const MISSION_ACTIONS: ReadonlySet<string> = new Set([
+  'pause_mission',
+  'resume_mission',
+  'cancel_mission',
+  'cancel_step',
+  'reassign_step',
+])
+
+/** Steps that can be handed out now: interrupted ones, and waiting ones with nothing unmet. */
+function launchableSteps(cwd: string): string[] {
+  const store = readStepLedger(cwd)
+  return Object.values(store.steps)
+    .filter((step) => step.state === 'interrupted' || step.state === 'pending')
+    .filter((step) => evaluateLaunchGate(step, store).ok)
+    .map((step) => step.stepKey)
+}
+
+async function runMissionAction(
+  action: string,
+  input: Readonly<Record<string, unknown>>,
+  context: unknown,
+  cwd: string,
+  sessionDomain: SubSessionDomainLike | undefined,
+): Promise<Record<string, unknown>> {
+  if (sessionDomain && (await isChildSession(sessionDomain, callerSessionID(context)))) {
+    return { ok: false, error: 'Only the main conversation can pause, resume or cancel work.' }
+  }
+  const root = resolveSharedPantheonRoot(cwd)
+  if (action === 'pause_mission') {
+    const { paused } = pauseMission(root, 'zeus')
+    return { ok: true, paused, running: listActiveWorkers().length }
+  }
+  if (action === 'resume_mission') {
+    const interrupted = recoverInterruptedSteps(root)
+    resumeMission(root, 'zeus')
+    return { ok: true, interrupted, ready: launchableSteps(cwd) }
+  }
+  if (action === 'cancel_mission') {
+    return { ok: true, ...(await cancelMission(root, sessionDomain, 'zeus')) }
+  }
+
+  const stepKey = assertSafeStepKey(input.stepKey)
+  if (!readStepLedger(cwd).steps[stepKey]) {
+    return { ok: false, error: 'step_not_found', stepKey }
+  }
+  if (action === 'cancel_step') {
+    const outcome = await cancelStep(root, sessionDomain, stepKey, 'zeus')
+    return outcome.cancelledSteps.length > 0
+      ? { ok: true, stepKey, stoppedWorkers: outcome.stoppedWorkers }
+      : { ok: false, stepKey, error: 'This step is already closed.' }
+  }
+
+  const agent =
+    typeof input.agent === 'string' ? canonicalAgentName(input.agent.trim().replace(/^@/, '')) : ''
+  if (!agent) return { ok: false, stepKey, error: 'agent is required' }
+  if (listActiveWorkers().some((worker) => worker.stepKey === stepKey)) {
+    return {
+      ok: false,
+      stepKey,
+      error: 'A worker is on this step now. Use cancel_step, or wait for it to finish.',
+    }
+  }
+  const from = updateStepLedger(cwd, (ledger) => {
+    const entry = ledger.steps[stepKey]
+    if (!entry || entry.state === 'done' || entry.state === 'cancelled') return undefined
+    const previous = entry.agent
+    entry.agent = agent
+    entry.updatedAt = new Date().toISOString()
+    return previous
+  })
+  if (from === undefined) return { ok: false, stepKey, error: 'This step is already closed.' }
+  recordMissionEvent(
+    root,
+    missionEvent('step_reassigned', 'zeus', { stepKey, detail: `${from} -> ${agent}` }),
+  )
+  return { ok: true, stepKey, agent, previousAgent: from }
+}
+
 export function createStepLedgerTool(
   fallbackDir?: string,
   sessionDomain?: SubSessionDomainLike,
@@ -1271,7 +1399,8 @@ export function createStepLedgerTool(
     description:
       'Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. ' +
       'Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. ' +
-      'Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch).',
+      'Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch). ' +
+      'Mission control, only when the user asks: pause_mission (no new worker starts; running ones finish) | resume_mission | cancel_mission (stops every worker and closes the open steps; files stay) | cancel_step | reassign_step (agent).',
     input: {
       type: 'object',
       additionalProperties: false,
@@ -1292,10 +1421,15 @@ export function createStepLedgerTool(
             'unblock_step',
             'merge_ephemeral',
             'scrub_checkpoints',
+            'reassign_step',
+            'cancel_step',
+            'pause_mission',
+            'resume_mission',
+            'cancel_mission',
             'status',
           ],
           description:
-            'Ledger operation (init_step | execute_step | spawn_ephemeral | verify_ephemeral | record_reproduction | record_mutation | record_verification | complete_step | rollback_step | unblock_step | merge_ephemeral | scrub_checkpoints | status)',
+            'Ledger operation (init_step | execute_step | spawn_ephemeral | verify_ephemeral | record_reproduction | record_mutation | record_verification | complete_step | rollback_step | unblock_step | merge_ephemeral | scrub_checkpoints | reassign_step | cancel_step | pause_mission | resume_mission | cancel_mission | status)',
         },
         stepKey: {
           type: 'string',
@@ -1487,6 +1621,7 @@ export function createStepLedgerTool(
         const nowIso = new Date(now).toISOString()
 
         if (action === 'status') {
+          const mission = readMission(resolveSharedPantheonRoot(cwd))
           const store = readStepLedger(cwd)
           const entries = Object.values(store.steps) as StepLedgerEntry[]
           const nodes = entries as DependencyNode[]
@@ -1504,10 +1639,15 @@ export function createStepLedgerTool(
           }
           return jsonResult({
             ok: true,
+            ...(mission.paused ? { mission: { paused: mission.paused } } : {}),
             steps: entries,
             graph: buildDependencyGraph(nodes),
             orchestration: summarizeStepOrchestration(entries),
           })
+        }
+
+        if (MISSION_ACTIONS.has(action)) {
+          return jsonResult(await runMissionAction(action, input, context, cwd, sessionDomain))
         }
 
         if (action === 'verify_ephemeral') {
@@ -1757,7 +1897,7 @@ export function createStepLedgerTool(
               ...(effectiveForbiddenFiles.length > 0
                 ? { forbiddenFiles: effectiveForbiddenFiles }
                 : {}),
-              onSession: (sessionID) => bindWorkerSession(slot.worker.id, sessionID),
+              onSession: (sessionID) => startedWorker(cwd, key, slot.worker.id, sessionID),
               ...(Array.isArray(input.to)
                 ? { to: input.to.filter((entry): entry is string => typeof entry === 'string') }
                 : {}),
@@ -1765,7 +1905,7 @@ export function createStepLedgerTool(
             ok = runOut.ok
             return jsonResult(runOut)
           } finally {
-            releaseWorker(slot.worker.id, ok ? 'completed' : 'error')
+            finishedWorker(cwd, key, slot.worker.id, ok)
           }
         }
 
@@ -1829,6 +1969,7 @@ export function createStepLedgerTool(
               ? input.role.trim()
               : deriveEphemeralRoleSlug(`worker-${key}`)
           const parentSid = callerSessionID(context)
+          let workerSessionID: string | undefined
           let ok = false
           try {
             const ephOut = await spawnEphemeralWorker({
@@ -1871,7 +2012,11 @@ export function createStepLedgerTool(
               ...(effectiveForbiddenFiles.length > 0
                 ? { forbiddenFiles: effectiveForbiddenFiles }
                 : {}),
-              onSession: (sessionID) => bindWorkerSession(slot.worker.id, sessionID),
+              onSession: (sessionID) => {
+                startedWorker(cwd, key, slot.worker.id, sessionID)
+                registerBoardIdentity(sessionID, role)
+                workerSessionID = sessionID
+              },
               ...(typeof input.autoVerify === 'boolean' ? { autoVerify: input.autoVerify } : {}),
               ...(typeof input.verifierAgent === 'string' && input.verifierAgent.trim()
                 ? { verifierAgent: input.verifierAgent.trim() }
@@ -1897,7 +2042,8 @@ export function createStepLedgerTool(
             ok = ephOut.ok
             return jsonResult(ephOut)
           } finally {
-            releaseWorker(slot.worker.id, ok ? 'completed' : 'error')
+            if (workerSessionID) unregisterBoardIdentity(workerSessionID)
+            finishedWorker(cwd, key, slot.worker.id, ok)
           }
         }
 
@@ -2085,6 +2231,13 @@ export function createStepLedgerTool(
             step: outcome.step,
             ...(cascade ? { invalidated: outcome.invalidated } : {}),
           })
+        }
+
+        if (
+          (action === 'record_mutation' || action === 'record_verification') &&
+          readStepLedger(cwd).steps[key]?.state === 'cancelled'
+        ) {
+          return jsonResult({ ok: false, error: 'step_cancelled', hint: CANCELLED_HINT })
         }
 
         if (action === 'record_mutation') {

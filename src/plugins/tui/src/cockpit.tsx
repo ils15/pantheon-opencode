@@ -32,12 +32,15 @@ import {
   clearResolvedAlerts,
   clipText,
   isAttentionItemResolved,
+  missionRoot,
   type RowSelection,
   resolveAttentionTarget,
   selectedIndex,
   writeCockpitReplayArtifact,
 } from './cockpit-state.ts'
 import { createCockpitPalette } from './cockpit-ui'
+import { hasLiveMission, missionNotice, stopQuestion } from './cockpit-view-model.ts'
+import { pauseMission, requestMissionCancel, resumeMission } from './mission-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import { ellipsizeEnd, ellipsizeSettingsValue } from './pantheon-settings-state.ts'
 import { resolveLanguage } from './settings-i18n'
@@ -69,6 +72,8 @@ let cockpitController:
       toggleDeepwork: () => void
       toggleDiagnostics: () => void
       clearResolved: () => void
+      togglePause: () => void
+      stopAll: () => void
       openArtifacts: () => void
       exportReplay: () => void
       refresh: () => void
@@ -159,6 +164,8 @@ export function CockpitView(props: {
   const [alertNotice, setAlertNotice] = createSignal<string | null>(null)
   /** Events, telemetry, traces and audit stay closed until asked for. */
   const [diagnosticsOpen, setDiagnosticsOpen] = createSignal(false)
+  /** The user pressed stop once; the next press does it. */
+  const [confirmStop, setConfirmStop] = createSignal(false)
   const [exportNote, setExportNote] = createSignal<string | null>(null)
   const [tick, setTick] = createSignal(0)
   const ui = createCockpitPalette(props.context, () => (termRows() ?? 40) < 24)
@@ -180,8 +187,18 @@ export function CockpitView(props: {
     const pt = isPt()
     const team = tab() === 'team'
     const steps = tab() === 'flightdeck'
+    if (confirmStop()) {
+      return pt ? 's parar tudo   esc voltar' : 's stop everything   esc go back'
+    }
+    const live = hasLiveMission(missionCounts())
     const hints = [
       pt ? 'esc sair' : 'esc close',
+      ...(snapshot().mission?.paused
+        ? [pt ? 'p retomar' : 'p resume']
+        : live
+          ? [pt ? 'p pausar' : 'p pause']
+          : []),
+      ...(live ? [pt ? 's parar tudo' : 's stop all'] : []),
       pt ? '1-3 telas' : '1-3 pages',
       pt ? `${sym('↑↓', 'jk')} mover` : `${sym('↑↓', 'jk')} move`,
       tab() === 'overview'
@@ -250,6 +267,28 @@ export function CockpitView(props: {
         }),
       ).length,
   )
+  /** Whoever works now, and the steps still to do. */
+  const missionCounts = () => {
+    const { stepSummary: s } = snapshot().flightdeck
+    return {
+      running: snapshot().team.activeCount,
+      open: s.inProgress + s.pending + s.blocked + s.interrupted,
+    }
+  }
+  const changeMission = (change: () => unknown) => {
+    setConfirmStop(false)
+    try {
+      change()
+    } catch {
+      setExportNote('mission_failed')
+    }
+    setTick((t) => t + 1)
+  }
+  const missionLine = (): { readonly text: string; readonly color: any } | undefined => {
+    if (confirmStop()) return { text: stopQuestion(missionCounts(), isPt()), color: ui.error() }
+    const text = missionNotice(snapshot().mission, missionCounts(), Date.now(), isPt())
+    return text ? { text, color: ui.warning() } : undefined
+  }
   const teamTree = createMemo(() => buildSubagentTree(snapshot().team.rows, { ascii: noColor() }))
 
   /** Ids of the rows the arrows can reach on this tab, in drawn order. */
@@ -436,7 +475,26 @@ export function CockpitView(props: {
         }
       },
       refresh: () => setTick((t) => t + 1),
-      close: props.onClose,
+      togglePause: () => {
+        const root = missionRoot(props.workspaceDir)
+        changeMission(() =>
+          snapshot().mission?.paused
+            ? resumeMission(root, 'user')
+            : hasLiveMission(missionCounts()) && pauseMission(root, 'user'),
+        )
+      },
+      stopAll: () => {
+        if (!hasLiveMission(missionCounts())) return
+        if (!confirmStop()) {
+          setConfirmStop(true)
+          return
+        }
+        changeMission(() =>
+          requestMissionCancel(missionRoot(props.workspaceDir), 'user', activeSid()),
+        )
+      },
+      // Esc answers "no" to an open question before it means "leave".
+      close: () => (confirmStop() ? setConfirmStop(false) : props.onClose()),
     }
     onCleanup(() => {
       clearInterval(timer)
@@ -473,27 +531,22 @@ export function CockpitView(props: {
     }
     if (id === 'flightdeck') {
       const { steps, stepSummary } = snapshot().flightdeck
-      return steps.length > 0 ? ` ${stepSummary.done}/${steps.length}` : ''
+      return steps.length > 0 ? ` ${stepSummary.done}/${stepSummary.total}` : ''
     }
     return ''
   }
 
   const diagnosticsSummary = () => {
-    const { logs, waterfall, jTelemetry } = snapshot().flightdeck
+    const { logs, waterfall } = snapshot().flightdeck
     const audit = snapshot().audit
-    const points = jTelemetry?.points
-    const decisions = points ? points.J1.hits + points.J3.hits + points.J4.hits : 0
     const spans = waterfall?.spans.length ?? 0
     const pending = audit?.approvalsSummary.pendingCount ?? 0
-    const damaged = [
-      waterfall?.state === 'corrupt',
-      jTelemetry?.state === 'corrupt',
-      audit?.approvalsSummary.corrupt,
-    ].filter(Boolean).length
+    const damaged = [waterfall?.state === 'corrupt', audit?.approvalsSummary.corrupt].filter(
+      Boolean,
+    ).length
     const pt = isPt()
     return [
       pt ? `${logs.length} eventos` : `${logs.length} events`,
-      pt ? `${decisions} decisões automáticas` : `${decisions} automatic decisions`,
       pt ? `${spans} rastros` : `${spans} traces`,
       pt ? `${pending} aprovações pendentes` : `${pending} pending approvals`,
       ...(damaged > 0 ? [pt ? `ilegíveis: ${damaged}` : `unreadable: ${damaged}`] : []),
@@ -576,6 +629,20 @@ export function CockpitView(props: {
         </For>
       </box>
 
+      <Show when={missionLine()}>
+        {(line) => (
+          <text
+            fg={line().color}
+            attributes={1}
+            flexShrink={0}
+            marginTop={(termRows() ?? 0) >= 24 ? 1 : 0}
+            wrapMode="word"
+          >
+            {line().text}
+          </text>
+        )}
+      </Show>
+
       <scrollbox
         flexGrow={1}
         flexBasis={0}
@@ -627,13 +694,17 @@ export function CockpitView(props: {
       <text fg={exportNote() ? ui.success() : ui.muted()} flexShrink={0} height={1} wrapMode="none">
         {exportNote()
           ? clipText(
-              exportNote() === 'export_failed'
+              exportNote() === 'mission_failed'
                 ? isPt()
-                  ? 'Não consegui exportar.'
-                  : 'The export failed.'
-                : isPt()
-                  ? `Exportado em ${exportNote()}`
-                  : `Exported to ${exportNote()}`,
+                  ? 'Não consegui gravar o pedido em .pantheon/ledger.'
+                  : 'The request could not be saved in .pantheon/ledger.'
+                : exportNote() === 'export_failed'
+                  ? isPt()
+                    ? 'Não consegui exportar.'
+                    : 'The export failed.'
+                  : isPt()
+                    ? `Exportado em ${exportNote()}`
+                    : `Exported to ${exportNote()}`,
               innerWidth(),
               noColor(),
             )
@@ -854,6 +925,24 @@ export function setupPantheonCockpit(
       bind: 'c',
       run: () => {
         cockpitController?.clearResolved()
+        return undefined
+      },
+    },
+    {
+      id: 'pantheon.cockpit.pause',
+      title: 'Pause or resume the mission',
+      bind: 'p',
+      run: () => {
+        cockpitController?.togglePause()
+        return undefined
+      },
+    },
+    {
+      id: 'pantheon.cockpit.stop',
+      title: 'Stop every agent (asks first)',
+      bind: 's',
+      run: () => {
+        cockpitController?.stopAll()
         return undefined
       },
     },

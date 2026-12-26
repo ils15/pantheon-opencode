@@ -251,7 +251,7 @@ export function ArtifactsDialogContent(props: {
         <box flexDirection="row" alignItems="center">
           <box backgroundColor={accent} paddingLeft={1} paddingRight={1} marginRight={1}>
             <text fg={accentFg} attributes={1}>
-              {props.isPt ? 'DOCS & PLANOS' : 'DOCS & PLANS'}
+              {props.isPt ? 'DOCUMENTOS' : 'DOCUMENTS'}
             </text>
           </box>
           <Show
@@ -637,9 +637,7 @@ export function ArtifactsDialogContent(props: {
           </Show>
           <text fg={muted} wrapMode="none">
             {props.mode() === 'read'
-              ? props.fullscreen
-                ? '↑/↓/j/k scroll · n/p pg · g/G · r · b lista · esc'
-                : 'b list · n/p · g/G · r · esc'
+              ? `${props.fullscreen ? (props.isPt ? '↑/↓/j/k rolar · ' : '↑/↓/j/k scroll · ') : ''}n/p · g/G · r · b ${props.isPt ? 'lista' : 'list'} · esc`
               : searching()
                 ? props.isPt
                   ? 'digite · backspace · enter manter · esc limpar'

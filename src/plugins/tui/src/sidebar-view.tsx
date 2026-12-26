@@ -41,8 +41,6 @@ export interface SidebarViewProps {
   readonly version: () => string | null
   readonly preset: () => string | null
   readonly update: () => string | null
-  /** The risk gate, only when it is on: `Safety: set to block`. */
-  readonly safety: () => string | null
   /** Shown instead of the blocks while there is no session. */
   readonly placeholder: () => string | null
   readonly pinned: () => boolean
@@ -190,7 +188,6 @@ export function SidebarView(props: SidebarViewProps): JSX.Element {
           </Link>
         )}
       </Show>
-      <Show when={props.safety()}>{(safety) => <Line ui={ui} left={safety()} />}</Show>
       <Show when={props.placeholder()}>{(text) => <Line ui={ui} left={text()} />}</Show>
 
       <Show when={props.context()}>

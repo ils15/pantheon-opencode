@@ -11,13 +11,12 @@ const req = createRequire(join(root, 'package.json'))
 const bridgeModule = req(join(guiDir, 'bridge.js'))
 const viewModule = req(join(guiDir, 'view.js'))
 
-const ALL_10_SECTIONS = [
+const ALL_SECTIONS = [
   'gates',
   'decisionRouter',
   'presets',
   'tui',
   'autonomy',
-  'j1',
   'updates',
   'changelog',
   'doctor',
@@ -43,20 +42,9 @@ const baseSnapshot = {
     messageLimit: 50,
     bodiesRedacted: false,
   },
-  jTelemetry: {
-    total: 12,
-    blocks: 2,
-    warns: 3,
-    shadows: 7,
-    avgLatencyMs: 42.6,
-    totalCostUsd: null,
-    byGate: { J1: { total: 12, blocks: 2, warns: 3, shadows: 7 } },
-    recent: [{ gate: 'J1', decision: 'block', mode: 'enforce', latencyMs: 50, costUsd: null }],
-  },
   costs: {
     todayUsd: null,
     monthUsd: 1.25,
-    dailyCapUsd: 5,
     monthlyCapUsd: 50,
     perCallCapUsd: 0.5,
     source: 'ledger',
@@ -73,7 +61,7 @@ const fullSettings = {
     globalOverridePath: '~/.config/opencode/pantheon-behaviors.yml',
     behaviors: [
       {
-        id: 'gate-j1-risk-gate',
+        id: 'gate-context-pruner',
         enabled: true,
         kind: 'runtime',
         owner: 'pantheon',
@@ -87,11 +75,9 @@ const fullSettings = {
     enabled: false,
     egressConsent: false,
     selection: { mode: 'local' },
-    enabledCandidates: ['openrouter'],
-    decisionTypes: ['J1', 'J2', 'classification', 'routing'],
-    routes: { J1: { provider: 'openrouter', model: 'anthropic/claude-haiku-4.5' } },
-    credentials: { openrouter: 'SET', openai: 'MISSING' },
-    curatedModels: { openrouter: ['anthropic/claude-haiku-4.5'] },
+    enabledCandidates: [],
+    credentials: { OPENROUTER_API_KEY: 'MISSING' },
+    curatedModels: { 'opencode-go-jev': ['jev-1.16'] },
   },
   presets: {
     active: 'go-fast',
@@ -109,23 +95,19 @@ const fullSettings = {
     surface: 'flat',
   },
   autonomy: {
-    dailyCapUsd: 5,
     monthlyCapUsd: 50,
     perCallCapUsd: 0.5,
     spentTodayUsd: null,
     spentMonthUsd: 1.25,
     ledgerStatus: 'ok',
-    schedules: [{ id: 'nightly-audit', cron: '0 3 * * *', status: 'enabled' }],
-    ladder: { default: 'shadow' },
-  },
-  j1: {
-    mode: 'shadow',
-    threshold: 0.8,
-    envVar: 'PANTHEON_J1_RISK_SCORE',
-    thresholdEnvVar: 'PANTHEON_J1_ENFORCE_THRESHOLD',
-    gateState: 'shadow',
-    recentCounts: { total: 12, blocks: 2, warns: 3, shadows: 7 },
-    readOnly: true,
+    schedules: {
+      status: 'ok',
+      total: 2,
+      items: [
+        { id: 'nightly', name: 'nightly', enabled: true, hostOwned: true, schedule: '0 3 * * *' },
+        { id: 'orphan', name: 'orphan', enabled: true, hostOwned: false, schedule: '0 4 * * *' },
+      ],
+    },
   },
   updates: {
     currentVersion: '2.11.1',
@@ -203,12 +185,12 @@ function findButton(nodes, key) {
   return nodes.find((n) => n.type === 'button' && n.args[0]?.key === key)
 }
 
-test('plugin.toml indexes all 10 Pantheon Settings sections and never declares server-write', () => {
+test('plugin.toml indexes every Pantheon Settings section and never declares server-write', () => {
   const toml = readFileSync(join(guiDir, 'plugin.toml'), 'utf8')
   assert.match(toml, /^contract = "1\.22"$/m)
   assert.match(toml, /^capabilities = \["network", "server-rpc"\]$/m)
   assert.doesNotMatch(toml, /^capabilities = .*server-write/m)
-  for (const section of ALL_10_SECTIONS) {
+  for (const section of ALL_SECTIONS) {
     assert.match(
       toml,
       new RegExp(`id = "pantheon\\.${section}"`),
@@ -217,9 +199,9 @@ test('plugin.toml indexes all 10 Pantheon Settings sections and never declares s
   }
 })
 
-test('all 10 settings tabs render cleanly in EN and pt-BR with zero crashes', () => {
+test('every settings tab renders cleanly in EN and pt-BR with zero crashes', () => {
   for (const locale of ['en', 'pt']) {
-    for (const tab of ALL_10_SECTIONS) {
+    for (const tab of ALL_SECTIONS) {
       const { ui, nodes } = createUiMock()
       viewModule.renderSettings(ui, viewMock, {
         locale,
@@ -291,30 +273,73 @@ test('updates tab enforces two-step explicit confirmation for clean and purge', 
   assert.deepEqual(patched, [{ updates: { action: 'purge', confirm: true } }])
 })
 
-test('decisionRouter stages custom Go/Zen model and v3 routes', () => {
+/** Render one settings tab and return its nodes and what it staged. */
+function renderTab(settingsTab, { locale = 'en', data = fullSettings } = {}) {
   const staged = []
   const { ui, nodes } = createUiMock()
   viewModule.renderSettings(ui, viewMock, {
-    locale: 'en',
+    locale,
     tab: 'settings',
-    settingsTab: 'decisionRouter',
-    settingsState: { status: 'ready', data: fullSettings, error: '' },
+    settingsTab,
+    settingsState: { status: 'ready', data, error: '' },
     settingsDraft: {},
-    customDecisionModel: 'opencode-go/glm-5',
-    routeEditType: 'J2',
-    routeEditTarget: 'opencode-zen/gpt-5-mini',
-    prefs: { tab: 'settings', locale: 'en', full: false },
+    prefs: { tab: 'settings', locale, full: false },
     snapshotState: { status: 'ready', snapshot: baseSnapshot, fetchedAt: 1 },
     artifacts: { status: 'ready', items: [] },
     bridge: { rpcReady: true, rpcEnabled: true, baseUrl: 'http://127.0.0.1:4747' },
     actions: { stageDecisionChange: (p) => staged.push(p) },
   })
-  findButton(nodes, 'dr-custom-model-apply').args[0].onPress()
-  findButton(nodes, 'dr-route-stage').args[0].onPress()
-  assert.deepEqual(staged[0], {
-    selection: { mode: 'explicit', provider: 'opencode-go', model: 'glm-5' },
+  return { nodes, staged }
+}
+
+test('Decisions is one choice: a model turns it on with consent, off takes it back', () => {
+  const target = { provider: 'opencode-go-jev', model: 'jev-1.16' }
+  const off = renderTab('decisionRouter')
+  const select = off.nodes.find((n) => n.type === 'select').args[0]
+  assert.equal(select.value, 'off')
+  assert.deepEqual(
+    select.options.map((o) => o.value),
+    ['off', 'opencode-go-jev/jev-1.16'],
+  )
+  select.onChange({ value: 'opencode-go-jev/jev-1.16' })
+  assert.deepEqual(off.staged, [
+    {
+      enabled: true,
+      egress_consent: true,
+      selection: { mode: 'explicit', ...target },
+      enabled_candidates: [target],
+    },
+  ])
+
+  const on = renderTab('decisionRouter', {
+    data: {
+      ...fullSettings,
+      decisionRouter: {
+        ...fullSettings.decisionRouter,
+        enabled: true,
+        egressConsent: true,
+        selection: { mode: 'explicit', ...target },
+      },
+    },
   })
-  assert.deepEqual(staged[1].routes.J2, 'opencode-zen/gpt-5-mini')
+  const chosen = on.nodes.find((n) => n.type === 'select').args[0]
+  assert.equal(chosen.value, 'opencode-go-jev/jev-1.16')
+  const row = on.nodes.find((n) => n.args[0]?.id === 'dr.model').args[0]
+  assert.match(row.description, /Sends the question to OpenCode Go/)
+  chosen.onChange({ value: 'off' })
+  assert.deepEqual(on.staged, [{ enabled: false, egress_consent: false }])
+})
+
+test('Autonomy lists the schedules and says which ones nothing runs', () => {
+  const { nodes } = renderTab('autonomy', { locale: 'pt' })
+  const table = nodes.find((n) => n.type === 'table').args[0]
+  assert.deepEqual(
+    table.rows.map((r) => [r.id, r.cron, r.status]),
+    [
+      ['nightly', '0 3 * * *', 'roda no OpenCode'],
+      ['orphan', '0 4 * * *', 'não está rodando: peça ao Zeus para sincronizar com o OpenCode'],
+    ],
+  )
 })
 
 test('Cockpit Tab 6 renders honest unreported costs instead of fabricating $0', () => {
@@ -332,35 +357,21 @@ test('Cockpit Tab 6 renders honest unreported costs instead of fabricating $0', 
     actions: {},
   })
   const texts = collectTexts(nodes).join('\n')
-  assert.match(texts, /Costs & Budget Summary/)
+  assert.match(texts, /Spending/)
   assert.match(texts, /— \(unreported\)/)
 })
 
 test('normalizeSnapshot handles hostile additive fields without crashing', () => {
   const snap = bridgeModule.normalizeSnapshot({
     ...baseSnapshot,
-    jTelemetry: {
-      total: -5,
-      blocks: 'bad',
-      avgLatencyMs: NaN,
-      totalCostUsd: -1,
-      byGate: { __proto__: { total: 99 }, J1: { total: 1 } },
-      recent: ['not-an-object', { gate: 'J1', latencyMs: 12 }],
-    },
     costs: {
       todayUsd: 'invalid',
       monthUsd: -10,
-      dailyCapUsd: Infinity,
       source: 'fabricated',
     },
   })
-  assert.equal(snap.jTelemetry.total, 0)
-  assert.equal(snap.jTelemetry.avgLatencyMs, null)
-  assert.equal(snap.jTelemetry.totalCostUsd, null)
-  assert.equal(snap.jTelemetry.recent.length, 1)
   assert.equal(snap.costs.todayUsd, null)
   assert.equal(snap.costs.monthUsd, null)
-  assert.equal(snap.costs.dailyCapUsd, null)
   assert.equal(snap.costs.source, 'unreported')
 })
 
@@ -382,10 +393,10 @@ test('bridge.applySettings allows all 6 writable sections and rejects unknown ke
   })
   assert.equal((await bridge.probeRpc()).ok, true)
   for (const patch of [
-    { gates: { scope: 'project', behaviors: { 'gate-j1-risk-gate': false } } },
+    { gates: { scope: 'project', behaviors: { 'gate-context-pruner': false } } },
     { presets: { active: 'go-free' } },
     { tui: { themeMode: 'dark' } },
-    { autonomy: { dailyCapUsd: 10 } },
+    { autonomy: { monthlyCapUsd: 10 } },
     { updates: { channel: 'beta' } },
   ]) {
     const res = await bridge.applySettings(patch)

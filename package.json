@@ -20,7 +20,6 @@
     "./tui": "./src/plugins/tui/dist/tui.js",
     "./gui-experimental": "./src/plugins/tui/gui/plugin.toml",
     "./mcp": "./src/mcp/pantheon-mcp-server.mjs",
-    "./local-decision-router": "./src/pantheon/local-decision-router.ts",
     "./plugin": "./src/plugin.ts"
   },
   "scripts": {
@@ -78,23 +77,19 @@
     "test:host-permissions": "node scripts/run-node-tests.mjs --label 'test:host-permissions' 'tests/canary/host-permissions.test.mjs'",
     "test:acceptance:2.7.0": "node dev/tests/2.7.0/run-acceptance.mjs",
     "test:acceptance:host": "node scripts/host-acceptance-smoke.mjs",
-    "test:all": "npm run test:ci && npm run test:node && npm run test:ts",
-    "test": "npm run test:all",
-    "test:ci": "PANTHEON_PY=${PANTHEON_PYTHON:-${PYTHON:-python3}}; if [ -z \"${PANTHEON_PYTHON:-}\" ] && [ -x .venv/bin/python3 ]; then PANTHEON_PY=.venv/bin/python3; fi; $PANTHEON_PY -m pytest -q --tb=short 2>&1"
+    "test:all": "npm run test:node && npm run test:ts",
+    "test": "npm run test:all"
   },
   "files": [
     "LICENSE",
     "package-lock.json",
     "plugin.json",
-    "pyproject.toml",
     "scripts/install/*.mjs",
     "scripts/install/*.d.mts",
-    "scripts/*.py",
     "src/plugin",
     "src/plugin.ts",
     "CITATION.cff",
     "README.md",
-    "src/mcp/*.txt",
     "commands/*.md",
     "skills-lock.json",
     "scripts/*.sh",
@@ -104,7 +99,6 @@
     "AGENTS.md",
     "AGENTS.global.md",
     "CHANGELOG.md",
-    "src/mcp/*.py",
     "src/instructions/*.instructions.md",
     "src/mcp/*.mjs",
     "scripts/*.mjs",
@@ -114,20 +108,13 @@
     "src/mcp/*.sh",
     "src/routing.yml",
     "src/pantheon/**",
-    ".pantheon/code-mode/**",
-    "!.pantheon/code-mode/session-end-save.py",
-    "!.pantheon/code-mode/session-end-save.sh",
-    "!.pantheon/code-mode/eval-*.py",
     "src/plugins/**",
     "scripts/hooks/**",
-    "src/mcp/requirements*",
     "src/plugins/tui/**",
     "!src/plugins/tui/node_modules/**",
     "src/skills/**",
     "integrations/**",
-    "prompts/**",
-    "!**/__pycache__/**",
-    "!**/*.pyc"
+    "prompts/**"
   ],
   "dependencies": {
     "js-yaml": "^5.4.2",

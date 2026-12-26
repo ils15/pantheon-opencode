@@ -15,7 +15,8 @@
  * @module pantheon/step-dependencies
  */
 
-export type StepStateLike = 'pending' | 'in_progress' | 'done' | 'blocked' | 'rolled_back'
+export type StepStateLike =
+  'pending' | 'in_progress' | 'done' | 'blocked' | 'rolled_back' | 'interrupted' | 'cancelled'
 
 /** Minimal node shape shared by ledger entries and test fixtures. */
 export interface DependencyNode {

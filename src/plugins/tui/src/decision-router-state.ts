@@ -11,31 +11,15 @@
  * load-bearing: any unknown key fail-closes the runtime to disabled/local,
  * so the writer validates before persisting.
  *
- * Egress consent is toggled explicitly in this tab (and revoked automatically
- * per D9 whenever the remote target or mode changes); enabling remote routes
- * without granted consent is refused.
+ * One row decides everything: off, or the model that answers. Picking a model
+ * and saving is the user's consent to send the question there, and the row says
+ * where it goes. Turning it off takes the consent back.
  */
 import { chmodSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { SettingsRow, SettingsTab } from './pantheon-settings-state.ts'
 
-export const DECISION_ENABLED_CYCLE: readonly string[] = Object.freeze(['enabled', 'disabled'])
-
 export const DECISION_CONFIG_SCHEMA_VERSION = 3
-
-/** Allowed decision-type keys for per-route model overrides (drift-pinned against canonical config). */
-export const DECISION_TYPES: readonly string[] = Object.freeze([
-  'J1',
-  'J2',
-  'J3',
-  'J4',
-  'classification',
-  'routing',
-  'ranking',
-  'verify',
-  'review',
-  'escalation',
-])
 
 /** Exact top-level key set — anything else fail-closes the runtime. */
 export const DECISION_CONFIG_KEYS: readonly string[] = Object.freeze([
@@ -66,7 +50,8 @@ export interface DecisionRouterConfig {
   selection: DecisionSelection
   egress_consent: boolean
   enabled_candidates: readonly DecisionCandidate[]
-  routes: Readonly<Record<string, DecisionSelection>>
+  /** Always empty: per-type models were removed; the key stays for schema v3. */
+  routes: Readonly<Record<string, never>>
 }
 
 export const DEFAULT_DECISION_CONFIG: DecisionRouterConfig = Object.freeze({
@@ -85,7 +70,6 @@ export const DECISION_KNOWN_PROVIDERS: readonly string[] = Object.freeze([
   'opencode-console-jev',
 ])
 
-export const DECISION_CONSENT_CYCLE: readonly string[] = Object.freeze(['not granted', 'granted'])
 /** provider → default model, straight from the runtime matrix (drift-pinned in tests). */
 export const DECISION_KNOWN_MODELS: Readonly<Record<string, string>> = Object.freeze({
   'openrouter-jev': 'typesafe/jev-1.16',
@@ -172,14 +156,8 @@ export const DECISION_TARGET_CYCLE: readonly string[] = Object.freeze([
   'opencode-console-jev/gpt-6-luna-decision',
 ])
 
-export const DECISION_ROUTE_NONE = 'inherit'
-
-export const DECISION_ROUTE_CYCLE: readonly string[] = Object.freeze([
-  DECISION_ROUTE_NONE,
-  'local',
-  'auto',
-  ...DECISION_TARGET_CYCLE,
-])
+/** The value that turns the assistant off. */
+export const DECISION_OFF = 'off'
 
 const LEGACY_V1_CONFIG_KEYS: readonly string[] = Object.freeze([
   'egress_consent',
@@ -214,7 +192,11 @@ export function readDecisionRouterConfig(
     }
     return { config: cloneDefault(), corrupt: true }
   }
-  if (isValidDecisionConfig(raw)) return { config: raw, corrupt: false }
+  if (isValidDecisionConfig(raw)) {
+    // Per-type models from older files are accepted and dropped, as the runtime does.
+    const egress_consent = raw.selection.mode === 'local' ? false : raw.egress_consent
+    return { config: { ...raw, egress_consent, routes: {} }, corrupt: false }
+  }
   const migratedV2 = migrateV2DecisionConfig(raw)
   if (migratedV2 !== null) return { config: migratedV2, corrupt: false }
   const migratedV1 = migrateV1DecisionConfig(raw)
@@ -308,12 +290,6 @@ export function isKnownDecisionRouterCandidate(value: unknown): value is Decisio
   )
 }
 
-function sameSelection(left: DecisionSelection, right: DecisionSelection): boolean {
-  if (left.mode !== right.mode) return false
-  if (left.mode !== 'explicit') return true
-  return left.provider === right.provider && left.model === right.model
-}
-
 /** The exact-key, exact-shape validation the runtime applies (fail-closed otherwise). */
 export function isValidDecisionConfig(value: unknown): value is DecisionRouterConfig {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
@@ -343,12 +319,6 @@ export function isValidDecisionConfig(value: unknown): value is DecisionRouterCo
   if (typeof record.routes !== 'object' || record.routes === null || Array.isArray(record.routes)) {
     return false
   }
-  for (const [decisionType, routeSelection] of Object.entries(
-    record.routes as Record<string, unknown>,
-  )) {
-    if (!DECISION_TYPES.includes(decisionType)) return false
-    if (!isValidSelection(routeSelection)) return false
-  }
   return true
 }
 
@@ -365,16 +335,6 @@ function isValidSelection(value: unknown): value is DecisionSelection {
 
 /** Stable serializer: exact keys in sorted order, 2-space, trailing newline. */
 export function serializeDecisionConfig(config: DecisionRouterConfig): string {
-  const routes: Record<string, DecisionSelection> = {}
-  for (const key of Object.keys(config.routes).sort()) {
-    const entry = config.routes[key]
-    if (!entry) continue
-    routes[key] = {
-      mode: entry.mode,
-      ...(entry.model !== undefined ? { model: entry.model } : {}),
-      ...(entry.provider !== undefined ? { provider: entry.provider } : {}),
-    }
-  }
   const ordered = {
     egress_consent: config.egress_consent,
     enabled: config.enabled,
@@ -382,7 +342,7 @@ export function serializeDecisionConfig(config: DecisionRouterConfig): string {
       model: candidate.model,
       provider: candidate.provider,
     })),
-    routes,
+    routes: {},
     schema_version: config.schema_version,
     selection: {
       mode: config.selection.mode,
@@ -391,32 +351,6 @@ export function serializeDecisionConfig(config: DecisionRouterConfig): string {
     },
   }
   return `${JSON.stringify(ordered, null, 2)}\n`
-}
-
-/**
- * Enable/disable the router in a config copy. The guard mirrors the runtime's
- * fail-close: with remote candidates or per-type routes and no egress consent,
- * an enabled flag would be a lie — enabling requires consent, or a local-only
- * selection. Never mutates `egress_consent` implicitly — consent is staged via
- * its own row.
- */
-export function setDecisionEnabled(
-  config: DecisionRouterConfig,
-  enabled: boolean,
-): { ok: true; config: DecisionRouterConfig } | { ok: false; reason: string } {
-  if (enabled) {
-    const hasRoutes = Object.keys(config.routes).length > 0
-    const localOnly = config.selection.mode === 'local' && !hasRoutes
-    const hasRemoteTarget = !localOnly && (config.enabled_candidates.length > 0 || hasRoutes)
-    if (hasRemoteTarget && !config.egress_consent) {
-      return {
-        ok: false,
-        reason:
-          'remote candidates need egress consent — toggle Egress consent in this tab, then enable',
-      }
-    }
-  }
-  return { ok: true, config: { ...config, enabled } }
 }
 
 /** Atomic-ish write mirroring the canonical writer's privacy posture (0600). */
@@ -435,161 +369,42 @@ export function writeDecisionRouterConfig(
   chmodSync(path, 0o600)
 }
 
-export const DECISION_SELECTION_CYCLE: readonly string[] = Object.freeze([
-  'local',
-  'auto',
-  'explicit',
-])
-
-const DECISION_DRAFT_ORDER: Readonly<Record<string, number>> = Object.freeze({
-  'decision.selection.mode': 1,
-  'decision.selection.target': 2,
-  'decision.consent': 3,
-  'decision.enabled': 4,
-})
+/** The row's current value: off, `provider/model`, or `auto` when the CLI set it. */
+export function decisionChoice(config: DecisionRouterConfig): string {
+  const { selection } = config
+  if (!config.enabled || !config.egress_consent || selection.mode === 'local') return DECISION_OFF
+  if (selection.mode === 'auto') return 'auto'
+  return `${selection.provider ?? ''}/${selection.model ?? ''}`
+}
 
 /**
- * Order staged settings so `decision.selection.*` and `decision.consent` are
- * always applied BEFORE `decision.enabled` (and selection updates before
- * consent, so D9 consent revocation never undoes a consent granted in the same
- * Ctrl+S save). Non-decision keys keep their original relative order.
+ * Turn the row's value into a config: `off`, or a model that is then enabled,
+ * the only candidate, and allowed to receive the question. Null = not a choice.
  */
-export function orderDecisionDraft<T extends Record<string, string>>(
-  draft: T,
-): Record<string, string> {
-  const nonDecision: [string, string][] = []
-  const decision: [string, string][] = []
-  for (const entry of Object.entries(draft)) {
-    if (Object.hasOwn(DECISION_DRAFT_ORDER, entry[0]) || entry[0].startsWith('decision.route.')) {
-      decision.push(entry)
-    } else {
-      nonDecision.push(entry)
-    }
+export function applyDecisionChoice(
+  config: DecisionRouterConfig,
+  value: string,
+): DecisionRouterConfig | null {
+  if (value === DECISION_OFF) return { ...config, enabled: false, egress_consent: false }
+  const separator = value.indexOf('/')
+  if (separator <= 0) return null
+  const candidate = { provider: value.slice(0, separator), model: value.slice(separator + 1) }
+  if (!isKnownDecisionRouterCandidate(candidate)) return null
+  return {
+    ...config,
+    enabled: true,
+    egress_consent: true,
+    selection: { mode: 'explicit', ...candidate },
+    enabled_candidates: [candidate],
   }
-  const orderOf = (key: string): number =>
-    key.startsWith('decision.route.') ? 2 : (DECISION_DRAFT_ORDER[key] ?? 99)
-  decision.sort((a, b) => orderOf(a[0]) - orderOf(b[0]))
-  return Object.fromEntries([...nonDecision, ...decision])
 }
 
-/** Stage a selection/consent row into a config copy; unknown or invalid rows are no-ops. */
-export function applyDecisionRow(
-  config: DecisionRouterConfig,
-  id: string,
-  value: string,
-): DecisionRouterConfig {
-  const next: DecisionRouterConfig = {
-    ...config,
-    selection: { ...config.selection },
-    enabled_candidates: [...config.enabled_candidates],
-    routes: { ...config.routes },
-  }
-  switch (id) {
-    case 'decision.selection.mode': {
-      const mode = value as DecisionSelectionMode
-      if (mode !== 'local' && mode !== 'auto' && mode !== 'explicit') return config
-      if (mode === 'local') {
-        next.selection = { mode: 'local' }
-        next.enabled_candidates = []
-        if (
-          Object.keys(next.routes).length === 0 ||
-          !sameSelection(next.selection, config.selection)
-        ) {
-          next.egress_consent = false
-        }
-        return next
-      }
-      if (mode === 'auto') {
-        next.selection = { mode: 'auto' }
-        if (!sameSelection(next.selection, config.selection)) {
-          next.egress_consent = false
-        }
-        return next
-      }
-      // mode === 'explicit': always populate a valid `{ mode: 'explicit', provider, model }`
-      const fallbackProvider = DECISION_KNOWN_PROVIDERS[0] ?? 'openrouter-jev'
-      const fallbackModel = DECISION_KNOWN_MODELS[fallbackProvider] ?? 'typesafe/jev-1.16'
-      const existingExplicit =
-        config.selection.mode === 'explicit' && isKnownDecisionRouterCandidate(config.selection)
-          ? { provider: config.selection.provider, model: config.selection.model }
-          : undefined
-      const firstCandidate = config.enabled_candidates.find(isKnownDecisionRouterCandidate)
-      const chosen = existingExplicit ??
-        firstCandidate ?? { provider: fallbackProvider, model: fallbackModel }
-      next.selection = { mode: 'explicit', provider: chosen.provider, model: chosen.model }
-      if (
-        !next.enabled_candidates.some(
-          (candidate) => candidate.provider === chosen.provider && candidate.model === chosen.model,
-        )
-      ) {
-        next.enabled_candidates = [{ provider: chosen.provider, model: chosen.model }]
-      }
-      if (!sameSelection(next.selection, config.selection)) {
-        next.egress_consent = false
-      }
-      return next
-    }
-    case 'decision.selection.target': {
-      const separator = value.indexOf('/')
-      if (separator <= 0) return config
-      const provider = value.slice(0, separator)
-      const model = value.slice(separator + 1)
-      if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config
-      if (!isValidDecisionRouterModelId(model)) return config
-      next.selection = { mode: 'explicit', provider, model }
-      next.enabled_candidates = [{ provider, model }]
-      // D9: selecting a different remote target revokes prior egress consent.
-      if (!sameSelection(next.selection, config.selection)) {
-        next.egress_consent = false
-      }
-      return next
-    }
-    case 'decision.consent': {
-      if (value !== 'granted' && value !== 'not granted') return config
-      const granted = value === 'granted'
-      if (granted && config.selection.mode === 'local' && Object.keys(config.routes).length === 0) {
-        return config
-      }
-      next.egress_consent = granted
-      return next
-    }
-    default: {
-      if (id.startsWith('decision.route.')) {
-        const decisionType = id.slice('decision.route.'.length)
-        if (!DECISION_TYPES.includes(decisionType)) return config
-        const previous = config.routes[decisionType]
-        if (value === DECISION_ROUTE_NONE || value === 'none' || value === '') {
-          if (previous === undefined) return config
-          const nextRoutes = { ...config.routes }
-          delete nextRoutes[decisionType]
-          next.routes = nextRoutes
-          // D9: modifying per-type routes revokes prior egress consent.
-          next.egress_consent = false
-          return next
-        }
-        if (value === 'local' || value === 'auto') {
-          const replacement: DecisionSelection = { mode: value }
-          if (previous !== undefined && sameSelection(previous, replacement)) return config
-          next.routes = { ...config.routes, [decisionType]: replacement }
-          next.egress_consent = false
-          return next
-        }
-        const separator = value.indexOf('/')
-        if (separator <= 0) return config
-        const provider = value.slice(0, separator)
-        const model = value.slice(separator + 1)
-        if (!DECISION_KNOWN_PROVIDERS.includes(provider)) return config
-        if (!isValidDecisionRouterModelId(model)) return config
-        const replacement: DecisionSelection = { mode: 'explicit', provider, model }
-        if (previous !== undefined && sameSelection(previous, replacement)) return config
-        next.routes = { ...config.routes, [decisionType]: replacement }
-        next.egress_consent = false
-        return next
-      }
-      return config
-    }
-  }
-}
+/** Who receives the question, by provider id. */
+const DECISION_SERVICE_NAMES: Readonly<Record<string, string>> = Object.freeze({
+  'openrouter-jev': 'OpenRouter',
+  'opencode-go-jev': 'OpenCode Go',
+  'opencode-console-jev': 'OpenCode',
+})
 
 /** The host's provider auth store (`opencode auth login` writes here). */
 export function decisionAuthStorePath(env: Record<string, string | undefined> = process.env) {
@@ -641,128 +456,40 @@ export function buildDecisionTab(
 ): SettingsTab {
   const isPt = languagePref === 'pt-BR'
   const { config, corrupt } = read
+  const value = decisionChoice(config)
+  const service = DECISION_SERVICE_NAMES[value.slice(0, Math.max(0, value.indexOf('/')))]
+  const cycle = [DECISION_OFF, ...DECISION_TARGET_CYCLE]
+  if (!cycle.includes(value)) cycle.splice(1, 0, value)
+  const note = corrupt
+    ? isPt
+      ? 'arquivo inválido, por isso está desligado · escolha um modelo para refazer'
+      : 'invalid file, so it stays off · pick a model to write it again'
+    : value === DECISION_OFF
+      ? isPt
+        ? 'escolha um modelo para ligar · o limite de gasto fica em Autonomia'
+        : 'pick a model to turn it on · the spending limit is in Autonomy'
+      : isPt
+        ? `envia a pergunta para ${service ?? 'o serviço escolhido'} · respeita o limite de gasto`
+        : `sends the question to ${service ?? 'the chosen service'} · stays within your spending limit`
   const rows: SettingsRow[] = [
     {
-      id: 'decision.enabled',
-      name: isPt ? 'Assistente Jev' : 'Jev Assistant',
-      value: config.enabled ? 'enabled' : 'disabled',
-      // Corrupt config → read-only; the notice (glue) carries the remedy.
-      ...(corrupt ? {} : { cycle: DECISION_ENABLED_CYCLE }),
-      note: corrupt
-        ? isPt
-          ? 'config inválida — runtime fail-closes; repare via `decision-router setup-model`'
-          : 'config unreadable/invalid — runtime fail-closes; repair via `decision-router setup-model`'
-        : isPt
-          ? 'aplica em tempo real — arbitragem de decisões relida a cada chamada'
-          : 'applies live — the runtime re-reads this on every gated call',
-    },
-    {
-      id: 'decision.selection.mode',
-      name: isPt ? 'Modo de Operação' : 'Operation Mode',
-      value: config.selection.mode,
-      ...(corrupt ? {} : { cycle: DECISION_SELECTION_CYCLE }),
-      note: isPt
-        ? 'local = no seu PC (grátis); auto/explícito = modelo nuvem (OpenRouter)'
-        : 'local routes on-device; auto/explicit pick a remote decision model',
+      id: 'decision.model',
+      name: isPt ? 'Assistente' : 'Assistant',
+      value,
+      cycle,
+      note,
     },
   ]
-
-  // Model selection row: always visible so the user can choose the decision model
-  const explicitTarget = config.selection.provider
-    ? `${config.selection.provider}/${config.selection.model ?? ''}`
-    : (DECISION_TARGET_CYCLE[0] ?? 'openrouter-jev/typesafe/jev-1.16')
-  const targetCycle =
-    config.selection.provider &&
-    config.selection.model &&
-    DECISION_KNOWN_PROVIDERS.includes(config.selection.provider) &&
-    isValidDecisionRouterModelId(config.selection.model) &&
-    !DECISION_TARGET_CYCLE.includes(explicitTarget)
-      ? [explicitTarget, ...DECISION_TARGET_CYCLE]
-      : DECISION_TARGET_CYCLE
-  rows.push({
-    id: 'decision.selection.target',
-    name: isPt ? 'Modelo de Decisão' : 'Decision Model',
-    value:
-      config.selection.mode === 'local'
-        ? config.selection.provider
-          ? `${config.selection.provider}/${config.selection.model ?? ''}`
-          : 'local (on-device)'
-        : explicitTarget,
-    ...(corrupt ? {} : { cycle: targetCycle }),
-    note: isPt
-      ? config.selection.mode === 'local'
-        ? 'ciclar seleciona modelo remoto e ativa modo explícito'
-        : 'provedor/modelo ativo — define candidato para arbitragem'
-      : config.selection.mode === 'local'
-        ? 'cycle to select a remote model and activate explicit mode'
-        : 'provider/model — sets the candidate list',
-  })
-
-  if ((config.enabled_candidates?.length ?? 0) > 0) {
-    rows.push({
-      id: 'decision.candidates',
-      name: isPt ? 'Candidatos ativos' : 'Candidates',
-      value: String(config.enabled_candidates.length),
-      note: config.egress_consent
-        ? config.enabled_candidates
-            .map((candidate) => `${candidate.provider}/${candidate.model}`)
-            .join(', ')
-        : isPt
-          ? 'egress consent NÃO concedido — rotas remotas bloqueadas'
-          : 'egress consent NOT granted — remote routes fail closed',
-    })
-  }
-
-  rows.push({
-    id: 'decision.consent',
-    name: isPt ? 'Acesso à Nuvem' : 'Cloud API Access',
-    value: config.egress_consent ? 'granted' : 'not granted',
-    ...(corrupt ? {} : { cycle: DECISION_CONSENT_CYCLE }),
-    note: isPt
-      ? config.egress_consent
-        ? 'granted = rotas remotas podem consultar gateway de API (com teto de custo)'
-        : 'not granted = chamadas remotas bloqueadas; requer granted para nuvem'
-      : config.egress_consent
-        ? 'granted = remote decision routes may call their gateway (budget-capped)'
-        : 'not granted = remote routes fail closed; grant to allow cloud calls',
-  })
-
-  const routeRows: SettingsRow[] = DECISION_TYPES.map((decisionType) => {
-    const route = config.routes?.[decisionType]
-    const value =
-      route === undefined
-        ? DECISION_ROUTE_NONE
-        : route.mode === 'explicit'
-          ? `${route.provider ?? ''}/${route.model ?? ''}`
-          : route.mode
-    const cycle =
-      value !== DECISION_ROUTE_NONE && !DECISION_ROUTE_CYCLE.includes(value)
-        ? [value, ...DECISION_ROUTE_CYCLE]
-        : DECISION_ROUTE_CYCLE
-    return {
-      id: `decision.route.${decisionType}`,
-      name: decisionType,
-      value,
-      ...(corrupt ? {} : { cycle }),
-      note: isPt
-        ? 'inherit = usa seleção global · alterar revoga egress consent (D9)'
-        : 'inherit = use global selection · changing revokes egress consent (D9)',
-    }
-  })
 
   return {
     id: 'decision',
     title: isPt ? 'Decisão' : 'Decision',
     groups: [
-      { title: isPt ? 'Assistente de Decisão (Jev)' : 'Decision Assistant (Jev)', rows },
-      {
-        title: isPt ? 'Rotas por Tipo (schema v3)' : 'Per-type Routes (schema v3)',
-        rows: routeRows,
-      },
+      { title: isPt ? 'Assistente de decisão' : 'Decision assistant', rows },
       {
         title: isPt
-          ? 'Credenciais (status apenas — valores nunca gravados na janela)'
-          : 'Credentials (status only — values never enter the window)',
+          ? 'Chaves (a janela só mostra se existem)'
+          : 'Keys (the window only shows if they exist)',
         rows: DECISION_KNOWN_PROVIDERS.map((provider) => {
           const status = credentialStatus(provider, env, authProviders, configProviders)
           const credential = DECISION_PROVIDER_CREDENTIALS[provider] ?? { note: '' }

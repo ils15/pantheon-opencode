@@ -22,9 +22,7 @@
  * section-accounting test fail on any machine whose global install had real
  * drift — a registration left pointing at a pruned npx path exits 2 — which is
  * machine state, not the repo target this test asserts. The run therefore uses
- * an empty user config, while PANTHEON_PYTHON pins the interpreter doctor would
- * otherwise have resolved so the pinned-dependency check still validates the
- * same runtime.
+ * an empty user config.
  *
  * Run: node --test tests/doctor-section-summary.test.mjs
  */
@@ -35,15 +33,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { resolveRuntimePython } from '../scripts/doctor.mjs'
 import { provisionCheckout } from './helpers/provisioned-checkout.mjs'
 
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)))
 
 /** Empty user-config root: no user plugin registration, no user MCP registry. */
 const ISOLATED_HOME = mkdtempSync(join(tmpdir(), 'pantheon-doctor-summary-'))
-/** The interpreter doctor resolves without isolation, so check F is unchanged. */
-const RUNTIME_PYTHON = resolveRuntimePython({ target: REPO_ROOT, env: process.env })
 /** The repository under test: same tracked content, nobody else's session in it. */
 const PROVISIONED = provisionCheckout(REPO_ROOT)
 
@@ -73,7 +68,6 @@ function runDoctor(extraArgs = [], { ambient = false } = {}) {
       LANG: 'C',
       LC_ALL: 'C',
       PANTHEON_HOME: ISOLATED_HOME,
-      PANTHEON_PYTHON: RUNTIME_PYTHON,
     },
     timeout: 300_000,
   })

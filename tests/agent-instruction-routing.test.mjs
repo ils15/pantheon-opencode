@@ -152,8 +152,7 @@ test('timeout instructions use the explicit routing fallback map as canonical', 
 test('context_save guidance documents the object content contract', () => {
   // `content` is a JSON string whose DECODED top level must be an object:
   // nesting a bare string where `goal` (or another structured field) belongs is
-  // rejected by the persistence server as an invalid checkpoint shape. The
-  // guidance must say so, and must tell callers to OMIT an unset optional
+  // a checkpoint no reader can resume from. The guidance must say so, and must tell callers to OMIT an unset optional
   // `goal` instead of sending a string placeholder.
   const antiStall = read('../src/instructions/zeus-anti-stall.instructions.md')
   assert.match(antiStall, /JSON\.stringify/)
@@ -168,7 +167,5 @@ test('context_save guidance documents the object content contract', () => {
   assert.match(skillDetails, /omit the key rather than passing a string/)
 
   const persistence = read('../docs/MEMORY.md')
-  assert.match(persistence, /JSON-encoded string/)
-  assert.match(persistence, /`goal` is optional/)
-  assert.match(persistence, /`tail` is an array/)
+  assert.match(persistence, /JSON\.stringify\(state\)/)
 })

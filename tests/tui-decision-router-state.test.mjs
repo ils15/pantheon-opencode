@@ -26,7 +26,7 @@ import {
   writeDecisionBudgets,
 } from '../src/plugins/tui/src/autonomy-state.ts'
 import {
-  applyDecisionRow,
+  applyDecisionChoice,
   buildDecisionTab,
   credentialStatus,
   DECISION_CONFIG_KEYS,
@@ -34,19 +34,15 @@ import {
   DECISION_KNOWN_MODEL_LISTS,
   DECISION_KNOWN_PROVIDERS,
   DECISION_PROVIDER_CREDENTIALS,
-  DECISION_ROUTE_NONE,
   DECISION_TARGET_CYCLE,
-  DECISION_TYPES,
   DEFAULT_DECISION_CONFIG,
+  decisionChoice,
   isValidDecisionConfig,
   isValidDecisionRouterModelId,
-  orderDecisionDraft,
   readDecisionRouterConfig,
   serializeDecisionConfig,
-  setDecisionEnabled,
   writeDecisionRouterConfig,
 } from '../src/plugins/tui/src/decision-router-state.ts'
-import { applyDraft } from '../src/plugins/tui/src/pantheon-settings-state.ts'
 
 const SOURCE = new URL('../scripts/install/decision-router-config.mjs', import.meta.url)
 
@@ -168,9 +164,7 @@ describe('serialize round-trip', () => {
         { provider: 'opencode-console-jev', model: 'jev-1.13' },
         { provider: 'opencode-go-jev', model: 'gemini-decision-2' },
       ],
-      routes: {
-        J1: { mode: 'explicit', provider: 'openrouter-jev', model: 'google/gemini-decision-2' },
-      },
+      routes: {},
     }
     const text = serializeDecisionConfig(rich)
     assert.equal(text, serializeDecisionConfig(rich), 'stable bytes')
@@ -183,36 +177,51 @@ describe('serialize round-trip', () => {
   })
 })
 
-describe('the enable guard', () => {
-  it('enables freely when local-only', () => {
-    const result = setDecisionEnabled(config(), true)
-    assert.equal(result.ok, true)
-    if (result.ok) assert.equal(result.config.enabled, true)
-  })
+const REMOTE = { provider: 'opencode-go-jev', model: 'gemini-decision-2' }
+const ON = 'opencode-go-jev/gemini-decision-2'
 
-  it('refuses to enable remote candidates without egress consent', () => {
-    const remote = config({
-      selection: { mode: 'auto' },
-      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
-      egress_consent: false,
-    })
-    const result = setDecisionEnabled(remote, true)
-    assert.equal(result.ok, false)
-    if (!result.ok) assert.match(result.reason, /egress consent/)
-  })
-
-  it('enables remote candidates once consent is granted', () => {
-    const remote = config({
-      selection: { mode: 'auto' },
-      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
+describe('the one choice: off, or the model that answers', () => {
+  it('choosing a model turns it on, with consent for that model only', () => {
+    const on = applyDecisionChoice(config(), ON)
+    assert.deepEqual(on, {
+      ...config(),
+      enabled: true,
       egress_consent: true,
+      selection: { mode: 'explicit', ...REMOTE },
+      enabled_candidates: [REMOTE],
     })
-    assert.equal(setDecisionEnabled(remote, true).ok, true)
+    assert.deepEqual(migrateUserDecisionRouterConfig(on), on, 'the runtime reads the same')
+    assert.equal(decisionChoice(on), ON)
   })
 
-  it('never touches egress_consent', () => {
-    const result = setDecisionEnabled(config({ egress_consent: false }), true)
-    if (result.ok) assert.equal(result.config.egress_consent, false)
+  it('off takes the consent back', () => {
+    const off = applyDecisionChoice(applyDecisionChoice(config(), ON), 'off')
+    assert.equal(off.enabled, false)
+    assert.equal(off.egress_consent, false)
+    assert.equal(decisionChoice(off), 'off')
+    assert.deepEqual(migrateUserDecisionRouterConfig(off), off)
+  })
+
+  it('reads as off whenever nothing may be sent, and as auto when the CLI set it', () => {
+    const on = applyDecisionChoice(config(), ON)
+    assert.equal(decisionChoice({ ...on, enabled: false }), 'off')
+    assert.equal(decisionChoice({ ...on, egress_consent: false }), 'off')
+    assert.equal(decisionChoice({ ...on, selection: { mode: 'local' } }), 'off')
+    assert.equal(decisionChoice({ ...on, selection: { mode: 'auto' } }), 'auto')
+  })
+
+  it('refuses unknown services and malformed models', () => {
+    for (const invalid of [
+      'bogus/jev-9',
+      'auto',
+      'openrouter-jev/',
+      'openrouter-jev/ leading',
+      'openrouter-jev/foo..bar',
+      'openrouter-jev/foo//bar',
+      `opencode-console-jev/${'a'.repeat(161)}`,
+    ]) {
+      assert.equal(applyDecisionChoice(config(), invalid), null, JSON.stringify(invalid))
+    }
   })
 })
 
@@ -221,16 +230,15 @@ describe('disk I/O', () => {
     const home = mkdtempSync(join(tmpdir(), 'pantheon-decision-'))
     try {
       const env = { XDG_CONFIG_HOME: join(home, 'config') }
-      const enabled = setDecisionEnabled(config(), true)
-      assert.equal(enabled.ok, true)
-      if (enabled.ok) writeDecisionRouterConfig(enabled.config, env)
+      const enabled = applyDecisionChoice(config(), ON)
+      writeDecisionRouterConfig(enabled, env)
       const path = join(home, 'config', 'pantheon', 'decision-router.json')
       const mode = statSync(path).mode & 0o777
       assert.equal(mode, 0o600, 'the canonical writer persists 0600')
       const read = readDecisionRouterConfig(env)
       assert.equal(read.corrupt, false)
       assert.equal(read.config.enabled, true)
-      assert.deepEqual(read.config, enabled.ok ? enabled.config : {})
+      assert.deepEqual(read.config, enabled)
     } finally {
       rmSync(home, { recursive: true, force: true })
     }
@@ -273,10 +281,7 @@ describe('disk I/O', () => {
       assert.deepEqual(read.config, migrateUserDecisionRouterConfig(v2), 'same as the runtime')
 
       // Consent stays revocable from the TUI on an upgraded install.
-      writeDecisionRouterConfig(
-        applyDecisionRow(read.config, 'decision.consent', 'not granted'),
-        env,
-      )
+      writeDecisionRouterConfig(applyDecisionChoice(read.config, 'off'), env)
       const revoked = readDecisionRouterConfig(env)
       assert.equal(revoked.corrupt, false)
       assert.equal(revoked.config.schema_version, 3)
@@ -336,118 +341,50 @@ describe('disk I/O', () => {
 })
 
 describe('decision section rows', () => {
-  it('surfaces live-apply and refuses writes on a corrupt file', () => {
-    const clean = buildDecisionTab({ config: config({ enabled: true }), corrupt: false })
-    const enabledRow = clean.groups
-      .flatMap((g) => g.rows)
-      .find((row) => row.id === 'decision.enabled')
-    assert.equal(enabledRow.value, 'enabled')
-    assert.deepEqual(enabledRow.cycle, ['enabled', 'disabled'])
-    assert.match(enabledRow.note, /applies live/)
+  const row = (tab) => tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'decision.model')
 
-    const corrupt = buildDecisionTab({ config: DEFAULT_DECISION_CONFIG, corrupt: true })
-    const corruptRow = corrupt.groups
-      .flatMap((g) => g.rows)
-      .find((row) => row.id === 'decision.enabled')
-    assert.equal(corruptRow.cycle, undefined, 'no staging on a corrupt file')
-    assert.match(corruptRow.note, /fail-closes/)
-    assert.match(corruptRow.note, /setup-model/)
-  })
-})
-
-describe('selection / consent staging (applyDecisionRow)', () => {
-  it('selection.mode strips provider/model for local/auto, populates valid candidate for explicit, and matches canonical migrator', () => {
-    const remote = config({
-      selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'gemini-decision-2' },
-      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
-      egress_consent: true,
-    })
-
-    // explicit -> auto strips provider/model and revokes consent (D9)
-    const toAuto = applyDecisionRow(remote, 'decision.selection.mode', 'auto')
-    assert.deepEqual(toAuto.selection, { mode: 'auto' })
-    assert.equal(Object.keys(toAuto.selection).length, 1)
-    assert.equal(toAuto.egress_consent, false)
-    assert.equal(isValidDecisionConfig(toAuto), true)
-    assert.deepEqual(migrateUserDecisionRouterConfig(toAuto), toAuto, 'canonical accepts auto')
-
-    // auto -> explicit populates valid candidate from enabled_candidates (never bare { mode: 'explicit' })
-    const backToExplicit = applyDecisionRow(toAuto, 'decision.selection.mode', 'explicit')
-    assert.deepEqual(backToExplicit.selection, {
-      mode: 'explicit',
-      provider: 'opencode-go-jev',
-      model: 'gemini-decision-2',
-    })
-    assert.equal(Object.keys(backToExplicit.selection).length, 3)
-    assert.equal(isValidDecisionConfig(backToExplicit), true)
+  it('has one row to change, and it says who receives the question', () => {
+    const on = applyDecisionChoice(config(), ON)
+    const tab = buildDecisionTab({ config: on, corrupt: false })
+    const writable = tab.groups.flatMap((g) => g.rows).filter((r) => r.cycle !== undefined)
     assert.deepEqual(
-      migrateUserDecisionRouterConfig(backToExplicit),
-      backToExplicit,
-      'canonical accepts explicit from auto',
+      writable.map((r) => r.id),
+      ['decision.model'],
     )
+    assert.equal(row(tab).value, ON)
+    assert.match(row(tab).note, /sends the question to OpenCode Go/)
+    assert.deepEqual(row(tab).cycle, ['off', ...DECISION_TARGET_CYCLE])
 
-    // explicit -> local strips provider/model, clears candidates, forces egress_consent=false
-    const toLocal = applyDecisionRow(remote, 'decision.selection.mode', 'local')
-    assert.deepEqual(toLocal.selection, { mode: 'local' })
-    assert.equal(Object.keys(toLocal.selection).length, 1)
-    assert.deepEqual(toLocal.enabled_candidates, [])
-    assert.equal(toLocal.egress_consent, false)
-    assert.equal(isValidDecisionConfig(toLocal), true)
-    assert.deepEqual(migrateUserDecisionRouterConfig(toLocal), toLocal, 'canonical accepts local')
-
-    // local (empty candidates) -> explicit populates canonical fallback candidate
-    const localToExplicit = applyDecisionRow(toLocal, 'decision.selection.mode', 'explicit')
-    assert.equal(localToExplicit.selection.mode, 'explicit')
-    assert.equal(Object.keys(localToExplicit.selection).length, 3)
-    assert.ok(DECISION_KNOWN_PROVIDERS.includes(localToExplicit.selection.provider))
-    assert.equal(localToExplicit.enabled_candidates.length, 1)
-    assert.equal(isValidDecisionConfig(localToExplicit), true)
-    assert.deepEqual(
-      migrateUserDecisionRouterConfig(localToExplicit),
-      localToExplicit,
-      'canonical accepts local -> explicit',
+    const off = buildDecisionTab(
+      { config: config(), corrupt: false },
+      {},
+      new Set(),
+      new Set(),
+      'pt-BR',
     )
+    assert.equal(row(off).value, 'off')
+    assert.match(row(off).note, /limite de gasto/)
   })
 
-  it('selection.target stages explicit provider/model, accepts arbitrary valid Go/Zen/OpenRouter IDs, and revokes egress_consent (D9)', () => {
-    const consented = config({
-      selection: { mode: 'explicit', provider: 'openrouter-jev', model: 'typesafe/jev-1.16' },
-      enabled_candidates: [{ provider: 'openrouter-jev', model: 'typesafe/jev-1.16' }],
-      egress_consent: true,
-    })
-
-    for (const [provider, model] of [
-      ['openrouter-jev', 'typesafe/jev-1.14'],
-      ['opencode-go-jev', 'gemini-decision-2'],
-      ['opencode-go-jev', 'custom-go-decision-v3.1:fast'],
-      ['opencode-console-jev', 'zen/custom_embed-2026'],
-      ['openrouter-jev', '~vendor/arbitrary-model:free'],
-    ]) {
-      const next = applyDecisionRow(consented, 'decision.selection.target', `${provider}/${model}`)
-      assert.deepEqual(next.selection, { mode: 'explicit', provider, model })
-      assert.deepEqual(next.enabled_candidates, [{ provider, model }])
-      assert.equal(
-        next.egress_consent,
-        false,
-        `D9: changing target to ${provider}/${model} revokes consent`,
-      )
-      assert.equal(isValidDecisionConfig(next), true)
-      assert.deepEqual(
-        migrateUserDecisionRouterConfig(next),
-        next,
-        `canonical accepts ${provider}/${model}`,
-      )
-    }
+  it('keeps a model chosen elsewhere in the cycle', () => {
+    const custom = applyDecisionChoice(config(), 'opencode-go-jev/custom-go-decision-9')
+    const tab = buildDecisionTab({ config: custom, corrupt: false })
+    assert.equal(row(tab).cycle[1], 'opencode-go-jev/custom-go-decision-9')
   })
 
-  it('model ID structural validation matches canonical and rejects unknown providers / malformed IDs', () => {
-    const samples = [
+  it('an unreadable file reads as off, and picking a model writes a new one', () => {
+    const tab = buildDecisionTab({ config: DEFAULT_DECISION_CONFIG, corrupt: true })
+    assert.equal(row(tab).value, 'off')
+    assert.ok(row(tab).cycle.length > 1)
+    assert.match(row(tab).note, /pick a model/)
+  })
+
+  it('model ID validation matches the canonical one', () => {
+    for (const sample of [
       'gemini-decision-2',
-      'typesafe/jev-1.16',
       '~typesafe/jev-latest',
       'perplexity/pplx-decider-v1.3:free',
       '',
-      ' ',
       ' leading-space',
       'trailing-space ',
       '../escape',
@@ -456,108 +393,27 @@ describe('selection / consent staging (applyDecisionRow)', () => {
       'model;injection',
       '-starts-with-dash',
       'a'.repeat(161),
-    ]
-    for (const sample of samples) {
-      assert.equal(
-        isValidDecisionRouterModelId(sample),
-        canonicalIsValidModelId(sample),
-        `structural validator parity for ${JSON.stringify(sample)}`,
-      )
-    }
-
-    const base = config()
-    for (const invalidTarget of [
-      'bogus/jev-9',
-      'openrouter-jev/',
-      'openrouter-jev/ leading',
-      'openrouter-jev/foo..bar',
-      'openrouter-jev/foo//bar',
-      'opencode-go-jev/model with spaces',
-      `opencode-console-jev/${'a'.repeat(161)}`,
     ]) {
-      assert.equal(
-        applyDecisionRow(base, 'decision.selection.target', invalidTarget),
-        base,
-        `rejects malformed target ${JSON.stringify(invalidTarget)}`,
-      )
+      assert.equal(isValidDecisionRouterModelId(sample), canonicalIsValidModelId(sample), sample)
     }
   })
 
-  it('buildDecisionTab preserves arbitrary valid custom Go/Zen model IDs in its cycle', () => {
-    const custom = config({
-      selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'custom-go-decision-9' },
-      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'custom-go-decision-9' }],
-    })
-    const tab = buildDecisionTab({ config: custom, corrupt: false })
-    const row = tab.groups.flatMap((g) => g.rows).find((r) => r.id === 'decision.selection.target')
-    assert.equal(row.value, 'opencode-go-jev/custom-go-decision-9')
-    assert.equal(row.cycle[0], 'opencode-go-jev/custom-go-decision-9')
-    assert.ok(row.cycle.includes('opencode-go-jev/gemini-decision-2'))
-  })
-
-  it('consent stages granted/not-granted on remote configs and refuses granting on local-only', () => {
-    const localBase = config()
-    assert.equal(
-      applyDecisionRow(localBase, 'decision.consent', 'granted'),
-      localBase,
-      'local-only cannot grant egress consent',
-    )
-
-    const remoteBase = config({
-      selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'gemini-decision-2' },
-      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
-    })
-    const next = applyDecisionRow(remoteBase, 'decision.consent', 'granted')
-    assert.equal(next.egress_consent, true)
-    assert.equal(next.enabled, false, 'consent alone never enables the router')
-    assert.deepEqual(migrateUserDecisionRouterConfig(next), next)
-    const off = applyDecisionRow(next, 'decision.consent', 'not granted')
-    assert.equal(off.egress_consent, false)
-    assert.deepEqual(migrateUserDecisionRouterConfig(off), off)
-  })
-
-  it('orderDecisionDraft applies selection and consent BEFORE enabled so single Ctrl+S succeeds', () => {
-    const staged = {
-      'decision.enabled': 'enabled',
-      'decision.consent': 'granted',
-      'decision.selection.target': 'opencode-go-jev/gemini-decision-2',
-    }
-    const ordered = orderDecisionDraft(staged)
-    assert.deepEqual(Object.keys(ordered), [
-      'decision.selection.target',
-      'decision.consent',
-      'decision.enabled',
-    ])
-
-    let current = config()
-    const { applied, failed } = applyDraft(ordered, (id, value) => {
-      if (id === 'decision.enabled') {
-        const guarded = setDecisionEnabled(current, value === 'enabled')
-        if (!guarded.ok) return { ok: false, reason: guarded.reason }
-        current = guarded.config
-        return { ok: true }
+  it('per-type models from an older file are read and dropped', () => {
+    const home = mkdtempSync(join(tmpdir(), 'pantheon-decision-routes-'))
+    try {
+      const env = { XDG_CONFIG_HOME: join(home, 'config') }
+      const old = {
+        ...applyDecisionChoice(config(), ON),
+        routes: { J1: { mode: 'auto' } },
       }
-      const next = applyDecisionRow(current, id, value)
-      if (next === current) return { ok: false, reason: 'invalid' }
-      current = next
-      return { ok: true }
-    })
-
-    assert.deepEqual(failed, [], 'single save pass succeeds without needing a second Ctrl+S')
-    assert.deepEqual(applied, ['decision.selection.target', 'decision.consent', 'decision.enabled'])
-    assert.equal(current.enabled, true)
-    assert.equal(current.egress_consent, true)
-    assert.deepEqual(current.selection, {
-      mode: 'explicit',
-      provider: 'opencode-go-jev',
-      model: 'gemini-decision-2',
-    })
-    assert.deepEqual(migrateUserDecisionRouterConfig(current), current)
-  })
-
-  it('unknown rows are no-ops', () => {
-    const base = structuredClone(DEFAULT_DECISION_CONFIG)
-    assert.equal(applyDecisionRow(base, 'decision.bogus', 'x'), base)
+      mkdirSync(join(home, 'config', 'pantheon'), { recursive: true })
+      writeFileSync(join(home, 'config', 'pantheon', 'decision-router.json'), JSON.stringify(old))
+      const read = readDecisionRouterConfig(env)
+      assert.equal(read.corrupt, false)
+      assert.deepEqual(read.config, migrateUserDecisionRouterConfig(old))
+    } finally {
+      rmSync(home, { recursive: true, force: true })
+    }
   })
 })
 
@@ -584,7 +440,7 @@ describe('autonomy budget persistence (canonical SQLite ledger, never decision-r
       assert.deepEqual(readDecisionBudgets(env), DEFAULT_DECISION_BUDGETS)
       const missingWrite = writeDecisionBudgets({ monthlyUsd: 20, perDecisionUsd: 0.25 }, env)
       assert.equal(missingWrite.ok, false)
-      assert.match(missingWrite.reason, /budget ledger not initialized/)
+      assert.match(missingWrite.reason, /after the first question/)
       assert.equal(
         readFileSync(routerPath, 'utf8'),
         routerBefore,
@@ -643,7 +499,6 @@ describe('autonomy budget persistence (canonical SQLite ledger, never decision-r
     )
     assert.doesNotMatch(settingsSrc, /doc\.budget\s*=/)
     assert.doesNotMatch(settingsSrc, /function writeDecisionBudget\b/)
-    assert.match(settingsSrc, /orderDecisionDraft\(draft\(\)\)/)
   })
 })
 
@@ -662,57 +517,6 @@ describe('credential status surface', () => {
     assert.match(DECISION_PROVIDER_CREDENTIALS['opencode-console-jev'].note, /OpenCode login/)
     assert.equal(DECISION_PROVIDER_CREDENTIALS['opencode-go-jev'].env, undefined)
     assert.match(DECISION_PROVIDER_CREDENTIALS['opencode-go-jev'].note, /OpenCode Go login/)
-  })
-
-  it('schema v3 per-type routes render, edit, clear, and revoke consent (D9)', () => {
-    const consented = config({
-      enabled: true,
-      selection: { mode: 'explicit', provider: 'opencode-go-jev', model: 'gemini-decision-2' },
-      enabled_candidates: [{ provider: 'opencode-go-jev', model: 'gemini-decision-2' }],
-      egress_consent: true,
-      routes: {},
-    })
-    const tab = buildDecisionTab({ config: consented, corrupt: false })
-    const rows = tab.groups.flatMap((g) => g.rows)
-    for (const type of DECISION_TYPES) {
-      const r = rows.find((row) => row.id === `decision.route.${type}`)
-      assert.ok(r !== undefined, `route row present for ${type}`)
-      assert.equal(r.value, DECISION_ROUTE_NONE)
-      assert.ok(Array.isArray(r.cycle) && r.cycle.includes('opencode-go-jev/gemini-decision-2'))
-    }
-
-    const withRoute = applyDecisionRow(
-      consented,
-      'decision.route.J1',
-      'openrouter-jev/google/gemini-decision-2',
-    )
-    assert.deepEqual(withRoute.routes.J1, {
-      mode: 'explicit',
-      provider: 'openrouter-jev',
-      model: 'google/gemini-decision-2',
-    })
-    assert.equal(withRoute.egress_consent, false, 'D9: setting a route revokes consent')
-    assert.equal(isValidDecisionConfig(withRoute), true)
-    assert.deepEqual(migrateUserDecisionRouterConfig(withRoute), withRoute)
-
-    const cleared = applyDecisionRow(
-      { ...withRoute, egress_consent: true },
-      'decision.route.J1',
-      DECISION_ROUTE_NONE,
-    )
-    assert.equal(Object.hasOwn(cleared.routes, 'J1'), false)
-    assert.equal(cleared.egress_consent, false, 'D9: clearing a route revokes consent')
-
-    const ordered = orderDecisionDraft({
-      'decision.enabled': 'enabled',
-      'decision.consent': 'granted',
-      'decision.route.J1': 'opencode-go-jev/gemini-decision-2',
-    })
-    assert.deepEqual(Object.keys(ordered), [
-      'decision.route.J1',
-      'decision.consent',
-      'decision.enabled',
-    ])
   })
 
   it('the tab renders SET/MISSING from the injected env, never values', () => {

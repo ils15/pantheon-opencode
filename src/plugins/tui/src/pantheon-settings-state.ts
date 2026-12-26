@@ -199,14 +199,6 @@ export const SETTINGS_BEHAVIORS: readonly SettingsBehavior[] = Object.freeze([
     titlePt: 'Poda de contexto',
     descriptionPt: 'Remove saídas repetidas de ferramentas antes da sumarização.',
   },
-  {
-    id: 'gate-j1-risk-gate',
-    kind: 'runtime',
-    title: 'J1 risk gate',
-    description: 'High-risk tool calls demand explicit human approval.',
-    titlePt: 'Portão de risco J1',
-    descriptionPt: 'Chamadas de alto risco exigem aprovação humana explícita.',
-  },
 ])
 
 export interface OverrideEntry {
@@ -549,14 +541,11 @@ export interface AboutTabExtra {
   platform?: string
   preset?: string | null
   decisionEnabled?: boolean
-  j1Mode?: string
   languagePref?: string
   /** Workspace for workflow discovery; defaults to `process.cwd()`. */
   workspaceDir?: string
   /** Precomputed discovery (tests); wins over `workspaceDir` scanning. */
   workflowDiscovery?: WorkflowDiscovery
-  /** Env for the autosuggest kill-switch read; defaults to `process.env`. */
-  env?: Record<string, string | undefined>
 }
 
 /** One group of native tools exactly as the About tab lists it. */
@@ -618,7 +607,6 @@ export const NATIVE_TOOL_GROUPS: readonly NativeToolGroup[] = Object.freeze([
       'pantheon_deepwork',
       'pantheon_step_ledger',
       'pantheon_agent_forge',
-      'pantheon_local_decision',
       'pantheon_review_verdict',
       'pantheon_pr_feedback',
       'pantheon_strategy',
@@ -663,44 +651,6 @@ export const CANONICAL_ALIAS_COUNT = CANONICAL_SLASH_COMMANDS_REPLICA.reduce(
   0,
 )
 
-/** Kill-switch env replicated from `command-autorouting.ts` (`COMMAND_AUTOSUGGEST_ENV`). */
-export const COMMAND_AUTOSUGGEST_ENV_VAR = 'PANTHEON_COMMAND_AUTOSUGGEST'
-
-const AUTOSUGGEST_DISABLED_VALUES: ReadonlySet<string> = new Set(['0', 'false', 'off', 'no'])
-
-export interface CommandAutosuggestState {
-  readonly enabled: boolean
-  /** `env` when the kill-switch was readable in this process, else `unknown`. */
-  readonly source: 'env' | 'unknown'
-  readonly raw?: string
-}
-
-/**
- * Read the autosuggest kill-switch in THIS process. `process.env` is
- * available in the TUI runtime (the doctor/preset readers use the same
- * default-param pattern), so the state is honestly env-derived; a missing
- * env surface (GUI without node env) reports `unknown`, never a guess.
- * The host-session usage counter (`getCommandUsageCounts`) lives in the
- * host process memory and is NOT readable from here — the About row says
- * so instead of inventing persistence.
- */
-export function readCommandAutosuggestState(
-  env: Record<string, string | undefined> | undefined,
-): CommandAutosuggestState {
-  if (env === undefined) return { enabled: false, source: 'unknown' }
-  try {
-    const raw = env[COMMAND_AUTOSUGGEST_ENV_VAR]
-    const normalized = (raw ?? '').trim().toLowerCase()
-    return {
-      enabled: !AUTOSUGGEST_DISABLED_VALUES.has(normalized),
-      source: 'env',
-      ...(raw !== undefined ? { raw } : {}),
-    }
-  } catch {
-    return { enabled: false, source: 'unknown' }
-  }
-}
-
 export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsTab {
   const isPt = extra?.languagePref === 'pt-BR'
 
@@ -741,7 +691,7 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
     },
     {
       id: 'about.decision',
-      name: isPt ? 'Assistente Jev' : 'Decision Router',
+      name: isPt ? 'Assistente de decisão' : 'Decision assistant',
       value: extra?.decisionEnabled
         ? isPt
           ? 'ativado'
@@ -749,15 +699,7 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
         : isPt
           ? 'desativado'
           : 'disabled',
-      note: isPt ? 'arbitragem de modelos e candidatos' : 'model and candidate arbitration',
-    },
-    {
-      id: 'about.j1',
-      name: isPt ? 'Portão J1' : 'J1 Risk Gate',
-      value: extra?.j1Mode ?? 'off',
-      note: isPt
-        ? 'portão de risco de segurança operacional'
-        : 'operational safety risk score gate',
+      note: isPt ? 'modelo que os agentes consultam na dúvida' : 'model the agents ask when unsure',
     },
   ]
 
@@ -819,8 +761,6 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
       discovery = emptyWorkflowDiscovery()
     }
   }
-  const autosuggestEnv = extra?.env ?? (typeof process !== 'undefined' ? process.env : undefined)
-  const autosuggest = readCommandAutosuggestState(autosuggestEnv)
 
   const aliasNote = CANONICAL_SLASH_COMMANDS_REPLICA.map((cmd) =>
     cmd.aliases !== undefined && cmd.aliases.length > 0
@@ -885,32 +825,12 @@ export function buildAboutTab(version: string, extra?: AboutTabExtra): SettingsT
     })
   }
 
-  commandRows.push(
-    {
-      id: 'about.autosuggest',
-      name: t(I18N.aboutCommands.autosuggestName, lang),
-      value:
-        autosuggest.source === 'unknown'
-          ? t(I18N.aboutCommands.autosuggestUnknownValue, lang)
-          : autosuggest.enabled
-            ? t(I18N.aboutCommands.autosuggestEnabledValue, lang)
-            : t(I18N.aboutCommands.autosuggestDisabledValue, lang),
-      note:
-        autosuggest.source === 'unknown'
-          ? t(I18N.aboutCommands.autosuggestUnknownNote, lang)
-          : `${t(I18N.aboutCommands.autosuggestNote, lang)}${
-              autosuggest.raw !== undefined
-                ? ` (${COMMAND_AUTOSUGGEST_ENV_VAR}=${autosuggest.raw})`
-                : ''
-            }`,
-    },
-    {
-      id: 'about.commands.counter',
-      name: t(I18N.aboutCommands.counterName, lang),
-      value: t(I18N.aboutCommands.counterValue, lang),
-      note: t(I18N.aboutCommands.counterNote, lang),
-    },
-  )
+  commandRows.push({
+    id: 'about.commands.counter',
+    name: t(I18N.aboutCommands.counterName, lang),
+    value: t(I18N.aboutCommands.counterValue, lang),
+    note: t(I18N.aboutCommands.counterNote, lang),
+  })
   groups.push({ title: t(I18N.aboutCommands.groupTitle, lang), rows: commandRows })
 
   return {

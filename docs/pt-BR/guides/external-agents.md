@@ -23,7 +23,7 @@ O agente externo continua sendo o coordenador. O Pantheon recebe uma tarefa deli
 
 Inicie o servidor MCP com `pantheon-mcp --server all` e defina `PANTHEON_PROJECT` com o caminho absoluto do repositório. Dê ao agente uma lista explícita de ferramentas, porque `all` também serve aprovação e execução de scripts. A [configuração do Hermes](../../guides/hermes-integration.md) mostra uma lista segura.
 
-Os nomes dos argumentos neste servidor diferem dos servidores Python. Use as [assinaturas da bridge Node](../../mcp-tools.md#node-bridge-signatures).
+Os nomes dos argumentos estão nas [assinaturas da bridge Node](../../mcp-tools.md#node-bridge-signatures).
 
 ## Execute uma tarefa
 

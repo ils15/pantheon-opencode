@@ -79,46 +79,6 @@ export const PANTHEON_AGENT_CATALOG: readonly DecisionCatalogEntry[] = Object.fr
   },
 ])
 
-const SKILL_IDS = new Set(PANTHEON_SKILL_CATALOG.map((entry) => entry.id))
-const AGENT_IDS = new Set(PANTHEON_AGENT_CATALOG.map((entry) => entry.id))
-
-export const PANTHEON_SKILL_IDS: ReadonlySet<string> = SKILL_IDS
-export const PANTHEON_AGENT_IDS: ReadonlySet<string> = AGENT_IDS
-
-export function isPantheonSkillId(value: unknown): value is string {
-  return typeof value === 'string' && SKILL_IDS.has(value)
-}
-
-export function isPantheonAgentId(value: unknown): value is string {
-  return typeof value === 'string' && AGENT_IDS.has(value)
-}
-
-export function skillCatalogEntry(id: string): DecisionCatalogEntry | undefined {
-  return PANTHEON_SKILL_CATALOG.find((entry) => entry.id === id)
-}
-
-export function agentCatalogEntry(id: string): DecisionCatalogEntry | undefined {
-  return PANTHEON_AGENT_CATALOG.find((entry) => entry.id === id)
-}
-
-/** Build the short skill catalog subset for an explicit ID list. */
-export function skillCatalogSubset(ids: readonly string[]): DecisionCatalogEntry[] {
-  const selected = new Set(ids)
-  return PANTHEON_SKILL_CATALOG.filter((entry) => selected.has(entry.id)).map((entry) => ({
-    id: entry.id,
-    description: entry.description,
-  }))
-}
-
-/** Build the short agent catalog subset for an explicit ID list. */
-export function agentCatalogSubset(ids: readonly string[]): DecisionCatalogEntry[] {
-  const selected = new Set(ids)
-  return PANTHEON_AGENT_CATALOG.filter((entry) => selected.has(entry.id)).map((entry) => ({
-    id: entry.id,
-    description: entry.description,
-  }))
-}
-
 /**
  * Skills that were folded into another one in 2.13. A name an older note, forged
  * agent or project file still uses keeps resolving to the skill that carries it.

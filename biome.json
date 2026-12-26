@@ -7,7 +7,6 @@
       "!dist",
       "!scripts/decision-router-budget.mjs",
       "!scripts/decision-router-budget-gates.mjs",
-      "!scripts/decision-router-egress.mjs",
       "!tests/integration",
       "!.mypy_cache",
       "!.pytest_cache",
@@ -22,12 +21,15 @@
       "!.pantheon/deepwork/board-signals",
       "!.pantheon/goals",
       "!logs",
-      "!benchmarks/beta2/baseline-t1.json",
       "!bench/results/*.json",
       "!bench-run-A",
       "!evals",
       "!scripts/install/behavior-overrides.bundle.mjs",
-      "!src/mcp/codemap-tools.bundle.mjs"
+      "!src/mcp/codemap-tools.bundle.mjs",
+      "!website/.astro",
+      "!website/dist",
+      "!website/src/content/docs",
+      "!website/src/data"
     ]
   },
   "linter": {
@@ -68,6 +70,15 @@
           "correctness": {
             "noUndeclaredVariables": "error"
           }
+        }
+      }
+    },
+    {
+      "includes": ["website/**/*.astro"],
+      "linter": {
+        "rules": {
+          "correctness": { "noUnusedImports": "off", "noUnusedVariables": "off" },
+          "style": { "useConst": "off" }
         }
       }
     }

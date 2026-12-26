@@ -26,7 +26,6 @@ const RELEASE_FILES = [
   'package.json',
   'package-lock.json',
   'plugin.json',
-  'pyproject.toml',
   '.zenodo.json',
   'CITATION.cff',
   'src/plugins/tui/package.json',
@@ -128,7 +127,6 @@ function assertFixtureVersion(root, expectedVersion) {
   const tuiPackage = JSON.parse(readFileSync(join(root, 'src/plugins/tui/package.json'), 'utf8'))
   const tuiLock = JSON.parse(readFileSync(join(root, 'src/plugins/tui/package-lock.json'), 'utf8'))
   const zenodo = JSON.parse(readFileSync(join(root, '.zenodo.json'), 'utf8'))
-  const pyproject = readFileSync(join(root, 'pyproject.toml'), 'utf8')
   const citation = readFileSync(join(root, 'CITATION.cff'), 'utf8')
 
   assert.equal(packageJson.version, expectedVersion)
@@ -139,7 +137,6 @@ function assertFixtureVersion(root, expectedVersion) {
   assert.equal(tuiLock.version, expectedVersion)
   assert.equal(tuiLock.packages[''].version, expectedVersion)
   assert.equal(zenodo.version, expectedVersion)
-  assert.match(pyproject, new RegExp(`^version = "${expectedVersion}"$`, 'm'))
   assert.match(citation, new RegExp(`^version: ${expectedVersion}$`, 'm'))
 }
 

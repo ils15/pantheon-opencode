@@ -74,12 +74,9 @@ const DENY_TOKENS = new Set([
   'recusado',
 ])
 
-export type ApprovalFormKind = 'j1' | 'guardrail'
-
 export interface ApprovalFormRequest {
   readonly sessionID: string
   readonly actionHash: string
-  readonly kind: ApprovalFormKind
   readonly marker: string
   readonly title?: string
   readonly description?: string
@@ -299,7 +296,7 @@ export async function requestApprovalViaForm(
       },
     ]
     const metadata: Record<string, unknown> = {
-      approvalKind: request.kind,
+      approvalKind: 'guardrail',
       actionHash: request.actionHash,
       marker: request.marker,
     }

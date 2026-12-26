@@ -307,9 +307,10 @@ test('highlights: hostile content is stripped and bounded to the documented budg
 
 test('highlights: the title matches the sidebar convention and the lines carry bullets', () => {
   assert.equal(
-    highlights.whatsNewTitle('1.6.3-beta.4'),
+    highlights.whatsNewTitle('1.6.3-beta.4', true),
     'O que há de novo — Pantheon v1.6.3-beta.4',
   )
+  assert.equal(highlights.whatsNewTitle('v1.6.3'), "What's new — Pantheon v1.6.3")
   const result = highlights.extractHighlights(FIXTURE_CHANGELOG, '1.6.3-beta.4')
   const lines = highlights.whatsNewLines(result)
   assert.equal(lines[0], 'Added')
@@ -366,6 +367,10 @@ test('open: pagination slices fixed-size pages and the hint names the page keys'
   assert.deepEqual(paginateWhatsNewLines([]), [[]])
   assert.deepEqual(wrapWhatsNewLine('short', 76), ['short'])
   assert.equal(wrapWhatsNewLine('x'.repeat(160), 76).length, 3)
+  assert.deepEqual(wrapWhatsNewLine('• who is working and how far', 16), [
+    '• who is working',
+    '  and how far',
+  ])
   assert.equal(wrapWhatsNewLine('x'.repeat(100), 0).length, 2, 'width floor applies')
 })
 
@@ -486,7 +491,7 @@ test('flow: first start shows once, dismissal pins, second start does not', asyn
     true,
   )
   assert.equal(spy.shown.length, 1)
-  assert.equal(spy.shown[0].data.title, 'O que há de novo — Pantheon v1.6.3-beta.4')
+  assert.equal(spy.shown[0].data.version, '1.6.3-beta.4')
   assert.ok(spy.shown[0].data.lines.length > 0)
   assert.ok(spy.shown[0].data.hint.length > 0, 'the window teaches its own dismiss bind')
 

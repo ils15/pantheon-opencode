@@ -4,9 +4,11 @@ import {
   activityText,
   attentionText,
   messageTagLabel,
+  missionNotice,
   reasonText,
   stepProgressSegments,
   stepStateLabel,
+  stopQuestion,
   timelineSpan,
   workerStateLabel,
 } from '../src/plugins/tui/src/cockpit-view-model.ts'
@@ -16,6 +18,7 @@ const summary = (counts) => ({
   inProgress: 0,
   blocked: 0,
   rolledBack: 0,
+  interrupted: 0,
   pending: 0,
   ...counts,
 })
@@ -85,5 +88,36 @@ test('a timeline span stays inside the window, even for a run outside it', () =>
   assert.equal(
     timelineSpan({ startedAt: 1500, updatedAt: 1500, status: 'running' }, window, 20).after,
     0,
+  )
+})
+
+test('a pause, a stop and a resume each read as one plain sentence', () => {
+  const now = Date.parse('2026-12-25T12:00:00Z')
+  const at = '2026-12-25T11:59:50Z'
+  const counts = { running: 1, open: 2 }
+  const paused = { paused: { at, by: 'user' }, journal: [] }
+  assert.equal(
+    missionNotice(paused, counts, now, false),
+    'Paused. No new agent starts; 1 still finishing a step.',
+  )
+  assert.equal(
+    missionNotice(paused, { running: 0, open: 2 }, now, true),
+    'Pausada. Nenhum agente novo começa.',
+  )
+  const stopping = { cancel: { id: 'x', at, by: 'user' }, journal: [] }
+  assert.equal(missionNotice(stopping, counts, now, false), 'Stopping…')
+  const stopped = { cancel: { ...stopping.cancel, doneAt: at }, journal: [] }
+  assert.match(missionNotice(stopped, counts, now, false), /^Everything stopped/)
+  assert.equal(missionNotice(stopped, counts, now + 120_000, false), undefined, 'then it goes away')
+  const resumed = { journal: [{ at, action: 'resumed', by: 'user' }] }
+  assert.match(missionNotice(resumed, counts, now, true), /^Retomada/)
+  assert.equal(missionNotice({ journal: [] }, counts, now, true), undefined)
+  assert.equal(
+    stopQuestion({ running: 1, open: 0 }, true),
+    'Parar tudo? Isso para 1 agente. Os arquivos já alterados ficam.',
+  )
+  assert.equal(
+    stopQuestion(counts, false),
+    'Stop everything? This stops 1 agent and cancels 2 steps. Files already changed stay.',
   )
 })

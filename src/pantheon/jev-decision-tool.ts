@@ -12,11 +12,6 @@
  * preparer. Transport is the host's own provider layer: this module never
  * touches fetch, endpoints, or credentials.
  *
- * The gate chain lives in {@link runGatedNativeJevCall} so a second caller (the
- * J1 risk-score shadow gate in `jev-risk-gate.ts`) reuses the exact same
- * config → route → permission → reserve → decide → reconcile sequence instead
- * of duplicating it; only the request preparer is caller-supplied.
- *
  * Settlement follows the fetch runner's fail-closed contract: reserve before
  * the call, reconcile from the host-reported cost after it, and leave the
  * reservation pending (budget held for the period) when no evidence can be
@@ -24,8 +19,11 @@
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { readUserDecisionRouterConfig } from '../../scripts/install/decision-router-config.mjs'
-import { observeShadow, type ShadowSink } from './decision-shadow.ts'
+import {
+  DECISION_PROVIDER_BUDGET_MAPPING,
+  readUserDecisionRouterConfig,
+} from '../../scripts/install/decision-router-config.mjs'
+import { readDecisionCapFacts } from './decision-budget.ts'
 import {
   checkJevEnvelope,
   consumeJevDecisionResult,
@@ -45,9 +43,7 @@ import {
 } from './jev-decisions.ts'
 import {
   buildJevReviewRequest,
-  encodeQualityScoreReason,
   evaluateQualityScoreDecision,
-  J4_QUALITY_SCORE_POINT,
   type QualityScoreEvaluation,
   qualityVerdict,
   REVIEW_ENVELOPE_KEYS,
@@ -63,8 +59,9 @@ import {
   RANK_ENVELOPE_KEYS,
   VERIFY_ENVELOPE_KEYS,
 } from './jev-rank-verify.ts'
-import { mapGateFailureToSkipReason } from './jev-risk-gate.ts'
 import {
+  type BudgetProvider,
+  type LocalDecisionBudgetLedger,
   openLocalDecisionBudgetLedger,
   type ReservationResult,
   resolveLocalDecisionBudgetDbPath,
@@ -95,8 +92,6 @@ export interface V2JevDecisionRuntime {
    * verify) stay Zeus-only regardless.
    */
   readonly specialistCallers?: readonly string[]
-  /** Opt-in: automatically advance a 1-month period mismatch on gated calls. */
-  readonly autoRollover?: boolean
   /**
    * Raw host skill registry (`ctx.skill.list()`); optional. Its entries extend
    * the skills preset so installed Agent Skills become decidable.
@@ -109,13 +104,6 @@ export interface V2JevDecisionRuntime {
   readonly listAgents?: () => Promise<unknown>
   /** Host permission kill-switch (`ctx.permission.assert`), when present. */
   readonly permissionAssert?: (input: Record<string, unknown>) => Promise<unknown>
-  /**
-   * Shadow-record sink for the J4 output-quality review telemetry
-   * (`jev-quality-score.ts`); optional. The plugin wires the in-memory,
-   * bounded telemetry collector here; absent sink → no J4 records, nothing
-   * else changes.
-   */
-  readonly shadowSink?: ShadowSink
 }
 
 /** Logical permission resource: no endpoint URL exists on the native route. */
@@ -188,13 +176,6 @@ function isNonBlankString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-/** Map a review-mode refusal to its telemetry skip token. */
-function reviewRefusalSkipReason(reasonCode: JevDecisionRunFailure): string {
-  if (reasonCode === 'REVIEW_INPUT_INVALID') return 'skip-review-input-invalid'
-  if (reasonCode === 'CRITERIA_INVALID') return 'skip-criteria-invalid'
-  return mapGateFailureToSkipReason(reasonCode)
-}
-
 // ─── Shared gate chain ───────────────────────────────────────────────────
 
 /**
@@ -205,9 +186,7 @@ function reviewRefusalSkipReason(reasonCode: JevDecisionRunFailure): string {
  * `CRITERIA_INVALID`) and the v3.1 rank and verify modes
  * (`RANK_INPUT_INVALID` / `CANDIDATE_INVALID` / `VERIFY_INPUT_INVALID` /
  * `CLAIM_INVALID`). All of these are properties of the explicit tool surface,
- * whose input the caller supplies directly, not of the gate chain; the
- * J1/J3 shadow observers run the same chain for any agent and can never
- * produce them.
+ * whose input the caller supplies directly, not of the gate chain.
  */
 export type GatedNativeJevFailure = Exclude<
   JevDecisionRunFailure,
@@ -230,92 +209,6 @@ export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide'> & {
    * Zeus only. Preset modes stay Zeus-only regardless.
    */
   readonly specialistCallers?: readonly string[]
-  /** Opt-in: automatically advance a 1-month period mismatch on gated calls. */
-  readonly autoRollover?: boolean
-}
-
-/** Bounded, non-secret telemetry metrics captured from a native Jev call. */
-export interface GatedNativeJevMetrics {
-  readonly requestedModel?: string
-  readonly effectiveModel?: string
-  readonly latencyMs?: number
-  readonly inputTokens?: number
-  readonly outputTokens?: number
-  readonly cachedTokens?: number
-  readonly allowance?: number
-  readonly providerCostUsd?: number
-}
-
-function asNonNegFinite(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined
-}
-
-function extractGatedNativeJevMetrics(
-  requestedModel: string,
-  response: unknown,
-  latencyMs: number,
-): GatedNativeJevMetrics {
-  const out: {
-    requestedModel?: string
-    effectiveModel?: string
-    latencyMs?: number
-    inputTokens?: number
-    outputTokens?: number
-    cachedTokens?: number
-    allowance?: number
-    providerCostUsd?: number
-  } = {
-    requestedModel: requestedModel.slice(0, 200),
-    latencyMs: Math.round(latencyMs * 100) / 100,
-  }
-  if (response !== null && typeof response === 'object' && !Array.isArray(response)) {
-    const rec = response as Record<string, unknown>
-    if (typeof rec.model === 'string' && rec.model.trim().length > 0) {
-      out.effectiveModel = rec.model.trim().slice(0, 200)
-    }
-    const usage =
-      rec.usage !== null && typeof rec.usage === 'object' && !Array.isArray(rec.usage)
-        ? (rec.usage as Record<string, unknown>)
-        : undefined
-    // The native Decisions API reports `tokens: { input, output }`; `usage` is
-    // the shape of raw provider payloads.
-    const tokens =
-      rec.tokens !== null && typeof rec.tokens === 'object' && !Array.isArray(rec.tokens)
-        ? (rec.tokens as Record<string, unknown>)
-        : undefined
-    const inputTokens =
-      asNonNegFinite(tokens?.input) ??
-      asNonNegFinite(usage?.inputTokens) ??
-      asNonNegFinite(usage?.input_tokens) ??
-      asNonNegFinite(usage?.prompt_tokens)
-    const outputTokens =
-      asNonNegFinite(tokens?.output) ??
-      asNonNegFinite(usage?.outputTokens) ??
-      asNonNegFinite(usage?.output_tokens) ??
-      asNonNegFinite(usage?.completion_tokens)
-    const cachedTokens =
-      asNonNegFinite(usage?.cachedTokens) ??
-      asNonNegFinite(usage?.cached_tokens) ??
-      asNonNegFinite(usage?.cached_read_tokens)
-    if (inputTokens !== undefined) out.inputTokens = inputTokens
-    if (outputTokens !== undefined) out.outputTokens = outputTokens
-    if (cachedTokens !== undefined) out.cachedTokens = cachedTokens
-
-    const opencodeMeta =
-      rec.opencode !== null && typeof rec.opencode === 'object' && !Array.isArray(rec.opencode)
-        ? (rec.opencode as Record<string, unknown>)
-        : undefined
-    const allowance = asNonNegFinite(opencodeMeta?.allowance)
-    if (allowance !== undefined) out.allowance = allowance
-
-    const cost =
-      asNonNegFinite(rec.cost) ??
-      asNonNegFinite(rec.costUsd) ??
-      asNonNegFinite(usage?.cost) ??
-      asNonNegFinite(usage?.costUsd)
-    if (cost !== undefined) out.providerCostUsd = cost
-  }
-  return out
 }
 
 /** One completed, settled native Jev call: gates passed, usage reconciled. */
@@ -328,8 +221,6 @@ export interface GatedNativeJevCall {
   readonly response: unknown
   /** The frozen ledger reconciliation state. */
   readonly frozen: boolean
-  /** Optional bounded metrics for Phase D telemetry mirror. */
-  readonly metrics?: GatedNativeJevMetrics
 }
 
 export type GatedNativeJevCallResult =
@@ -349,19 +240,61 @@ export type GatedNativeJevCallResult =
       readonly retryAfterMs?: number
     }
 
+/** What the settings windows show before the user picks a limit: US$ 5 a month, US$ 0.10 a question. */
+const FIRST_LIMIT = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 100_000 }
+
+const FIRST_USE_REASONS: ReadonlySet<string> = new Set([
+  'NO_CAP',
+  'PERIOD_UNCONFIRMED',
+  'PERIOD_MISMATCH',
+])
+
+const LIMIT_HINT =
+  'The spending limit was reached. The user can raise it in /pantheon-settings, Autonomy tab.'
+const BUDGET_HINTS: Readonly<Record<string, string | undefined>> = {
+  NO_CAP: 'No spending limit is set. The user can set one in /pantheon-settings, Autonomy tab.',
+  PER_DECISION_CAP_EXCEEDED: LIMIT_HINT,
+  MONTHLY_CAP_EXCEEDED: LIMIT_HINT,
+  BUDGET_FROZEN:
+    'The cost of an earlier question could not be confirmed, so new ones wait for next month. ' +
+    'Details: node <pantheon-opencode>/scripts/decision-router.mjs holds',
+}
+
 /**
- * Run ONE native Jev decision through the full gate chain — the exact chain
- * `runJevDecision` has always run, extracted so a second caller (the J1
- * risk-score shadow gate) reuses it instead of duplicating it:
+ * First question ever, or of the month: record the limit the windows show for
+ * whatever has none, and open the current month. A limit already set stays.
+ */
+function prepareBudget(
+  ledger: LocalDecisionBudgetLedger,
+  dbPath: string,
+  config: ReturnType<typeof readUserDecisionRouterConfig>,
+): void {
+  const { selection } = config
+  if (selection.mode === 'explicit') {
+    const provider = DECISION_PROVIDER_BUDGET_MAPPING[selection.provider] as
+      | BudgetProvider
+      | undefined
+    const caps = readDecisionCapFacts(dbPath)
+    const limit = caps?.user ?? FIRST_LIMIT
+    if (!caps?.user) ledger.configureUserCaps(limit)
+    if (provider && !caps?.providers[provider]) ledger.configureProviderCaps(provider, limit)
+    if (provider && !caps?.models[`${provider}/${selection.model}`]) {
+      ledger.configureModelCaps(provider, selection.model, limit)
+    }
+  }
+  const month = new Date().toISOString().slice(0, 7)
+  const active = ledger.getActiveBudgetPeriod()
+  if (active !== month) ledger.confirmBudgetPeriod(active, month)
+}
+
+/**
+ * Run ONE native Jev decision through the full gate chain:
  * user-level config (`enabled`, `egress_consent`) → route via
  * `resolveNativeJevRoute` with the ledger's admission check → host permission
  * kill-switch on `decision.egress` → caller-supplied request preparation →
  * reservation → the single host call → usage verification and reconciliation.
  *
- * The request preparer is injected because the two callers prepare differently
- * (the tool from model input, J1 from a prebuilt bounded request); everything
- * before and after it is shared. Settlement keeps the fetch runner's
- * fail-closed contract: reserve before the call, reconcile from the
+ * Settlement is fail-closed: reserve before the call, reconcile from the
  * host-reported cost after it, leave the reservation pending when no evidence
  * can be minted.
  *
@@ -374,8 +307,6 @@ export async function runGatedNativeJevCall(params: {
   readonly messageID: unknown
   /** Current agent, only when the caller actually knows it. */
   readonly agent?: unknown
-  /** Optional decision type for schema v3 per-route model overrides. */
-  readonly decisionType?: string
   readonly runtime: GatedNativeJevRuntime
   readonly prepare: (
     route: ResolvedNativeDecisionRoute,
@@ -404,47 +335,18 @@ export async function runGatedNativeJevCall(params: {
   if (!config.enabled) return { ok: false, reasonCode: 'DISABLED' }
   if (!config.egress_consent) return { ok: false, reasonCode: 'CONSENT_MISSING' }
 
-  const ledger = openLocalDecisionBudgetLedger({ dbPath: resolveLocalDecisionBudgetDbPath() })
+  const dbPath = resolveLocalDecisionBudgetDbPath()
+  const ledger = openLocalDecisionBudgetLedger({ dbPath })
   try {
-    let selection = resolveNativeJevRoute(
-      config,
-      (provider, model) => ledger.canReserve(provider, model),
-      params.decisionType,
-    )
-    if (
-      !selection.ok &&
-      selection.reasonCode === 'PERIOD_MISMATCH' &&
-      params.runtime.autoRollover === true
-    ) {
-      const wallPeriod = new Date().toISOString().slice(0, 7)
-      const activePeriod = ledger.getActiveBudgetPeriod()
-      if (activePeriod !== null && activePeriod !== wallPeriod) {
-        const rolled = ledger.confirmBudgetPeriod(activePeriod, wallPeriod)
-        if (rolled.status === 'confirmed') {
-          selection = resolveNativeJevRoute(
-            config,
-            (provider, model) => ledger.canReserve(provider, model),
-            params.decisionType,
-          )
-        }
-      }
+    const resolve = () =>
+      resolveNativeJevRoute(config, (provider, model) => ledger.canReserve(provider, model))
+    let selection = resolve()
+    if (!selection.ok && FIRST_USE_REASONS.has(selection.reasonCode)) {
+      prepareBudget(ledger, dbPath, config)
+      selection = resolve()
     }
     if (!selection.ok) {
-      const wallPeriod = new Date().toISOString().slice(0, 7)
-      const activePeriod = ledger.getActiveBudgetPeriod()
-      const hint =
-        selection.reasonCode === 'PERIOD_MISMATCH'
-          ? `Ledger period (${activePeriod ?? 'none'}) != current UTC month (${wallPeriod}). Run: node <pantheon-opencode>/scripts/decision-router.mjs period confirm --current ${activePeriod ?? 'none'} --next ${wallPeriod}`
-          : selection.reasonCode === 'PERIOD_UNCONFIRMED'
-            ? `Budget period is unconfirmed. Run: node <pantheon-opencode>/scripts/decision-router.mjs period confirm --current none --next ${wallPeriod}`
-            : selection.reasonCode === 'NO_CAP'
-              ? 'Budget caps are missing for user/provider/model. Run: node <pantheon-opencode>/scripts/decision-router.mjs setup-model <provider>/<model> --monthly-usd <N> --per-decision-usd <N>'
-              : selection.reasonCode === 'PER_DECISION_CAP_EXCEEDED' ||
-                  selection.reasonCode === 'MONTHLY_CAP_EXCEEDED'
-                ? 'Configured budget cap is exhausted or below the per-decision reservation. Check: node <pantheon-opencode>/scripts/decision-router.mjs status'
-                : selection.reasonCode === 'BUDGET_FROZEN'
-                  ? 'Budget is frozen for the current period due to an unresolved reconciliation failure. Run: node <pantheon-opencode>/scripts/decision-router.mjs holds'
-                  : undefined
+      const hint = BUDGET_HINTS[selection.reasonCode]
       return {
         ok: false,
         reasonCode: selection.reasonCode,
@@ -480,7 +382,6 @@ export async function runGatedNativeJevCall(params: {
     if (reservation.status !== 'reserved') return { ok: false, reasonCode: 'RESERVATION_DENIED' }
 
     let response: unknown
-    const startedAt = performance.now()
     try {
       response = await params.runtime.decide(prepared.request)
     } catch (err) {
@@ -544,12 +445,6 @@ export async function runGatedNativeJevCall(params: {
       return { ok: false, reasonCode: 'USAGE_UNRECONCILED' }
     }
 
-    const latencyMs = performance.now() - startedAt
-    const metrics = extractGatedNativeJevMetrics(
-      `${selection.selection.provider}/${selection.selection.model}`,
-      response,
-      latencyMs,
-    )
     return {
       ok: true,
       call: {
@@ -557,7 +452,6 @@ export async function runGatedNativeJevCall(params: {
         request: prepared.request,
         response,
         frozen: reconciliation.frozen,
-        metrics,
       },
     }
   } finally {
@@ -698,13 +592,9 @@ export async function readHostAgents(
  * returns a bounded refusal JSON; the only caller-visible success output is
  * the validated advice with `effect: 'none'`.
  *
- * The `mode: "review"` branch (J4 output-quality scoring, advisory only)
- * validates and builds its bounded request BEFORE the gate chain — the same
- * prebuilt-request pattern the J1/J3 observers use — so a malformed review
- * never spends gate work, and its failure codes stay tool-surface properties.
- * It records ONE J4 telemetry record per run (q-token on an answered review,
- * skip tokens on every refusal path) and returns the evaluation plus the
- * verdict flag; the verdict never blocks, retries, or alters anything.
+ * The `mode: "review"` branch builds its bounded request BEFORE the gate chain,
+ * so a malformed review never spends gate work. It returns the evaluation plus
+ * the verdict flag; the verdict never blocks, retries, or alters anything.
  */
 export async function runJevDecision(
   input: unknown,
@@ -771,29 +661,15 @@ export async function runJevDecision(
     }
   }
 
-  // Review mode (J4): the bounded request is built before any gate work, and
-  // an invalid review input is a tool-surface refusal — same class as the
-  // caller check, never a gate failure. The v3.1 rank and verify modes follow
-  // the same prebuilt-request pattern (no gate work for a malformed input);
-  // neither has a telemetry point — they are tool modes, not shadow gates.
+  // Review, rank, verify and order build their bounded request before any gate
+  // work, so a malformed input never opens the ledger.
   let prebuilt: Omit<NativeDecisionRequest, 'model'> | undefined
   let candidateSource: JevSkillCandidateSource | undefined
   let orderCandidates: readonly string[] = []
   let verifyEvidenceUsed: boolean | undefined
   if (requested.mode === 'review') {
     const prepared = buildJevReviewRequest(input ?? {})
-    if (!prepared.ok) {
-      observeShadow(
-        J4_QUALITY_SCORE_POINT,
-        prepared.reasonCode,
-        () => ({
-          decision: 'unavailable',
-          reason: reviewRefusalSkipReason(prepared.reasonCode),
-        }),
-        runtime.shadowSink,
-      )
-      return refusal(prepared.reasonCode)
-    }
+    if (!prepared.ok) return refusal(prepared.reasonCode)
     prebuilt = prepared.request
   } else if (requested.mode === 'rank') {
     const prepared = buildJevRankRequest(input ?? {})
@@ -812,21 +688,10 @@ export async function runJevDecision(
     orderCandidates = prepared.candidates
     prebuilt = prepared.request
   }
-  const decisionType =
-    requested.mode === 'review'
-      ? 'J4'
-      : requested.mode === 'rank' || requested.mode === 'order'
-        ? 'ranking'
-        : requested.mode === 'verify'
-          ? 'verify'
-          : requested.mode === 'delegation'
-            ? 'routing'
-            : 'classification'
   const result = await runGatedNativeJevCall({
     sessionID: context?.sessionID,
     messageID: context?.messageID,
     agent: caller,
-    decisionType,
     runtime,
     prepare: async (route) =>
       prebuilt !== undefined
@@ -860,19 +725,6 @@ export async function runJevDecision(
             : { ok: false as const, reasonCode: 'PRESET_INVALID' as const },
   })
   if (!result.ok) {
-    if (requested.mode === 'review') {
-      // The review observed a gate refusal: one skip record, the refusal
-      // itself is unchanged.
-      observeShadow(
-        J4_QUALITY_SCORE_POINT,
-        result.reasonCode,
-        () => ({
-          decision: 'unavailable',
-          reason: reviewRefusalSkipReason(result.reasonCode),
-        }),
-        runtime.shadowSink,
-      )
-    }
     if (
       result.detail === undefined &&
       result.hint === undefined &&
@@ -898,27 +750,10 @@ export async function runJevDecision(
 
   const advice = consumeJevDecisionResult(result.call.response, result.call.request)
   if (requested.mode === 'review') {
-    // J4 advisory evaluation: strict validation, the verdict is telemetry
-    // plus a returned flag — it never blocks, retries, or alters the result.
+    // Strict validation; the verdict is a returned flag that never blocks.
     const evaluation: QualityScoreEvaluation = evaluateQualityScoreDecision(
       result.call.response,
       result.call.request,
-    )
-    observeShadow(
-      J4_QUALITY_SCORE_POINT,
-      evaluation,
-      (isolated) => {
-        const scored = isolated as QualityScoreEvaluation
-        return {
-          decision: qualityVerdict(scored),
-          reason: encodeQualityScoreReason(scored),
-          recommendedDecision: qualityVerdict(scored),
-          executedDecision: 'observe',
-          outcome: 'ok',
-          ...(result.call.metrics ?? {}),
-        }
-      },
-      runtime.shadowSink,
     )
     return JSON.stringify({
       advisory: true,
@@ -1136,7 +971,7 @@ const VERIFY_CLAIM_SCHEMA = {
 
 /**
  * One schema, four disjoint payloads: the state branch (presets and explicit
- * questions carry the state text), the review branch (J4 takes structural
+ * questions carry the state text), the review branch (it takes structural
  * shape metrics, a delegate id and named criteria — never a state text, never
  * result content; the criteria are the only free text, bounded at the DSH
  * caps: at most 4, each 1–120 chars), the rank branch (v3.1: a state plus

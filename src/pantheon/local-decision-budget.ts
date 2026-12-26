@@ -108,6 +108,8 @@ export interface LocalDecisionBudgetLedger {
   /** Admin/configuration API: writes policy to the local user-level DB. */
   configureUserCaps(caps: BudgetCaps): void
   /** Shared cap applies to every model/variant registered for this provider. */
+  /** One limit for everything: the user's, and each provider's and model's already recorded. */
+  configureLimit(caps: BudgetCaps): void
   configureProviderCaps(provider: BudgetProvider, caps: BudgetCaps): void
   /** Each model/variant has an independent monthly and per-decision cap. */
   configureModelCaps(provider: BudgetProvider, model: BudgetModel, caps: BudgetCaps): void
@@ -298,6 +300,18 @@ export function openLocalDecisionBudgetLedger(
     })
   }
 
+  function configureLimit(capsInput: BudgetCaps): void {
+    const caps = validateConfiguredCaps(capsInput)
+    configureUserCaps(caps)
+    inImmediateTransaction(() => {
+      for (const table of ['provider_caps', 'model_caps']) {
+        db.prepare(
+          `UPDATE ${table} SET monthly_cap_micros = ?, per_decision_cap_micros = ?, updated_at_ms = ?`,
+        ).run(caps.monthlyCapMicros, caps.perDecisionCapMicros, now())
+      }
+    })
+  }
+
   function configureProviderCaps(provider: BudgetProvider, capsInput: BudgetCaps): void {
     if (!isAllowedProvider(provider)) throw new TypeError('Invalid budget provider')
     const caps = validateConfiguredCaps(capsInput)
@@ -378,9 +392,7 @@ export function openLocalDecisionBudgetLedger(
       }
       if (targetPeriod < activePeriod) return { status: 'denied', reason: 'backwards' }
       if (targetPeriod === activePeriod) return { status: 'denied', reason: 'not-next-month' }
-      if (nextPeriod(activePeriod) !== targetPeriod) {
-        return { status: 'denied', reason: 'not-next-month' }
-      }
+      // Months nobody used the assistant are skipped: the target is always today's month.
       if (wallPeriod !== targetPeriod) {
         return { status: 'denied', reason: 'wall-clock-mismatch' }
       }
@@ -817,6 +829,7 @@ export function openLocalDecisionBudgetLedger(
 
   return {
     configureUserCaps,
+    configureLimit,
     configureProviderCaps,
     configureModelCaps,
     confirmBudgetPeriod,
@@ -1181,18 +1194,6 @@ function periodFor(timestamp: number): string {
 
 function isValidPeriod(value: string): boolean {
   return /^\d{4}-(0[1-9]|1[0-2])$/.test(value)
-}
-
-function nextPeriod(period: string): string | null {
-  if (!isValidPeriod(period)) return null
-  let year = Number(period.slice(0, 4))
-  let month = Number(period.slice(5, 7)) + 1
-  if (month === 13) {
-    year += 1
-    month = 1
-  }
-  if (year > 9999) return null
-  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}`
 }
 
 function safeChangeCount(value: number | bigint): number {

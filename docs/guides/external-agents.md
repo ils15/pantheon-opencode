@@ -23,7 +23,7 @@ The external agent stays the coordinator. Pantheon receives one bounded task at 
 
 Start the MCP server with `pantheon-mcp --server all` and set `PANTHEON_PROJECT` to the absolute path of the repository. Give the agent an explicit list of tools, because `all` also serves script approval and execution. The [Hermes configuration](hermes-integration.md) shows a safe list.
 
-Argument names on this server differ from the Python servers. Use [Node bridge signatures](../mcp-tools.md#node-bridge-signatures).
+Argument names are in [Node bridge signatures](../mcp-tools.md#node-bridge-signatures).
 
 ## Run a task
 

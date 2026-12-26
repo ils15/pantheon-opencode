@@ -29,7 +29,9 @@ const BRIDGE_METHODS = Object.freeze([
   'readSettings',
   'applySettings',
   'runAction',
+  'controlMission',
 ])
+const MISSION_COMMANDS = Object.freeze(['pause', 'resume', 'stop'])
 const READ_ONLY_ACTIONS = Object.freeze(['read-artifact', 'read-memory-search'])
 const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', '::1', 'localhost'])
 const DANGEROUS_KEYS = new Set(['__proto__', 'prototype', 'constructor'])
@@ -56,7 +58,6 @@ const SETTINGS_SECTIONS = Object.freeze([
   'presets',
   'tui',
   'autonomy',
-  'j1',
   'updates',
   'changelog',
   'doctor',
@@ -471,56 +472,14 @@ function nullableFiniteNumber(value) {
   return number === undefined || number < 0 ? null : number
 }
 
-function normalizeJTelemetry(raw) {
-  if (!isPlainObject(raw)) return undefined
-  const total = nonNegInt(safeGet(raw, 'total')) ?? 0
-  const blocks = nonNegInt(safeGet(raw, 'blocks')) ?? 0
-  const warns = nonNegInt(safeGet(raw, 'warns')) ?? 0
-  const shadows = nonNegInt(safeGet(raw, 'shadows')) ?? 0
-  const avgLatencyMs = nullableFiniteNumber(safeGet(raw, 'avgLatencyMs'))
-  const totalCostUsd = nullableFiniteNumber(safeGet(raw, 'totalCostUsd'))
-  const byGate = {}
-  const rawByGate = safeGet(raw, 'byGate')
-  if (isPlainObject(rawByGate)) {
-    let keys = []
-    try {
-      keys = Object.keys(rawByGate)
-    } catch {
-      keys = []
-    }
-    let count = 0
-    for (const key of keys) {
-      if (count >= 50 || DANGEROUS_KEYS.has(key)) continue
-      const safeKey = optionalString(key, 64)
-      if (!safeKey) continue
-      const entry = safeGet(rawByGate, key)
-      if (isPlainObject(entry)) {
-        byGate[safeKey] = {
-          total: nonNegInt(safeGet(entry, 'total')) ?? 0,
-          blocks: nonNegInt(safeGet(entry, 'blocks')) ?? 0,
-          warns: nonNegInt(safeGet(entry, 'warns')) ?? 0,
-          shadows: nonNegInt(safeGet(entry, 'shadows')) ?? 0,
-        }
-      } else {
-        byGate[safeKey] = nonNegInt(entry) ?? 0
-      }
-      count += 1
-    }
+function normalizeMission(raw) {
+  const mission = isPlainObject(raw) ? raw : {}
+  return {
+    paused: booleanField(safeGet(mission, 'paused')),
+    stopping: booleanField(safeGet(mission, 'stopping')),
+    stoppedAt: optionalString(safeGet(mission, 'stoppedAt'), 64) || '',
+    resumedAt: optionalString(safeGet(mission, 'resumedAt'), 64) || '',
   }
-  const recent = []
-  for (const item of safeArray(safeGet(raw, 'recent'), 50)) {
-    if (!isPlainObject(item)) continue
-    const entry = {}
-    withOptional(entry, 'gate', optionalString(safeGet(item, 'gate'), 64))
-    withOptional(entry, 'decision', optionalString(safeGet(item, 'decision'), 64))
-    withOptional(entry, 'mode', optionalString(safeGet(item, 'mode'), 32))
-    withOptional(entry, 'latencyMs', nullableFiniteNumber(safeGet(item, 'latencyMs')))
-    withOptional(entry, 'costUsd', nullableFiniteNumber(safeGet(item, 'costUsd')))
-    withOptional(entry, 'timestamp', optionalString(safeGet(item, 'timestamp'), 64))
-    withOptional(entry, 'reason', optionalString(safeGet(item, 'reason'), 256))
-    if (Object.keys(entry).length > 0) recent.push(entry)
-  }
-  return { total, blocks, warns, shadows, avgLatencyMs, totalCostUsd, byGate, recent }
 }
 
 function normalizeCosts(raw) {
@@ -530,7 +489,6 @@ function normalizeCosts(raw) {
   return {
     todayUsd: nullableFiniteNumber(safeGet(raw, 'todayUsd')),
     monthUsd: nullableFiniteNumber(safeGet(raw, 'monthUsd')),
-    dailyCapUsd: nullableFiniteNumber(safeGet(raw, 'dailyCapUsd')),
     monthlyCapUsd: nullableFiniteNumber(safeGet(raw, 'monthlyCapUsd')),
     perCallCapUsd: nullableFiniteNumber(safeGet(raw, 'perCallCapUsd')),
     source,
@@ -563,7 +521,6 @@ function normalizeSnapshot(data) {
     const normalized = normalizeReviewVerdict(rv)
     if (normalized) reviewVerdicts.push(normalized)
   }
-  const jTelemetry = normalizeJTelemetry(safeGet(data, 'jTelemetry'))
   const costs = normalizeCosts(safeGet(data, 'costs'))
   const deepwork = safeGet(data, 'deepwork')
   const waterfall = safeGet(data, 'waterfall')
@@ -576,12 +533,12 @@ function normalizeSnapshot(data) {
     parity: optionalString(safeGet(data, 'parity'), 128) || 'not-tui-snapshot',
     generatedAt: stringField(safeGet(data, 'generatedAt'), 64, '') || '',
     stepsCorrupt: booleanField(safeGet(data, 'stepsCorrupt')),
+    mission: normalizeMission(safeGet(data, 'mission')),
     steps,
     graph: normalizeGraph(safeGet(data, 'graph')),
     orchestration,
     board: normalizeBoard(safeGet(data, 'board')),
     ...(reviewVerdicts.length > 0 ? { reviewVerdicts } : {}),
-    ...(jTelemetry !== undefined ? { jTelemetry } : {}),
     ...(costs !== undefined ? { costs } : {}),
     ...(isPlainObject(deepwork) ? { deepwork } : {}),
     ...(isPlainObject(waterfall) ? { waterfall } : {}),
@@ -1248,6 +1205,20 @@ function createBridge(services) {
     return rpcCall('runAction', { action, input: payload })
   }
 
+  async function controlMission(command, sessionID) {
+    if (!MISSION_COMMANDS.includes(command)) {
+      return { ok: false, code: 'invalid_input', source: 'rpc', message: 'Unknown command.' }
+    }
+    const gate = rpcGateError()
+    if (gate) return gate
+    return rpcCall('controlMission', {
+      command,
+      ...(typeof sessionID === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(sessionID)
+        ? { sessionID }
+        : {}),
+    })
+  }
+
   async function fetchSettingsHttp() {
     if (config.tokenRejected) {
       return {
@@ -1365,6 +1336,7 @@ function createBridge(services) {
     readSettings,
     applySettings,
     runAction,
+    controlMission,
   }
 }
 

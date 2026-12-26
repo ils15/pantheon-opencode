@@ -4,7 +4,6 @@
  * Provides localized titles, labels, and explanations for:
  * - Decision Router & Jev model selection
  * - Autonomy & Budgets
- * - Safety & J1 Risk Gate
  *
  * Automatically detects environment locale (LANG / LC_ALL) while allowing
  * manual override in TUI preferences.
@@ -88,111 +87,7 @@ export interface I18nStringPair {
 }
 
 export const I18N = {
-  tabs: {
-    decision: { en: 'Decision (Jev)', pt: 'Decisão (Jev)' },
-    autonomy: { en: 'Autonomy', pt: 'Autonomia' },
-    safety: { en: 'Risk Filter (J1) — status', pt: 'Filtro de Risco (J1) — status' },
-    tui: { en: 'TUI', pt: 'TUI' },
-  },
-  decision: {
-    groupRouter: {
-      en: 'Decision Router (Jev Assistant)',
-      pt: 'Assistente de Decisão (Jev)',
-    },
-    groupCredentials: {
-      en: 'Credentials (status only — values never enter the window)',
-      pt: 'Credenciais (apenas status — valores protegidos)',
-    },
-    routerName: {
-      en: 'Router (Decision Assistant)',
-      pt: 'Assistente Jev',
-    },
-    routerNote: {
-      en: 'applies live — enables intelligent route arbitration and candidate ranking',
-      pt: 'aplica em tempo real — motor de arbitragem inteligente e ranking de rotas',
-    },
-    modelName: {
-      en: 'Decision model',
-      pt: 'Modelo de Decisão',
-    },
-    modelNote: {
-      en: 'local routes on-device (free); auto/explicit pick a remote decision model',
-      pt: 'local decide no seu PC (grátis); auto/explícito usa modelo nuvem (OpenRouter)',
-    },
-    selectionModeName: {
-      en: 'Selection mode',
-      pt: 'Modo de operação',
-    },
-    selectionModeNote: {
-      en: 'local routes on-device; auto/explicit pick a remote decision model',
-      pt: 'local decide no dispositivo; auto/explícito usa modelo remoto',
-    },
-    egressName: {
-      en: 'Cloud API access (Egress)',
-      pt: 'Acesso à Nuvem (Egress)',
-    },
-    egressNoteGranted: {
-      en: 'granted = remote decision routes may call their gateway (budget-capped)',
-      pt: 'permitido = rotas remotas podem consultar a API (com limite de orçamento)',
-    },
-    egressNoteNotGranted: {
-      en: 'not granted = remote routes blocked; local heuristic decisions only',
-      pt: 'não permitido = chamadas remotas bloqueadas; apenas heurística local',
-    },
-    candidatesName: {
-      en: 'Active candidates',
-      pt: 'Candidatos ativos',
-    },
-  },
   autonomy: {
-    groupBudgets: {
-      en: 'Decision budgets (applies live per gated call)',
-      pt: 'Orçamento Jev (teto financeiro de proteção)',
-    },
-    monthlyCapName: {
-      en: 'Monthly cap',
-      pt: 'Teto mensal (USD)',
-    },
-    monthlyCapNote: {
-      en: 'monthly USD ceiling for gated arbitrator decisions',
-      pt: 'teto mensal em dólares para decisões do assistente Jev',
-    },
-    perDecisionCapName: {
-      en: 'Per-decision cap',
-      pt: 'Teto por consulta (USD)',
-    },
-    perDecisionCapNote: {
-      en: 'price cap — gated decisions above this are refused',
-      pt: 'teto por decisão — consultas remotas que excederem são recusadas',
-    },
-    groupGradient: {
-      en: 'Decision gradient (reference policy · J1 owns the risk axis)',
-      pt: 'Níveis de Decisão & Segurança (Referência)',
-    },
-    soloName: {
-      en: 'Decide solo',
-      pt: 'Decisão direta',
-    },
-    soloNote: {
-      en: 'reversible & low-risk edits, routine fixes (no gate)',
-      pt: 'edições reversíveis e baixo risco, sem portão de bloqueio',
-    },
-    jevName: {
-      en: 'Jev decides',
-      pt: 'Decisão Jev',
-    },
-    jevNote: {
-      en: 'typed ambiguity & candidate ranking (budget-capped)',
-      pt: 'ambiguidade e ranking de skills com teto de orçamento',
-    },
-    humanName: {
-      en: 'Human decides',
-      pt: 'Aprovação humana',
-    },
-    humanNote: {
-      en: 'high-risk & destructive operations (J1 gate)',
-      pt: 'ações de alto risco e destrutivas (portão de segurança J1)',
-    },
     groupSchedules: {
       en: 'Schedules (read-only · .pantheon/schedules.json)',
       pt: 'Agendamentos (somente leitura · .pantheon/schedules.json)',
@@ -201,13 +96,17 @@ export const I18N = {
       en: 'Schedules',
       pt: 'Agendamentos',
     },
-    mirroredValue: {
-      en: 'mirrored to host automation',
-      pt: 'espelhado em automação do host',
-    },
     scheduledByHost: {
-      en: 'scheduled by host',
-      pt: 'agendado pelo host',
+      en: 'runs in OpenCode',
+      pt: 'roda no OpenCode',
+    },
+    notScheduled: {
+      en: 'not running',
+      pt: 'não está rodando',
+    },
+    notScheduledNote: {
+      en: 'ask Zeus to sync the schedules with OpenCode',
+      pt: 'peça ao Zeus para sincronizar os agendamentos com o OpenCode',
     },
     corruptValue: {
       en: 'corrupt',
@@ -250,32 +149,6 @@ export const I18N = {
     antiPatternSection: {
       en: 'Anti-pattern playbooks (content excluded from excerpts):',
       pt: 'Playbooks anti-pattern (conteúdo excluído dos excertos):',
-    },
-    nextComputedByRunner: {
-      en: 'next computed by runner',
-      pt: 'próxima calculada pelo runner',
-    },
-  },
-  safety: {
-    groupSafety: {
-      en: 'Safety & Risk Level (J1 Gate)',
-      pt: 'Nível de Proteção & Portão de Risco (J1)',
-    },
-    modeName: {
-      en: 'Protection mode',
-      pt: 'Modo de proteção',
-    },
-    thresholdName: {
-      en: 'Enforce threshold',
-      pt: 'Teto para bloqueio',
-    },
-    thresholdNote: {
-      en: 'deny at or above · 0..1 · default 0.8',
-      pt: 'bloqueia em ou acima de · 0..1 · padrão 0.8',
-    },
-    gateName: {
-      en: 'Safety gate',
-      pt: 'Portão de segurança',
     },
   },
   aboutCommands: {
@@ -331,30 +204,6 @@ export const I18N = {
       en: '+{n} more not listed (cap 50)',
       pt: '+{n} mais não listados (limite 50)',
     },
-    autosuggestName: {
-      en: 'Command autosuggest',
-      pt: 'Sugestão de comandos',
-    },
-    autosuggestEnabledValue: {
-      en: 'enabled',
-      pt: 'ativado',
-    },
-    autosuggestDisabledValue: {
-      en: 'disabled',
-      pt: 'desativado',
-    },
-    autosuggestUnknownValue: {
-      en: 'unknown in this process',
-      pt: 'desconhecido neste processo',
-    },
-    autosuggestNote: {
-      en: 'kill-switch env PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no disables)',
-      pt: 'env de desligamento PANTHEON_COMMAND_AUTOSUGGEST (0/false/off/no desativa)',
-    },
-    autosuggestUnknownNote: {
-      en: 'environment not readable in this process',
-      pt: 'ambiente não legível neste processo',
-    },
     counterName: {
       en: 'Usage counter',
       pt: 'Contador de uso',
@@ -369,38 +218,6 @@ export const I18N = {
     },
   },
   cockpit: {
-    attentionQueue: {
-      en: 'Attention Queue',
-      pt: 'Fila de Atenção',
-    },
-    outcomeThreads: {
-      en: 'Outcome Threads (Goal -> Threads -> Workstreams)',
-      pt: 'Threads por Objetivo (Goal -> Threads -> Workstreams)',
-    },
-    workersGantt: {
-      en: 'Workers & Concurrency Gantt',
-      pt: 'Workers & Linha do Tempo Gantt',
-    },
-    runtimeSurfaces: {
-      en: 'Runtime Surfaces & Health',
-      pt: 'Superfícies de Execução & Saúde',
-    },
-    stepLedgerTitle: {
-      en: 'Step-Ledger & Active Tasks',
-      pt: 'Step-Ledger & Tarefas Ativas',
-    },
-    eventStreamTitle: {
-      en: 'Semantic Event Stream',
-      pt: 'Fluxo de Eventos Semânticos',
-    },
-    generalGoal: {
-      en: 'General',
-      pt: 'Geral',
-    },
-    interactionGraph: {
-      en: '@mention Interaction Graph',
-      pt: 'Grafo de Interações (@mention)',
-    },
     auditTitle: {
       en: 'AUDIT',
       pt: 'AUDITORIA',

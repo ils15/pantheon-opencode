@@ -20,7 +20,6 @@ import {
   extractHighlights,
   type WhatsNewHighlights,
   whatsNewLines,
-  whatsNewTitle,
 } from './whats-new-highlights.ts'
 import { markSeenWhatsNew, shouldShowWhatsNew } from './whats-new-state.ts'
 
@@ -36,19 +35,20 @@ export const WHATS_NEW_MORE_HINT = 'Full CHANGELOG: CHANGELOG.md in package'
 /** Rows per page — bounded so no changelog can overflow the terminal. */
 export const WHATS_NEW_PAGE_SIZE = 14
 
-/** Hard-wrap one display line into rows of at most `width` columns (>= 10). */
+/** Wrap one display line between words, at most `width` columns (>= 10); `• ` items hang by two. */
 export function wrapWhatsNewLine(line: string, width: number): string[] {
   const bounded = Number.isInteger(width) && width > 10 ? width : 76
-  const text = String(line)
-  if (text.length <= bounded) return [text]
+  let rest = String(line)
+  const hang = rest.startsWith('• ') ? '  ' : ''
   const rows: string[] = []
-  let rest = text
   while (rest.length > bounded) {
-    rows.push(rest.slice(0, bounded))
-    rest = rest.slice(bounded)
+    const space = rest.lastIndexOf(' ', bounded)
+    // A word longer than the row (or only the hang before it) is cut where the row ends.
+    const cut = space > hang.length ? space : bounded
+    rows.push(rest.slice(0, cut))
+    rest = hang + rest.slice(cut).trimStart()
   }
-  if (rest.length > 0) rows.push(rest)
-  return rows
+  return [...rows, rest]
 }
 
 /** Slice display lines into fixed-size pages (>= 1 page, empty-safe). */
@@ -66,7 +66,6 @@ export function paginateWhatsNewLines(
 /** Everything the window needs to render — no host types, no JSX. */
 export interface WhatsNewViewData {
   version: string
-  title: string
   lines: string[]
   /** Fixed-size pages of `lines` (single page when the highlights are short). */
   pages: string[][]
@@ -107,7 +106,6 @@ export async function openWhatsNew(input: WhatsNewOpenInput): Promise<boolean> {
   const pages = paginateWhatsNewLines(lines)
   const data: WhatsNewViewData = {
     version,
-    title: whatsNewTitle(version),
     lines,
     pages,
     hint: pages.length > 1 ? WHATS_NEW_PAGES_HINT : WHATS_NEW_CLOSE_HINT,

@@ -241,14 +241,14 @@ test('registerBoardIdentity enforces non-falsifiable context.sessionID sender on
           {
             action: 'post',
             from: 'apollo',
-            body: '[note] unregistered session falls back',
+            body: '[note] the host still says who is calling',
           },
           { directory: dir, sessionID, agent: 'zeus' },
         )
       ).output,
     ) as { ok: boolean; message: { from: string } }
     assert.equal(fallback.ok, true)
-    assert.equal(fallback.message.from, 'apollo')
+    assert.equal(fallback.message.from, 'zeus')
   } finally {
     unregisterBoardIdentity(sessionID)
     rmSync(dir, { recursive: true, force: true })

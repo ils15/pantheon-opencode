@@ -18,7 +18,6 @@ import {
   formatStepSummary,
   formatTimelineAxis,
   isNoColorEnv,
-  readJTelemetrySummary,
   resolveAttentionTarget,
   writeCockpitReplayArtifact,
 } from '../src/plugins/tui/src/cockpit-state.ts'
@@ -427,12 +426,7 @@ test('cockpit-state ranks attention queue decision > failure > review > stuck > 
   }
 })
 
-test('cockpit.tsx and settings-i18n.ts expose bilingual team threads and attention queue UI', async () => {
-  const { I18N, t } = await import('../src/plugins/tui/src/settings-i18n.ts')
-  assert.ok(I18N.cockpit)
-  assert.notEqual(t(I18N.cockpit.attentionQueue, 'pt-BR'), t(I18N.cockpit.attentionQueue, 'en'))
-  assert.notEqual(t(I18N.cockpit.outcomeThreads, 'pt-BR'), t(I18N.cockpit.outcomeThreads, 'en'))
-
+test('cockpit.tsx wires team threads and the attention queue', () => {
   const cockpitSrc = cockpitSource()
   assert.match(cockpitSrc, /snapshot\(\)\.attention/)
   assert.match(cockpitSrc, /\.threads\.groups/)
@@ -969,86 +963,6 @@ test('computeExecutionWaves groups steps topologically and handles dependency cy
   assert.equal(cyclic.waves.length, 2)
 })
 
-test('readJTelemetrySummary reads bounded j-telemetry.jsonl safely (missing, corrupt, valid, no secrets)', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'pantheon-cockpit-jtel-'))
-  try {
-    // Missing file -> empty state with zero counts and null averages/costs.
-    const empty = readJTelemetrySummary(dir)
-    assert.equal(empty.state, 'empty')
-    assert.equal(empty.totalLines, 0)
-    assert.equal(empty.corruptLines, 0)
-    assert.equal(empty.points.J1.avgLatencyMs, null)
-    assert.equal(empty.points.J1.totalCostUsd, null)
-
-    mkdirSync(join(dir, '.pantheon', 'logs'), { recursive: true })
-    const logPath = join(dir, '.pantheon', 'logs', 'j-telemetry.jsonl')
-    const lines = [
-      '{not-json',
-      JSON.stringify({ point: 'J9', effect: 'allow' }),
-      JSON.stringify({
-        point: 'J1',
-        effect: 'block',
-        latencyMs: 10,
-        providerCostUsd: 0.001,
-        prompt: 'TOP_SECRET_USER_PROMPT_MUST_NOT_LEAK',
-      }),
-      JSON.stringify({
-        point: 'j1_risk_gate',
-        effect: 'allow',
-        latencyMs: 20,
-        providerCostUsd: 0.002,
-      }),
-      JSON.stringify({
-        point: 'J3',
-        decision: 'deny',
-        latencyMs: 30,
-      }),
-      JSON.stringify({
-        point: 'J4',
-        outcome: 'approved',
-        latencyMs: 50,
-        providerCostUsd: 0.004,
-      }),
-    ]
-    writeFileSync(logPath, `${lines.join('\n')}\n`, 'utf8')
-
-    const summary = readJTelemetrySummary(dir)
-    assert.equal(summary.state, 'ok')
-    assert.equal(summary.totalLines, 4)
-    assert.equal(summary.corruptLines, 2)
-    assert.equal(summary.points.J1.hits, 2)
-    assert.equal(summary.points.J1.blocks, 1)
-    assert.equal(summary.points.J1.avgLatencyMs, 15)
-    assert.equal(summary.points.J1.totalCostUsd, 0.003)
-    assert.equal(summary.points.J3.hits, 1)
-    assert.equal(summary.points.J3.blocks, 1)
-    assert.equal(summary.points.J3.avgLatencyMs, 30)
-    assert.equal(summary.points.J3.totalCostUsd, null)
-    assert.equal(summary.points.J4.hits, 1)
-    assert.equal(summary.points.J4.blocks, 0)
-    assert.equal(summary.points.J4.avgLatencyMs, 50)
-    assert.equal(summary.points.J4.totalCostUsd, 0.004)
-    assert.ok(!JSON.stringify(summary).includes('TOP_SECRET_USER_PROMPT_MUST_NOT_LEAK'))
-
-    // Bounded line cap keeps only the tail lines.
-    const capped = readJTelemetrySummary(dir, { maxLines: 2 })
-    assert.equal(capped.truncated, true)
-    assert.equal(capped.totalLines, 2)
-    assert.equal(capped.points.J1.hits, 0)
-    assert.equal(capped.points.J3.hits, 1)
-    assert.equal(capped.points.J4.hits, 1)
-
-    // All corrupt lines -> state: 'corrupt'.
-    writeFileSync(logPath, 'bad-1\nbad-2\n', 'utf8')
-    const corrupt = readJTelemetrySummary(dir)
-    assert.equal(corrupt.state, 'corrupt')
-    assert.equal(corrupt.totalLines, 0)
-    assert.equal(corrupt.corruptLines, 2)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
 test('clearResolvedAlerts removes only resolved alerts and resolveAttentionTarget jumps cleanly', () => {
   const steps = [
     {
@@ -1231,7 +1145,6 @@ test('cockpit.tsx and cockpit-state.ts have zero src/pantheon imports, respect t
   assert.match(viewSrc, /id: 'pantheon\.cockpit\.deepwork'/)
   assert.match(viewSrc, /id: 'pantheon\.cockpit\.clear-resolved'/)
   assert.match(viewSrc, /id: 'pantheon\.cockpit\.diagnostics'/)
-  assert.match(viewSrc, /J-SERIES TELEMETRY/)
 
   // No conditional JSX object spreads like {...(cond ? { ... } : {})}.
   assert.doesNotMatch(viewSrc, /\{\.\.\.\([^)]*\?/)

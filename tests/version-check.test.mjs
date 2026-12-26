@@ -16,15 +16,6 @@ function runCli(args, root) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-const TOML_FIXTURE = `[build-system]
-requires = ["setuptools>=64"]
-
-[project]
-name = "pantheon"
-version = "1.1.0"
-requires-python = ">=3.11"
-`
-
 const PLUGIN_FIXTURE = `{
   "name": "pantheon",
   "publisher": "ils15",
@@ -44,9 +35,8 @@ const TUI_PKG_FIXTURE = `{
 
 const SOURCE_PKG = '1.2.1'
 
-/** Build a fixture tree: four manifests plus both lockfiles. */
+/** Build a fixture tree: three manifests plus both lockfiles. */
 function makeFixture({
-  pyproject = '1.1.0',
   plugin = '1.1.0',
   tui = '1.2.0',
   rootLock = SOURCE_PKG,
@@ -57,7 +47,6 @@ function makeFixture({
     join(root, 'package.json'),
     `${JSON.stringify({ name: 'pantheon-opencode', version: SOURCE_PKG }, null, 2)}\n`,
   )
-  writeFileSync(join(root, 'pyproject.toml'), TOML_FIXTURE.replace('1.1.0', pyproject))
   writeFileSync(join(root, 'plugin.json'), PLUGIN_FIXTURE.replace('1.1.0', plugin))
   writeFileSync(
     join(root, '.zenodo.json'),
@@ -123,7 +112,7 @@ test('compareVersions reads package.json as the source of truth', () => {
   try {
     const result = compareVersions(root)
     assert.equal(result.source, SOURCE_PKG)
-    assert.equal(result.manifests.length, 3)
+    assert.equal(result.manifests.length, 2)
     assert.deepEqual(
       result.manifests.map((m) => m.name),
       MANIFESTS.map((m) => m.name),
@@ -134,7 +123,7 @@ test('compareVersions reads package.json as the source of truth', () => {
 })
 
 test('all manifests in sync → ok=true', () => {
-  const root = makeFixture({ pyproject: '1.2.1', plugin: '1.2.1', tui: '1.2.1' })
+  const root = makeFixture({ plugin: '1.2.1', tui: '1.2.1' })
   try {
     const result = compareVersions(root)
     assert.equal(result.ok, true)
@@ -192,12 +181,11 @@ test('release metadata versions and embedded release references sync with the pa
 })
 
 test('divergent manifests → ok=false with per-manifest flags', () => {
-  const root = makeFixture() // pyproject 1.1.0, plugin 1.1.0, tui 1.2.0 vs source 1.2.1
+  const root = makeFixture() // plugin 1.1.0, tui 1.2.0 vs source 1.2.1
   try {
     const result = compareVersions(root)
     assert.equal(result.ok, false)
     const byName = Object.fromEntries(result.manifests.map((m) => [m.name, m]))
-    assert.equal(byName['pyproject.toml'].version, '1.1.0')
     assert.equal(byName['plugin.json'].version, '1.1.0')
     assert.equal(byName['src/plugins/tui/package.json'].version, '1.2.0')
     for (const m of result.manifests) assert.equal(m.ok, false)
@@ -224,7 +212,7 @@ test('syncToSource rewrites every divergent manifest to the source version', () 
   const root = makeFixture()
   try {
     const changed = syncToSource(root)
-    assert.equal(changed, 5, 'three manifests and both locks must be rewritten')
+    assert.equal(changed, 4, 'two manifests and both locks must be rewritten')
     const result = compareVersions(root)
     assert.equal(result.ok, true)
     for (const m of result.manifests) assert.equal(m.version, SOURCE_PKG)
@@ -251,7 +239,6 @@ test('an internally divergent lock fails closed without partial writes', () => {
     const lockPath = join(root, 'package-lock.json')
     const paths = [
       'package.json',
-      'pyproject.toml',
       'plugin.json',
       'src/plugins/tui/package.json',
       'package-lock.json',
@@ -278,7 +265,7 @@ test('a lock divergent from its manifest is repairable when internally consisten
     lock.packages[''].version = '9.9.9'
     writeFileSync(lockPath, `${JSON.stringify(lock, null, 2)}\n`)
     assert.equal(compareVersions(root).ok, false)
-    assert.equal(syncToSource(root), 5)
+    assert.equal(syncToSource(root), 4)
     const fixed = JSON.parse(readFileSync(lockPath, 'utf8'))
     assert.equal(fixed.version, SOURCE_PKG)
     assert.equal(fixed.packages[''].version, SOURCE_PKG)
@@ -308,7 +295,7 @@ test('prepared batch failure leaves every original file unchanged', () => {
 })
 
 test('syncToSource is idempotent — second run changes nothing', () => {
-  const root = makeFixture({ pyproject: '1.2.1', plugin: '1.2.1', tui: '1.2.1' })
+  const root = makeFixture({ plugin: '1.2.1', tui: '1.2.1' })
   try {
     assert.equal(syncToSource(root), 0)
     assert.equal(syncToSource(root), 0)
@@ -331,21 +318,8 @@ test('sync preserves sibling fields (JSON) — displayName must survive', () => 
   }
 })
 
-test('sync preserves sibling fields (TOML) — name and requires-python must survive', () => {
-  const root = makeFixture()
-  try {
-    syncToSource(root)
-    const toml = readFileSync(join(root, 'pyproject.toml'), 'utf-8')
-    assert.match(toml, /version = "1\.2\.1"/)
-    assert.match(toml, /name = "pantheon"/)
-    assert.match(toml, /requires-python = ">=3\.11"/)
-  } finally {
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
 test('CLI exits 0 and prints sync confirmation when all manifests match', () => {
-  const root = makeFixture({ pyproject: '1.2.1', plugin: '1.2.1', tui: '1.2.1' })
+  const root = makeFixture({ plugin: '1.2.1', tui: '1.2.1' })
   try {
     const { status, stdout } = runCli([], root)
     assert.equal(status, 0)
@@ -361,7 +335,7 @@ test('CLI exits 1 and prints a divergence table when manifests differ', () => {
     const { status, stdout } = runCli([], root)
     assert.equal(status, 1)
     assert.match(stdout, /Source of truth: package\.json → v1\.2\.1/)
-    assert.match(stdout, /pyproject\.toml/)
+    assert.match(stdout, /plugin\.json/)
     assert.match(stdout, /DIVERGENT/)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -373,7 +347,7 @@ test('CLI --fix syncs all manifests to the source version and exits 0', () => {
   try {
     const { status, stdout } = runCli(['--fix'], root)
     assert.equal(status, 0)
-    assert.match(stdout, /Synced 5 metadata entries to v1\.2\.1/)
+    assert.match(stdout, /Synced 4 metadata entries to v1\.2\.1/)
     assert.equal(compareVersions(root).ok, true)
   } finally {
     rmSync(root, { recursive: true, force: true })

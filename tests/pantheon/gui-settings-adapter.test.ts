@@ -102,7 +102,7 @@ function httpGet(port: number, path: string): Promise<{ status: number; body: st
   })
 }
 
-test('readGuiSettingsSnapshot reports secret-free SET/MISSING credentials, gates, presets, and j1', (t) => {
+test('readGuiSettingsSnapshot reports secret-free SET/MISSING credentials, gates and presets', (t) => {
   const { home, workspace } = makeTempFixture(t)
   writeTestRoutingYml(workspace)
   const fakeKey = ['sk', 'or', 'v1', 'supersecretvalue12345'].join('-')
@@ -116,9 +116,6 @@ test('readGuiSettingsSnapshot reports secret-free SET/MISSING credentials, gates
   assert.deepEqual(snapMissing.decisionRouter.selection, { mode: 'local' })
   assert.equal(snapMissing.presets.active, 'balanced')
   assert.deepEqual(snapMissing.presets.available, ['balanced', 'turbo'])
-  assert.equal(snapMissing.j1.mode, 'off')
-  assert.equal(snapMissing.j1.threshold, 0.8)
-  assert.equal(snapMissing.j1.readOnly, true)
   assert.deepEqual(
     snapMissing.gates.behaviors.map((b) => ({ id: b.id, enabled: b.enabled })),
     [
@@ -131,13 +128,9 @@ test('readGuiSettingsSnapshot reports secret-free SET/MISSING credentials, gates
     HOME: home,
     XDG_CONFIG_HOME: join(home, '.config'),
     OPENROUTER_API_KEY: fakeKey,
-    PANTHEON_J1_RISK_SCORE: 'enforce',
-    PANTHEON_J1_ENFORCE_THRESHOLD: '0.65',
   }
   const snapSet = readGuiSettingsSnapshot({ workspaceDir: workspace, env: envSet })
   assert.equal(snapSet.decisionRouter.credentials.OPENROUTER_API_KEY, 'SET')
-  assert.equal(snapSet.j1.mode, 'enforce')
-  assert.equal(snapSet.j1.threshold, 0.65)
   assert.equal(JSON.stringify(snapSet).includes(fakeKey), false, 'snapshot must never leak secrets')
 })
 
@@ -227,12 +220,11 @@ test('applyGuiSettingsPatch toggles allowlisted gates and enforces D9 decisionRo
     })
   }
 
-  // Local selection with empty routes cannot grant egress consent.
+  // Local selection cannot grant egress consent.
   const illegalLocalConsent = applyGuiSettingsPatch(
     {
       decisionRouter: {
         selection: { mode: 'local' },
-        routes: {},
         egress_consent: true,
       },
     },
@@ -466,7 +458,7 @@ test('all 10 sections are exposed with presets, scoped gates preserving replace.
     PANTHEON_MEMORY_EMBEDDINGS_CONSENT: '0',
   }
 
-  // 1. Snapshot exposes all 10 canonical sections.
+  // 1. Snapshot exposes every section.
   const initial = readGuiSettingsSnapshot({ workspaceDir: workspace, env })
   assert.deepEqual(initial.sections, [
     'gates',
@@ -474,7 +466,6 @@ test('all 10 sections are exposed with presets, scoped gates preserving replace.
     'presets',
     'tui',
     'autonomy',
-    'j1',
     'updates',
     'changelog',
     'doctor',

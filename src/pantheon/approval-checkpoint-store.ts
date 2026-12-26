@@ -38,7 +38,7 @@ import { resolveSharedPantheonRoot } from './tool-context.ts'
 /** Persisted schema version of approval-checkpoints.json. */
 export const APPROVAL_CHECKPOINT_SCHEMA_VERSION = 1
 
-/** Default checkpoint lifetime: 15 minutes (same window the J1 gate always used). */
+/** Default checkpoint lifetime: 15 minutes. */
 export const APPROVAL_CHECKPOINT_DEFAULT_TTL_MS = 15 * 60 * 1000
 
 /** Global cap on retained checkpoints; oldest evicted beyond it. */

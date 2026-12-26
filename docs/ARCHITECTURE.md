@@ -93,8 +93,8 @@ The plugin is registered under the plural `plugins` key (via
 tool-hook registration in `src/plugin.ts` is fed by the native tool definitions
 in `src/pantheon/tools.ts` and sibling TypeScript modules:
 
-- **Core editing, cost & routing:** `hashline_edit`, `pantheon_cost`,
-  and `pantheon_local_decision` (Zeus-only advisory selector).
+- **Core editing, cost & routing:** `hashline_edit` and
+  `pantheon_cost`.
 - **FTS5 memory & checkpoints (`native-memory-tools.ts`, shared across
   linked git worktrees):** `memory_store`, `memory_recall`, `memory_search`,
   `memory_forget`, `memory_stats`, `context_save`, and
@@ -154,8 +154,7 @@ the plugin contributes to configuration is **cleanup, not authoring**.
 - Third-party plugin and MCP entries are preserved and never converted.
 
 The package exposes the plugin as the importable export
-`pantheon-opencode/plugin`; the `pantheon-opencode/local-decision-router`
-subpath is the decision-router TypeScript source. There is no bridge export and
+`pantheon-opencode/plugin`. There is no bridge export and
 no second contract: the plugin works standalone with graceful degradation.
 
 ## Memory and context stores
@@ -171,23 +170,11 @@ grants; namespaces are organizational filters, not access-control boundaries.
 
 ## MCP entrypoints
 
-Five local Python stdio servers ship with the package. Each entrypoint is a real
-script, not a shared `server.py`:
-
-| Server | Entrypoint |
-|---|---|
-| `pantheon-resources` | `scripts/mcp_resources.py` |
-| `pantheon-code-mode` | `scripts/code_mode.py` |
-| `pantheon-memory` | `scripts/memory_mcp.py` |
-| `pantheon-persistence` | `scripts/mcp_persistence.py` |
-| `pantheon-vision` | `src/mcp/pantheon_vision.py` |
-
-The entrypoints were renamed away from the shared `*_server.py` token; the
-stale → current basename map is `MCP_ENTRYPOINT_RENAMES` in
-`scripts/install/config-migration.mjs`. Pantheon does **not** register these
-servers: no plugin code writes `mcp` configuration and the old `install-mcp.mjs`
-helper is gone, so registration is manual. Setup, allowlists, and the manual
-path are in [MCP](MCP.md).
+One Node server ships with the package, `src/mcp/pantheon-mcp-server.mjs`. Its `--server`
+argument picks what it serves: `pantheon-resources`, `pantheon-code-mode`,
+`pantheon-memory`, `pantheon-persistence`, `pantheon-vision` or `all`. Pantheon does **not**
+register it: add it to your `mcp` configuration if you want it. Setup and allowlists
+are in [MCP](MCP.md).
 
 ## Design principles
 

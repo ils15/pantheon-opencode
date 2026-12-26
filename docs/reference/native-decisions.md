@@ -32,16 +32,18 @@ the catalog. Pantheon never maps or switches providers on your behalf.
 "Verified live" covers `jev-1.13` and `jev-1.14`. The models added in 2.11 are accepted by the config; the
 OpenCode ones are in its public catalog, and none has been called from Pantheon in a release test.
 
-Use `node scripts/decision-router.mjs` (from the `pantheon-opencode` package directory) to manage configuration, caps, period rollover, holds, and diagnostics:
+The simplest way is `/pantheon-settings` → **Decision**: picking a model turns it on, with a limit of
+US$ 5 a month and US$ 0.10 a question, which you change in **Autonomy**. A new month opens by itself.
+
+From a clone of the repository, `node scripts/decision-router.mjs` also manages configuration, caps, period rollover, holds, and diagnostics:
 - `setup-model <provider>/<model> --monthly-usd N --per-decision-usd N`: configures selection, enablement, consent, caps, and period in one step, and runs a credential preflight warning if the required env var is `UNSET`.
 - `doctor` / `status`: read-only diagnosis including `Credential: <ENV_VAR>=SET|UNSET` and period-mismatch warnings.
-- `period rollover` (or `period confirm --current YYYY-MM --next YYYY-MM`): advances the UTC accounting month (or set `PANTHEON_JEV_AUTO_ROLLOVER=1` for opt-in 1-month auto-rollover).
+- `period rollover` (or `period confirm --current YYYY-MM --next YYYY-MM`): opens a UTC accounting month by hand.
 - `holds release --prior-periods --reason "<why>"`: archives and releases unresolved holds from closed prior months.
 
 State lives in
 `~/.config/pantheon/decision-router.json` (mode `0600`) and the admission ledger
-in `~/.local/state/pantheon/decision-budget.sqlite`. The field-by-field contract is in
-[Local decision router](local-decision-router.md#user-level-settings-and-budget-state).
+in `~/.local/state/pantheon/decision-budget.sqlite`.
 
 ### Container & JupyterHub Environments
 
@@ -50,9 +52,9 @@ When running in containerized environments (such as JupyterHub, Docker, Kubernet
 - In custom containers or environments, export `PANTHEON_ALLOW_GROUP_WRITABLE=1` in your container environment or shell profile to permit group-writable ancestors while keeping the private `0700`/`0600` requirements on the leaf configuration and budget ledger files.
 
 A working native route needs all of the following in that JSON: `enabled`,
-`egress_consent`, exactly one provider/model selection, explicit caps at the
-user, provider, and model levels, and a confirmed budget period. A missing cap or
-period is a refusal, not a default. The gate chain that consumes them is
+`egress_consent`, exactly one provider/model selection, caps at the
+user, provider, and model levels, and an open budget period. On the first question a
+missing cap gets the default above, and the current month is opened. The gate chain that consumes them is
 described below.
 
 ### Ready-to-copy provider examples
@@ -221,51 +223,6 @@ order — every failure is a bounded refusal JSON, never a retry:
 The tool never dispatches agents, runs skills, executes other tools, grants
 permissions, or alters review gates.
 
-## J1 risk-score gate (shadow)
-
-A second, opt-in consumer of the same gate chain: when
-`PANTHEON_J1_RISK_SCORE` is set to `1`, `on`, or `true` (anything else, or
-unset, leaves it off — and off means zero overhead: no sink, no observer, no
-per-call work), the plugin's `execute.before` hook fires ONE bounded native
-Decisions call per **write/execute** tool call — bash/shell and webfetch
-(execute), file writes (write). Read-only tools are never observed, and the
-target list intersects the secret scan's own exfil-capable gate, so a tool the
-scan never inspects is never observed either.
-
-Each observation runs the exact chain the `pantheon_jev_decide` tool runs —
-config `enabled` + `egress_consent`, route via the budget ledger's admission
-check, the `decision.egress` permission kill-switch, one reservation, one host
-call, cost reconciliation — through the shared runner
-(`runGatedNativeJevCall`); no gate logic is duplicated. The request asks two
-questions only: one **score** ("risk of this tool call for the current task",
-2–10 levels) and one **predicate** ("is this call consistent with the current
-task intent?").
-
-**Sanitization contract.** The request carries NO user content: no task text,
-no file paths, no tool input values. The state text is a fixed template over
-three fields — the tool name (accepted only as a bounded `[A-Za-z0-9._:-]`
-token; paths, shell metacharacters, injection prose and oversize strings are
-rejected outright, never scrubbed), the scope class, and the sha256 of the
-serialized tool input (an opaque correlation value). The telemetry record
-carries the outcome as one bounded reason token, e.g. `risk-3-intent-yes` or
-`skip-timeout`.
-
-**Fail-open and fail-silent.** Every failure mode — config disabled, consent
-missing, route or ledger denied, permission denied, the host call throwing,
-usage unreconciled, or the 2-second deadline — records a single
-`skip-…` reason and moves on. The hook fires the observation WITHOUT awaiting
-it: the tool call's latency is unchanged, the observer bounds its own wait at
-2s (AbortController), abandoned calls settle their own ledger reservation in
-the background, and nothing is ever retried or queued.
-
-**Shadow never blocks.** The only verdict this phase can produce is
-`observe`, recorded as a shadow record (`point: 'J1'`, `mode: 'shadow'`,
-`effect: 'none'`) in the in-memory, bounded decision telemetry collector the
-plugin never reads back. A high risk score changes the recorded reason and
-nothing else. The `flag` verdict is a named constant reserved for a future
-active phase and is unreachable; there is no deny path, no ask path, and no
-permission narrowing on this surface.
-
 ## J2 skill-selection scorecard (offline harness)
 
 The skill-selection surface — the P2 local prefilter plus the
@@ -301,85 +258,6 @@ preferred attributes measurably doubled answer accuracy in the source
 measurement (the `writing-a-jev-question` guide in the
 awesome-typesafe-jev repository, where the finding originates); apply it
 when phrasing or revising the `mode: "skills"` preset instructions.
-
-## J3 turn-complexity escalation (shadow)
-
-A third, opt-in consumer of the gate chain — and the first Jev uplift surface
-that computes (but does not apply) a routing decision. When
-`PANTHEON_J3_ESCALATION` is set to `1`, `on`, or `true` (anything else, or
-unset, leaves it off — off means zero overhead: no sink, no observer, no
-per-dispatch work), the plugin's `execute.before` hook fires ONE bounded
-native Jev decision per **delegate dispatch** — the native `subagent` tool
-assembling the Brief — through the same shared runner
-(`runGatedNativeJevCall`): config `enabled` + `egress_consent`, budget-ledger
-admission, the `decision.egress` permission kill-switch, one host call,
-settlement.
-
-**Classification.** The request asks ONE **score** question — "complexity of
-this delegation for the current task" — over the full 2..10 level bound
-(labels `trivial` … `sprawling`). The consumer takes the reported score at
-face value under the tool's own strict validation (name and type must match
-the prepared question, score non-negative and finite, duplicates refused);
-anything else is `null`, never a guess.
-
-**Sanitization contract (identical to J1).** The request carries NO user
-content: no Brief text, no task description, no paths. The state text is the
-exact bounded template over four structural fields — the delegate id
-(accepted only as a canonical Pantheon agent token; anything else is
-`INPUT_INVALID`), the sha256 of the Brief text, its character length, and the
-local risk-word boolean. The Brief text itself never leaves this machine.
-
-**Rails (all local, no Jev call).** Three independent local rails force the
-verdict to the main model regardless of the reported score:
-
-1. **Risk words** — the Brief mentioning any of `deploy`, `migrate`, `drop`,
-   `delete`, `prod`, `production`, `payment`, `secret`, `credential` never
-   goes cheap (case-insensitive substring match on purpose: inflections and
-   plurals rail too, and over-matching biases to the safe direction).
-2. **User-pinned model** — an explicit per-agent override for the delegate in
-   the project model configuration (`.pantheon/active-preset.json`)
-   is never overridden; a configuration that cannot be read counts as pinned.
-3. **Context length** — a Brief longer than 8,000 chars never downgrades.
-
-**Verdict policy.** Pure and fail-safe: complexity ≤ 4 (the documented cheap
-threshold — the lower third of the offered scale, deliberately conservative
-because a wrong `cheap` costs task quality while a wrong `main` only costs
-tokens) AND no rail tripped → `cheap`; anything else — including every
-unsure, malformed, refused or timed-out classification — → `main`. The main
-model is never downgraded by uncertainty.
-
-**Shadow contract.** In this phase the verdict NEVER changes the dispatched
-model. The record (`point: 'J3'`, `mode: 'shadow'`, `effect: 'none'`, reason
-tokens like `esc-cheap-c2`, `esc-main-c7`, `esc-main-c-na`, `skip-timeout`)
-is the whole effect. The activation mechanism — set the per-agent override
-for the delegate BEFORE dispatch through the existing model-override
-mechanism (`v2-model-overrides`), restore the previous model after — exists
-in `jev-escalation.ts` (`applyEscalationOverride` / `clearEscalationOverride`)
-but the shadow observer has no path to it; the plugin wiring carries no
-reference to it (asserted structurally by the contract test). The mechanism
-is proved by direct test exercise only: a cheap override resolves to the
-documented cheap model (`opencode/mimo-v2.6-flash`, a supported chat model
-validated by the same capability table the override mechanism uses — decision
-models are not chat models and are never escalation targets, and the host
-catalog is never consulted), and clears to the exact previous model. The
-parent model is never touched by any of this: escalation applies only to
-delegate dispatches, explicitly.
-
-**No delay.** Fired without awaiting the hook; self-bounded at 2s
-(AbortController); on timeout records `skip-timeout`. In an active phase the
-same deadline is the dispatch rule: a classification still in flight when the
-dispatch resolves the model is `main` — dispatch is never delayed. Exactly
-one call per dispatch: no retry, no queue.
-
-**Activation prerequisites.** This phase measures only. Before anything
-activates: a measured baseline scorecard from replayed synthetic scenarios
-(the offline harness `tests/pantheon/jev-escalation.test.ts` proves the
-plumbing and the rails; it does NOT measure model quality — the request
-carries structural fields only, so the live classifier's accuracy against
-real Briefs is unknown until replayed with consented live replies), the
-shadow-record distribution reviewed, and the activation itself is a
-separately reviewed change. A quiet log proves nothing — the brontes gate this
-series adopts.
 
 ## J4 output quality scoring (advisory, on demand)
 

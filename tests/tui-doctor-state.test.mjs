@@ -105,7 +105,7 @@ describe('overrides health (K)', () => {
 
   it('clean when every id is known', () => {
     const health = classifyOverridesHealth({
-      global: { 'gate-j1-risk-gate': { action: 'disable' } },
+      global: { 'gate-context-pruner': { action: 'disable' } },
       project: {},
       corruptGlobal: false,
     })

@@ -1,48 +1,22 @@
-# Exemplo: SaaS Performance Dashboard
+# Example: metrics dashboard
 
-Este projeto demonstra uma aplicação web fullstack moderna construída utilizando a orquestração multi-agente do **Pantheon** no OpenCode.
-
----
-
-## 🏛️ Papéis dos Agentes Neste Projeto
-
-Cada parte deste repositório foi produzida e validada pelo especialista correspondente do Pantheon:
-
-* **⚡ @zeus:** Coordenou as etapas e mediou as decisões de negócio.
-* **🏛️ @athena:** Desenhou a arquitetura do plano Deepwork em `.pantheon/deepwork/PLAN_001_metrics-dashboard/`.
-* **✉️ @brontes:** Implementou o servidor HTTP (`src/server/index.mjs`), o serviço de streaming de CSV (`src/server/metrics.mjs`) e a suíte de testes automatizados (`tests/metrics-api.test.mjs`).
-* **🎨 @aphrodite:** Criou o componente React acessível (`src/client/MetricsDashboard.jsx`) com Tailwind CSS e conformidade WCAG AA.
-* **⚖️ @themis:** Conduziu a auditoria de qualidade e segurança emitindo o veredicto `PASS`.
-
----
-
-## 🚀 Como Executar
-
-### 1. Rodar os Testes Automatizados (TDD)
+A small web project with a server, a React screen and tests. The wiki uses it in [A whole project](https://github.com/ils15/pantheon-opencode/blob/main/docs/start/first-project.md).
 
 ```bash
-node --test tests/metrics-api.test.mjs
-```
-
-### 2. Iniciar o Servidor
-
-```bash
+npm test
 npm start
 ```
 
-O servidor iniciará em `http://localhost:3000`.
+The tests and the server need nothing installed. `npm start` opens `http://localhost:3000`:
 
-### 3. Endpoints Disponíveis
+| Address | What it returns |
+|---|---|
+| `/api/health` | Whether the server is up |
+| `/api/metrics` | The metrics, in JSON |
+| `/api/metrics/export` | The same metrics, as a CSV file |
 
-* `GET /api/health` — Checagem de integridade do serviço.
-* `GET /api/metrics` — Retorna snapshot das métricas em JSON.
-* `GET /api/metrics/export` — Gera download em streaming do relatório consolidado em CSV.
+`src/client/MetricsDashboard.jsx` is the screen. It has no build step of its own.
 
----
+## A plan to look at
 
-## 📜 Plano Canônico Deepwork
-
-Veja a especificação técnica e o grafo de execução em:
-* [PLAN.md](.pantheon/deepwork/PLAN_001_metrics-dashboard/PLAN.md) — Projeção legível com diagrama Mermaid.
-* [plan.json](.pantheon/deepwork/PLAN_001_metrics-dashboard/plan.json) — Estado canônico em JSON.
-* [journal.ndjson](.pantheon/deepwork/PLAN_001_metrics-dashboard/journal.ndjson) — Histórico de eventos append-only.
+[`.pantheon/deepwork/PLAN_001_metrics-dashboard/`](.pantheon/deepwork/PLAN_001_metrics-dashboard/) shows what a Deepwork plan looks like on disk: `plan.json` is the plan, `PLAN.md` is the same plan to read, and `journal.ndjson` is its history.

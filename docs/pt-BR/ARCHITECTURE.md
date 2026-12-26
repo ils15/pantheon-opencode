@@ -69,8 +69,8 @@ O plugin é registrado sob a chave plural `plugins` (via
 `src/plugin/index.js` é compilado a partir de `src/plugin.ts` e registra as
 ferramentas nativas em TypeScript (`src/pantheon/`), dispensando runtime Python:
 
-- **Edição, custo e roteamento:** `hashline_edit`, `pantheon_cost`
-  e `pantheon_local_decision` (somente Zeus).
+- **Edição, custo e roteamento:** `hashline_edit` e
+  `pantheon_cost`.
 - **Memória FTS5 e checkpoints (`native-memory-tools.ts`, compartilhado
   entre worktrees Git):** `memory_store`, `memory_recall`, `memory_search`,
   `memory_forget`, `memory_stats`, `context_save` e `context_get`.
@@ -116,7 +116,7 @@ O Pantheon não distribui instalador e não faz geração em runtime: o pacote �
 - A migração única de legados inspeciona os diretórios de configuração e remove sobras do Pantheon que consegue identificar: entrada singular `plugin`, entradas MCP Python antigas, diretórios copiados da TUI e arquivos copiados de agentes/comandos/skills da instalação por cópia aposentada. Ela nunca escreve agentes, skills ou entradas MCP.
 - Entradas de plugins e MCPs de terceiros são estritamente preservadas e nunca convertidas.
 
-O pacote expõe o plugin como a exportação importável `pantheon-opencode/plugin`; o subcaminho `pantheon-opencode/local-decision-router` é a fonte TypeScript do roteador de decisões. Não há exportação de ponte e não há segundo contrato: o plugin opera de forma independente com degradação graciosa.
+O pacote expõe o plugin como a exportação importável `pantheon-opencode/plugin`. Não há exportação de ponte e não há segundo contrato: o plugin opera de forma independente com degradação graciosa.
 
 ---
 
@@ -134,17 +134,7 @@ Elas não são sincronizadas automaticamente. A disponibilidade das ferramentas 
 
 ## Servidores MCP (Pontos de Entrada)
 
-Cinco servidores locais stdio em Python acompanham o pacote. Cada ponto de entrada é um script real, não um `server.py` compartilhado:
-
-| Servidor | Ponto de Entrada | Ferramentas | Recursos |
-|---|---|---|---|
-| `pantheon-resources` | `scripts/mcp_resources.py` | — | 4 estáticos + 6 templates |
-| `pantheon-code-mode` | `scripts/code_mode.py` | 2 | 1 estático + 1 template |
-| `pantheon-memory` | `scripts/memory_mcp.py` | 9 | — |
-| `pantheon-persistence` | `scripts/mcp_persistence.py` | 6 | — |
-| `pantheon-vision` | `src/mcp/pantheon_vision.py` | 3 | — |
-
-Os pontos de entrada foram renomeados para longe do token compartilhado `*_server.py`; o mapa de nome antigo → atual é `MCP_ENTRYPOINT_RENAMES` em `scripts/install/config-migration.mjs`. O Pantheon **não** registra esses servidores: nenhum código do plugin escreve configuração `mcp` e o antigo helper `install-mcp.mjs` não existe mais, então o registro é manual. Configuração, allowlists e o caminho manual estão em [Servidores MCP](../MCP.md).
+O pacote traz um único servidor em Node, `src/mcp/pantheon-mcp-server.mjs`. O argumento `--server` escolhe o que ele oferece: `pantheon-resources`, `pantheon-code-mode`, `pantheon-memory`, `pantheon-persistence`, `pantheon-vision` ou `all`. O Pantheon **não** o registra: adicione-o à sua configuração `mcp` se quiser usá-lo. A configuração e as allowlists estão em [Servidores MCP](MCP.md).
 
 ---
 

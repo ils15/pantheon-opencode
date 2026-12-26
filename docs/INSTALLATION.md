@@ -50,7 +50,6 @@ bash scripts/test-opencode-sandbox.sh --prepare && bash scripts/test-opencode-sa
 |---|---|---|
 | **OpenCode** | `2.x` | The host that loads the plugin. OpenCode 1.x is not supported. |
 | **Node.js** | `>=26.3.0` | The plugin bundle, its tooling, and the TUI run on Node. Declared in `package.json` (`engines.node`) and enforced by `scripts/node-engine-policy.mjs`. |
-| **Python** | `3.11+` *(optional)* | The legacy Python stdio MCP servers. Nothing registers them for you — see [MCP](MCP.md). |
 | **Git** | any recent *(optional)* | TUI git state and worktree workflows. |
 
 - **Known broken:** OpenCode 2.0.22 does not expose `ctx.permission.assert`. The
@@ -129,7 +128,7 @@ no CLI flags to remember: every surface below is a slash command.
 
 | Surface | What it does |
 |---|---|
-| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **J1 Safety**, **Updates**, **Changelog**, **Doctor**, **About**. The J1 tab is status-only (mode/threshold are env-configured and read at startup); Autonomy also lists read-only schedules. |
+| `/pantheon-settings` | The configuration panel: **Gates**, **Decision**, **Preset**, **TUI**, **Autonomy**, **Updates**, **Changelog**, **Doctor**, **About**. Autonomy also lists read-only schedules. |
 | `/pantheon-vision` | Vision mode, vision model, and tool fallback (see below). |
 | `/pantheon-audit` | Three-layer audit: heuristic scan → Themis deep review → OWASP Top 10. |
 | `/pantheon-optimize` | Archives or cleans completed deepwork sessions, prunes stale logs, and consolidates duplicate memory entries. |
@@ -160,20 +159,18 @@ check, resolved target and origin, then the model picker. It writes
 Resolution order for the effective model is env `PANTHEON_VISION_MODEL` → config
 `visionModel` → active preset `vision.model` → automatic discovery in the host
 catalog → built-in default; `PANTHEON_VISION_MODE` overrides the config `mode`.
-Model precedence, the degradation chain (native model → vision MCP server → local
-extraction), and credential rules are in [MCP](MCP.md#pantheon-vision).
+Credential rules are in [Vision](guides/vision.md#4-configuring-your-vision-model).
 
 ### Decision routing (Jev)
 
 The Zeus-only `pantheon_jev_decide` advisory tool registers automatically on
-hosts that expose the native Decisions API, and does nothing until you configure
-the user-level decision route. That configuration is a JSON file at
+hosts that expose the native Decisions API, and does nothing until you pick a model
+in `/pantheon-settings` → **Decision**. Your choice is a JSON file at
 `$XDG_CONFIG_HOME/pantheon/decision-router.json` (default
 `~/.config/pantheon/decision-router.json`), written with mode `0600`, plus the
 SQLite admission ledger at `$XDG_STATE_HOME/pantheon/decision-budget.sqlite`.
 
 The store contract, the gate chain, and the provider candidates are in
-[Local decision router](reference/local-decision-router.md) and
 [Native Decisions](reference/native-decisions.md). Performance tuning (hook
 costs, prompt budget, model tiers) is in [Performance](reference/performance.md).
 
@@ -395,6 +392,4 @@ unrelated work. The number is a baseline to improve against, not a gate.
 
 What it does **not** cover: `test:ts` runs one `tsx` process per file, with no
 `node --test` runner, so the TypeScript sources under `src/` are entirely
-unmeasured by this command; `test:ci` is pytest and reports no JavaScript
-coverage at all. Python coverage additionally requires `pytest-cov`, which is not
-declared in any requirements file.
+unmeasured by this command.

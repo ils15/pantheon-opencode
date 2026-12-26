@@ -12,7 +12,6 @@ Ensure your environment satisfies the following requirements:
 
 1. **OpenCode:** Version 2.x installed (native OpenCode 2.x host support).
 2. **Node.js:** Version `>=26.3.0` (required for Pantheon's tooling and TUI).
-3. **Python (Optional / Legacy):** Version `3.11+` only if you opt into legacy Python MCP servers (all core Pantheon tools run natively in TypeScript/Node).
 
 ---
 
@@ -73,7 +72,6 @@ opencode
 | **Documents** | Plans, reports and architecture decisions (ADR). |
 | **Subagent** | An agent opened for one task. |
 | **Worktree** | A separate copy of the repository, so parallel agents do not collide. |
-| **Risk Filter (J1)** | A check that logs, warns about or blocks risky actions. |
 
 The [glossary](reference/glossary.md) has the complete list.
 

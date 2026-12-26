@@ -59,12 +59,7 @@ test('shared builders still carry the autonomy schedules group and about command
 
     const about = buildAboutTab('2.8.1', { workspaceDir: tmp, nodeVersion: '26.0.0' })
     const aboutRows = about.groups.flatMap((g) => g.rows.map((r) => r.id))
-    for (const id of [
-      'about.commands',
-      'about.workflows',
-      'about.autosuggest',
-      'about.commands.counter',
-    ]) {
+    for (const id of ['about.commands', 'about.workflows', 'about.commands.counter']) {
       assert.ok(aboutRows.includes(id), `missing ${id}`)
     }
     assert.ok(buildMemorySectionLines(tmp, { isPt: false }).length > 0)

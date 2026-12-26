@@ -38,14 +38,12 @@ import { fileURLToPath } from 'node:url'
 import { load as loadYaml } from 'js-yaml'
 import {
   DECISION_ROUTER_MODELS,
-  DECISION_TYPES,
   readUserDecisionRouterConfig,
   type UserDecisionRouterConfig,
   updateUserDecisionRouterConfig,
   writeUserDecisionRouterConfig,
 } from '../../scripts/install/decision-router-config.mjs'
 import { type EffectiveOverrides, parseOverridesFile } from './behavior-overrides.ts'
-import { readJTelemetrySummary } from './j-telemetry-file.ts'
 import {
   openLocalDecisionBudgetLedger,
   resolveLocalDecisionBudgetDbPath,
@@ -58,7 +56,6 @@ export const GUI_SETTINGS_SECTIONS = Object.freeze([
   'presets',
   'tui',
   'autonomy',
-  'j1',
   'updates',
   'changelog',
   'doctor',
@@ -74,10 +71,6 @@ const WRITABLE_SECTIONS = new Set([
   'updates',
 ])
 
-const J1_FLAG_ENV = 'PANTHEON_J1_RISK_SCORE'
-const J1_THRESHOLD_ENV = 'PANTHEON_J1_ENFORCE_THRESHOLD'
-const J1_THRESHOLD_DEFAULT = 0.8
-const J1_FLAG_ON = new Set(['1', 'on', 'true', 'shadow'])
 const FLAG_ON = new Set(['1', 'true', 'on', 'yes'])
 const CREDENTIAL_ENV_VARS = Object.freeze(['OPENROUTER_API_KEY'] as const)
 const DECISION_PATCH_KEYS = new Set([
@@ -85,7 +78,6 @@ const DECISION_PATCH_KEYS = new Set([
   'egress_consent',
   'selection',
   'enabled_candidates',
-  'routes',
 ])
 
 const MICROS_PER_USD = 1_000_000
@@ -117,7 +109,7 @@ const TUI_ALLOWED_KEYS = new Set([
   'showFooter',
 ])
 
-const AUTONOMY_ALLOWED_KEYS = new Set(['monthlyCapUsd', 'perCallCapUsd', 'dailyCapUsd'])
+const AUTONOMY_ALLOWED_KEYS = new Set(['monthlyCapUsd', 'perCallCapUsd'])
 const UPDATES_ALLOWED_KEYS = new Set(['channel', 'action', 'confirm'])
 const UPDATE_CHANNELS = new Set(['stable', 'beta'])
 const UPDATE_ACTIONS = new Set(['scan', 'clean', 'purge'])
@@ -166,12 +158,6 @@ const CANONICAL_COMMANDS = Object.freeze([
   '/pantheon-vision',
 ])
 
-const DECISION_LADDER = Object.freeze([
-  'decide-solo (local heuristic)',
-  'jev (advisory / gated remote model)',
-  'human (explicit approval checkpoint)',
-])
-
 const PACKAGE_ROOT = dirname(dirname(dirname(fileURLToPath(import.meta.url))))
 
 const PACKAGE_VERSION = (() => {
@@ -184,7 +170,6 @@ const PACKAGE_VERSION = (() => {
   }
 })()
 
-export type J1GateMode = 'off' | 'shadow' | 'warn' | 'enforce'
 export type CredentialState = 'SET' | 'MISSING'
 export type GateScope = 'project' | 'global'
 export type UpdateChannel = 'stable' | 'beta'
@@ -201,9 +186,8 @@ export interface GuiBehaviorEntry {
 
 export interface GuiPresetDetail {
   readonly name: string
-  readonly description: string | null
-  readonly summary: string | null
-  readonly models: Readonly<Record<string, string>>
+  /** The model that reads images under this profile. */
+  readonly vision: string | null
 }
 
 export interface GuiTuiPrefs {
@@ -227,6 +211,8 @@ export interface GuiScheduleSummary {
     readonly id: string
     readonly name: string
     readonly enabled: boolean
+    /** OpenCode runs it; an entry without this runs nowhere. */
+    readonly hostOwned: boolean
     readonly schedule: string
   }>
 }
@@ -284,9 +270,7 @@ export interface GuiSettingsSnapshot {
     readonly egressConsent: boolean
     readonly selection: UserDecisionRouterConfig['selection']
     readonly enabledCandidates: UserDecisionRouterConfig['enabled_candidates']
-    readonly routes: UserDecisionRouterConfig['routes']
     readonly curatedModels: Readonly<Record<string, readonly string[]>>
-    readonly decisionTypes: readonly string[]
     readonly credentials: Readonly<Record<string, CredentialState>>
   }
   readonly presets: {
@@ -297,7 +281,6 @@ export interface GuiSettingsSnapshot {
   }
   readonly tui: GuiTuiPrefs
   readonly autonomy: {
-    readonly dailyCapUsd: number | null
     readonly monthlyCapUsd: number | null
     readonly perCallCapUsd: number | null
     readonly spentTodayUsd: number | null
@@ -305,26 +288,6 @@ export interface GuiSettingsSnapshot {
     readonly ledgerStatus: 'ok' | 'missing' | 'unreadable' | 'unsafe'
     readonly budgetDbPath: string
     readonly schedules: GuiScheduleSummary
-    readonly decisionLadder: readonly string[]
-  }
-  readonly j1: {
-    readonly mode: J1GateMode
-    readonly threshold: number
-    readonly envVar: string
-    readonly thresholdEnvVar: string
-    readonly readOnly: true
-    readonly gateState: {
-      readonly active: boolean
-      readonly mode: J1GateMode
-      readonly telemetry: {
-        readonly total: number
-        readonly blocks: number
-        readonly warns: number
-        readonly shadows: number
-        readonly avgLatencyMs: number | null
-        readonly totalCostUsd: number | null
-      }
-    }
   }
   readonly updates: {
     readonly currentVersion: string
@@ -479,17 +442,8 @@ function readRoutingCatalog(routingPath: string): {
         if (name.length === 0) continue
         presets.push(name)
         const def = isPlainRecord(rawValue) ? rawValue : {}
-        const description = typeof def.description === 'string' ? def.description : null
-        const summary = typeof def.summary === 'string' ? def.summary : description
-        const models: Record<string, string> = {}
-        if (isPlainRecord(def.agents)) {
-          for (const [agentName, agentDef] of Object.entries(def.agents)) {
-            if (isPlainRecord(agentDef) && typeof agentDef.model === 'string') {
-              models[agentName] = agentDef.model
-            }
-          }
-        }
-        presetDetails.push({ name, description, summary, models })
+        const vision = isPlainRecord(def.vision) ? def.vision.model : undefined
+        presetDetails.push({ name, vision: typeof vision === 'string' ? vision : null })
       }
     }
     const activePreset =
@@ -631,19 +585,20 @@ function readSchedulesSummary(workspaceDir: string): GuiScheduleSummary {
         ? parsed.schedules
         : null
     if (rawList === null) return { status: 'corrupt', total: 0, items: [] }
-    const items: Array<{ id: string; name: string; enabled: boolean; schedule: string }> = []
+    const items: Array<GuiScheduleSummary['items'][number]> = []
     for (const entry of rawList.slice(0, MAX_SCHEDULES_SUMMARY)) {
       if (!isPlainRecord(entry)) continue
       const id = typeof entry.id === 'string' ? entry.id : ''
       const name = typeof entry.name === 'string' ? entry.name : id
-      const enabled = entry.enabled === true
+      const enabled = entry.enabled !== false
+      const hostOwned = typeof entry.hostAutomationId === 'string' && entry.hostAutomationId !== ''
       const schedule =
         typeof entry.cron === 'string'
           ? entry.cron
           : typeof entry.schedule === 'string'
             ? entry.schedule
             : ''
-      items.push({ id, name, enabled, schedule })
+      items.push({ id, name, enabled, hostOwned, schedule })
     }
     return { status: 'ok', total: rawList.length, items }
   } catch {
@@ -652,7 +607,6 @@ function readSchedulesSummary(workspaceDir: string): GuiScheduleSummary {
 }
 
 export interface BudgetSnapshotRead {
-  readonly dailyCapUsd: number | null
   readonly monthlyCapUsd: number | null
   readonly perCallCapUsd: number | null
   readonly spentTodayUsd: number | null
@@ -671,7 +625,6 @@ export function readBudgetLedgerSnapshot(
     const info = lstatSync(dbPath)
     if (!info.isFile() || info.isSymbolicLink()) {
       return {
-        dailyCapUsd: null,
         monthlyCapUsd: null,
         perCallCapUsd: null,
         spentTodayUsd: null,
@@ -682,7 +635,6 @@ export function readBudgetLedgerSnapshot(
     }
   } catch {
     return {
-      dailyCapUsd: null,
       monthlyCapUsd: null,
       perCallCapUsd: null,
       spentTodayUsd: null,
@@ -741,7 +693,6 @@ export function readBudgetLedgerSnapshot(
     }
 
     return {
-      dailyCapUsd: null,
       monthlyCapUsd,
       perCallCapUsd,
       spentTodayUsd,
@@ -751,7 +702,6 @@ export function readBudgetLedgerSnapshot(
     }
   } catch {
     return {
-      dailyCapUsd: null,
       monthlyCapUsd: null,
       perCallCapUsd: null,
       spentTodayUsd: null,
@@ -919,41 +869,6 @@ function readSemanticMemoryStatus(
   return { enabled, consent, provider, model, dims, status }
 }
 
-function readJ1Status(
-  workspaceDir: string,
-  env: Readonly<Record<string, string | undefined>>,
-): GuiSettingsSnapshot['j1'] {
-  const raw = (env[J1_FLAG_ENV] ?? '').trim().toLowerCase()
-  const mode: J1GateMode =
-    raw === 'enforce' ? 'enforce' : raw === 'warn' ? 'warn' : J1_FLAG_ON.has(raw) ? 'shadow' : 'off'
-  const thresholdRaw = (env[J1_THRESHOLD_ENV] ?? '').trim()
-  const parsedThreshold = thresholdRaw === '' ? NaN : Number(thresholdRaw)
-  const threshold =
-    Number.isFinite(parsedThreshold) && parsedThreshold >= 0 && parsedThreshold <= 1
-      ? parsedThreshold
-      : J1_THRESHOLD_DEFAULT
-  const telemetry = readJTelemetrySummary(workspaceDir)
-  return {
-    mode,
-    threshold,
-    envVar: J1_FLAG_ENV,
-    thresholdEnvVar: J1_THRESHOLD_ENV,
-    readOnly: true,
-    gateState: {
-      active: mode !== 'off',
-      mode,
-      telemetry: {
-        total: telemetry.total,
-        blocks: telemetry.blocks,
-        warns: telemetry.warns,
-        shadows: telemetry.shadows,
-        avgLatencyMs: telemetry.avgLatencyMs,
-        totalCostUsd: telemetry.totalCostUsd,
-      },
-    },
-  }
-}
-
 function readCredentialStates(
   env: Readonly<Record<string, string | undefined>>,
 ): Readonly<Record<string, CredentialState>> {
@@ -1027,7 +942,7 @@ function buildDoctorChecks(
   return checks
 }
 
-/** Build the sanitized, secret-free 10-section settings snapshot for the Desktop GUI. */
+/** Build the sanitized, secret-free settings snapshot for the Desktop GUI. */
 export function readGuiSettingsSnapshot(
   options: GuiSettingsIoOptions,
   lastActionResult?: GuiUpdateActionResult,
@@ -1048,7 +963,6 @@ export function readGuiSettingsSnapshot(
   const tui = readTuiPrefsFromDisk(env)
   const budget = readBudgetLedgerSnapshot(env)
   const schedules = readSchedulesSummary(options.workspaceDir)
-  const j1 = readJ1Status(options.workspaceDir, env)
   const legacyItems = scanLegacyItems(options.workspaceDir, env)
   const legacyTotalBytes = legacyItems.reduce((sum, item) => sum + item.sizeBytes, 0)
   const legacyGlobalCount = legacyItems.filter((item) => item.scope === 'global').length
@@ -1091,11 +1005,9 @@ export function readGuiSettingsSnapshot(
       egressConsent: decision.egress_consent,
       selection: decision.selection,
       enabledCandidates: decision.enabled_candidates,
-      routes: decision.routes,
       curatedModels: Object.fromEntries(
         Object.entries(DECISION_ROUTER_MODELS).map(([provider, models]) => [provider, [...models]]),
       ),
-      decisionTypes: [...DECISION_TYPES],
       credentials: readCredentialStates(env),
     },
     presets: {
@@ -1108,9 +1020,7 @@ export function readGuiSettingsSnapshot(
     autonomy: {
       ...budget,
       schedules,
-      decisionLadder: [...DECISION_LADDER],
     },
-    j1,
     updates: {
       currentVersion: PACKAGE_VERSION,
       channel,
@@ -1529,7 +1439,7 @@ export function applyGuiSettingsPatch(
       const dbPath = resolveLocalDecisionBudgetDbPath(env)
       const ledger = openLocalDecisionBudgetLedger({ dbPath })
       try {
-        ledger.configureUserCaps({ monthlyCapMicros, perDecisionCapMicros })
+        ledger.configureLimit({ monthlyCapMicros, perDecisionCapMicros })
       } finally {
         ledger.close()
       }

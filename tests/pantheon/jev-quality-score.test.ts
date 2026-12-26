@@ -1,14 +1,14 @@
 /**
- * Focused offline tests for the J4 output-quality scoring surface (advisory,
- * on demand — the jev-dsh-decision pattern).
+ * Focused offline tests for the output-quality scoring surface (advisory, on
+ * demand).
  *
- * J4 adds `mode: "review"` to the Zeus-only `pantheon_jev_decide` tool: after
+ * `mode: "review"` of the Zeus-only `pantheon_jev_decide` tool: after
  * a delegation completes, Zeus can spend ONE typed native Jev round-trip to
  * get a quality score (rubric against named criteria) plus a needs-review
- * predicate for a delegated result. The verdict is ADVISORY telemetry plus a
+ * predicate for a delegated result. The verdict is ADVISORY, a
  * returned flag: it never blocks, retries, or alters the result.
  *
- * Sanitization contract (J1/J3 discipline, one step stricter): the result
+ * Sanitization contract : the result
  * itself NEVER leaves the machine — there is no content field in the request
  * at all. Only shape metrics (output chars, task duration), the result kind
  * and the delegate id cross the boundary, and the criteria are the ONLY free
@@ -25,7 +25,6 @@ import {
   DECISION_ROUTER_MODELS,
   writeUserDecisionRouterConfig,
 } from '../../scripts/install/decision-router-config.mjs'
-import { createTelemetrySink, sanitizeTelemetry } from '../../src/pantheon/decision-telemetry.ts'
 import type { V2JevDecisionRuntime } from '../../src/pantheon/jev-decision-tool.ts'
 import {
   createV2JevDecisionDefinition,
@@ -33,19 +32,17 @@ import {
 } from '../../src/pantheon/jev-decision-tool.ts'
 import {
   buildQualityScoreRequest,
-  encodeQualityScoreReason,
   evaluateQualityScoreDecision,
-  J4_CRITERIA_MAX_LENGTH,
-  J4_MAX_CRITERIA,
-  J4_MIN_CRITERIA,
-  J4_QUALITY_LEVEL_COUNT,
-  J4_QUALITY_SCORE_POINT,
-  J4_QUALITY_SCORE_STATE_MAX_LENGTH,
-  J4_REVIEW_THRESHOLD,
   prepareJevReviewRequest,
   QUALITY_QUESTION_NAME,
   qualityVerdict,
+  REVIEW_CRITERIA_MAX_LENGTH,
+  REVIEW_MAX_CRITERIA,
+  REVIEW_MIN_CRITERIA,
+  REVIEW_QUALITY_LEVEL_COUNT,
+  REVIEW_QUALITY_SCORE_STATE_MAX_LENGTH,
   REVIEW_QUESTION_NAME,
+  REVIEW_THRESHOLD,
 } from '../../src/pantheon/jev-quality-score.ts'
 import {
   openLocalDecisionBudgetLedger,
@@ -72,12 +69,8 @@ async function checkAsync(name: string, fn: () => Promise<void>): Promise<void> 
   void name
 }
 
-/** The telemetry reason token charset (mirrors decision-telemetry). */
-const TOKEN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/
-
 const ROUTE: ResolvedNativeDecisionRoute = Object.freeze({
   model: Object.freeze({ providerID: 'opencode', id: 'jev-1.13' }),
-  kind: 'opencode-console-jev',
   billing: 'OpenCode Console',
 })
 
@@ -98,7 +91,6 @@ function reviewInput(overrides: Record<string, unknown> = {}): Record<string, un
 // ─── Constants ───────────────────────────────────────────────────────────
 
 function testConstants(): void {
-  assert.equal(J4_QUALITY_SCORE_POINT, 'J4')
   assert.equal(QUALITY_QUESTION_NAME, 'quality')
   assert.equal(
     REVIEW_QUESTION_NAME,
@@ -107,12 +99,12 @@ function testConstants(): void {
   )
   // DSH hard caps, mirrored: at most 4 criteria per request, each a bounded
   // instruction string, and the quality rubric spans the full 2..10 bound.
-  assert.equal(J4_MAX_CRITERIA, 4)
-  assert.equal(J4_MIN_CRITERIA, 1)
-  assert.equal(J4_CRITERIA_MAX_LENGTH, 120)
-  assert.equal(J4_QUALITY_LEVEL_COUNT, 9, 'the 2..10 rubric bound is 9 levels')
-  assert.equal(J4_REVIEW_THRESHOLD, 0.5)
-  assert.equal(J4_QUALITY_SCORE_STATE_MAX_LENGTH, 512)
+  assert.equal(REVIEW_MAX_CRITERIA, 4)
+  assert.equal(REVIEW_MIN_CRITERIA, 1)
+  assert.equal(REVIEW_CRITERIA_MAX_LENGTH, 120)
+  assert.equal(REVIEW_QUALITY_LEVEL_COUNT, 9, 'the 2..10 rubric bound is 9 levels')
+  assert.equal(REVIEW_THRESHOLD, 0.5)
+  assert.equal(REVIEW_QUALITY_SCORE_STATE_MAX_LENGTH, 512)
 }
 
 // ─── Request building: bounded shape ─────────────────────────────────────
@@ -171,7 +163,7 @@ function testBuildRequestExactTemplate(): void {
       'The result content never leaves this machine; the criteria are listed in the quality ' +
       'question; judge from the structural fields and the criteria alone.',
   )
-  assert.ok((state?.length ?? 0) <= J4_QUALITY_SCORE_STATE_MAX_LENGTH, 'the state is bounded')
+  assert.ok((state?.length ?? 0) <= REVIEW_QUALITY_SCORE_STATE_MAX_LENGTH, 'the state is bounded')
 }
 
 // ─── Criteria bounds (the DSH caps, mirrored) ────────────────────────────
@@ -251,11 +243,11 @@ function testCriteriaBounds(): void {
   })
   // Per-item length: 120 chars in, 121 out.
   assert.ok(
-    buildQualityScoreRequest({ ...base, criteria: ['x'.repeat(J4_CRITERIA_MAX_LENGTH)] }).ok,
+    buildQualityScoreRequest({ ...base, criteria: ['x'.repeat(REVIEW_CRITERIA_MAX_LENGTH)] }).ok,
   )
   const long = buildQualityScoreRequest({
     ...base,
-    criteria: ['x'.repeat(J4_CRITERIA_MAX_LENGTH + 1)],
+    criteria: ['x'.repeat(REVIEW_CRITERIA_MAX_LENGTH + 1)],
   })
   assert.equal(long.ok, false)
   if (!long.ok) {
@@ -495,7 +487,7 @@ function testEvaluateValid(): void {
       {
         answers: [
           { type: 'score', name: 'quality', score: 9 },
-          { type: 'predicate', name: 'needs_review', probability: J4_REVIEW_THRESHOLD },
+          { type: 'predicate', name: 'needs_review', probability: REVIEW_THRESHOLD },
         ],
       },
       request,
@@ -666,21 +658,6 @@ function testQualityVerdictSweep(): void {
   assert.equal(qualityVerdict({ quality: 2, needsReview: false }), 'recorded')
 }
 
-// ─── Reason encoding ─────────────────────────────────────────────────────
-
-function testReasonEncoding(): void {
-  assert.equal(encodeQualityScoreReason({ quality: 7, needsReview: true }), 'q-7-review-yes')
-  assert.equal(encodeQualityScoreReason({ quality: 2, needsReview: false }), 'q-2-review-no')
-  assert.equal(encodeQualityScoreReason({ quality: null, needsReview: null }), 'q-na-review-na')
-  assert.equal(encodeQualityScoreReason({ quality: 6.5, needsReview: true }), 'q-6.5-review-yes')
-  const hostileScores = [NaN, Infinity, -Infinity, -1, 1e21, 1e300, Number.MAX_VALUE]
-  for (const quality of hostileScores) {
-    const reason = encodeQualityScoreReason({ quality, needsReview: true })
-    assert.match(reason, TOKEN, String(quality))
-    assert.ok(reason.length <= 64)
-  }
-}
-
 // ─── Tool-surface preparer (the review mode) ─────────────────────────────
 
 function testPrepareJevReviewRequest(): void {
@@ -727,42 +704,6 @@ function testPrepareJevReviewRequest(): void {
   }
 }
 
-// ─── Telemetry sink compatibility ────────────────────────────────────────
-
-function testTelemetryAdmitsJ4(): void {
-  const flagged = sanitizeTelemetry({
-    point: J4_QUALITY_SCORE_POINT,
-    decision: 'flag-for-review',
-    effect: 'none',
-    reason: 'q-7-review-yes',
-    mode: 'shadow',
-  })
-  assert.equal(flagged.ok, true)
-  if (flagged.ok) {
-    assert.equal(flagged.event.point, 'J4')
-    assert.equal(flagged.event.effect, 'none')
-    assert.equal(flagged.event.mode, 'shadow')
-  }
-  const recorded = sanitizeTelemetry({
-    point: J4_QUALITY_SCORE_POINT,
-    decision: 'recorded',
-    effect: 'none',
-    reason: 'q-na-review-na',
-    mode: 'shadow',
-  })
-  assert.equal(recorded.ok, true)
-  // A sink round-trips a J4 record through the allowlist.
-  const sink = createTelemetrySink()
-  sink.emit({
-    point: J4_QUALITY_SCORE_POINT,
-    decision: 'recorded',
-    effect: 'none',
-    reason: 'q-2-review-no',
-    mode: 'shadow',
-  })
-  assert.equal(sink.size(), 1)
-}
-
 // ─── Tool round-trips (offline gate chain, sandboxed HOME) ───────────────
 
 const CURRENT_PERIOD = new Date().toISOString().slice(0, 7)
@@ -787,7 +728,6 @@ interface Stub {
   runtime: V2JevDecisionRuntime
   decideCalls: NativeDecisionRequest[]
   permissionRequests: Record<string, unknown>[]
-  records: Array<Record<string, unknown>>
 }
 
 function stubRuntime(
@@ -796,11 +736,9 @@ function stubRuntime(
 ): Stub {
   const decideCalls: NativeDecisionRequest[] = []
   const permissionRequests: Record<string, unknown>[] = []
-  const records: Array<Record<string, unknown>> = []
   return {
     decideCalls,
     permissionRequests,
-    records,
     runtime: {
       decide: async (request) => {
         decideCalls.push(request)
@@ -809,9 +747,6 @@ function stubRuntime(
       permissionAssert: async (request) => {
         permissionRequests.push(request)
         return undefined
-      },
-      shadowSink: (record) => {
-        records.push(record as Record<string, unknown>)
       },
       ...overrides,
     },
@@ -895,13 +830,6 @@ async function testToolReviewFlagRoundTrip(): Promise<void> {
     assert.equal(output.frozen, false, 'usage reconciled below the caps')
     assert.equal(stub.decideCalls.length, 1, 'exactly ONE decide call: one round-trip')
     assert.equal(stub.permissionRequests.length, 1, 'the permission kill-switch was asked')
-    // Telemetry: one observer-style record at J4 with the q-token.
-    assert.equal(stub.records.length, 1)
-    const record = stub.records[0] as Record<string, unknown>
-    assert.equal(record.point, 'J4')
-    assert.equal(record.decision, 'flag-for-review')
-    assert.equal(record.effect, 'none')
-    assert.equal(record.reason, 'q-6-review-yes')
   })
 }
 
@@ -921,8 +849,6 @@ async function testToolReviewRecordedPath(): Promise<void> {
     assert.equal(output.quality, 8)
     assert.equal(output.needsReview, false)
     assert.equal(output.verdict, 'recorded')
-    assert.equal(stub.records[0]?.decision, 'recorded')
-    assert.equal(stub.records[0]?.reason, 'q-8-review-no')
   })
 }
 
@@ -940,8 +866,6 @@ async function testToolReviewMalformedAdvice(): Promise<void> {
     assert.equal(output.needsReview, null)
     assert.equal(output.verdict, 'recorded')
     assert.deepEqual(output.missing, ['quality', 'needs_review'])
-    assert.equal(stub.records[0]?.decision, 'recorded')
-    assert.equal(stub.records[0]?.reason, 'q-na-review-na')
   })
 }
 
@@ -967,7 +891,6 @@ async function testToolReviewRefusalReply(): Promise<void> {
       answers.every((answer) => answer.type === 'error'),
       true,
     )
-    assert.equal(stub.records[0]?.reason, 'q-na-review-na')
   })
 }
 
@@ -986,7 +909,6 @@ async function testToolReviewZeusOnly(): Promise<void> {
     assert.equal(output.advisory, false)
     assert.equal(output.effect, 'none')
     assert.equal(stub.decideCalls.length, 0, 'a non-Zeus caller never spends the gate chain')
-    assert.equal(stub.records.length, 0, 'and never writes J4 telemetry')
   })
 }
 
@@ -1007,8 +929,6 @@ async function testToolReviewInputRefusal(): Promise<void> {
     })
     assert.equal(stub.decideCalls.length, 0)
     assert.equal(stub.permissionRequests.length, 0, 'no permission is asked for a malformed review')
-    assert.equal(stub.records[0]?.reason, 'skip-review-input-invalid')
-    assert.equal(stub.records[0]?.decision, 'unavailable')
     // Hostile criteria keep their precise code and their own skip token.
     const hostileStub = stubRuntime()
     const hostile = parseToolOutput(
@@ -1022,34 +942,27 @@ async function testToolReviewInputRefusal(): Promise<void> {
     assert.equal(hostile.advisory, false)
     assert.equal(hostile.effect, 'none')
     assert.equal(hostileStub.decideCalls.length, 0)
-    assert.equal(hostileStub.records[0]?.reason, 'skip-criteria-invalid')
   })
 }
 
-async function testToolReviewGateFailuresRecordSkips(): Promise<void> {
+async function testToolReviewGateFailuresRefuse(): Promise<void> {
   const paths = sandbox()
   await withSandbox(paths, async () => {
-    // Config disabled: the gate chain refuses and the review records the skip.
+    // Config disabled: the gate chain refuses before any call.
     writeEnabledConfig({ enabled: false })
     const disabledStub = stubRuntime()
     const disabled = parseToolOutput(
       await runJevDecision(reviewInput(), zeusContext(), disabledStub.runtime),
     )
     assert.deepEqual(disabled, { advisory: false, effect: 'none', reasonCode: 'DISABLED' })
-    assert.equal(disabledStub.records[0]?.reason, 'skip-config-disabled')
     assert.equal(disabledStub.decideCalls.length, 0)
 
     // Consent missing.
     writeEnabledConfig({ consent: false })
     const consentStub = stubRuntime()
     await runJevDecision(reviewInput(), zeusContext(), consentStub.runtime)
-    assert.equal(consentStub.records[0]?.reason, 'skip-consent-missing')
 
-    // Ledger denied (no caps confirmed).
     writeEnabledConfig()
-    const ledgerStub = stubRuntime()
-    await runJevDecision(reviewInput(), zeusContext(), ledgerStub.runtime)
-    assert.equal(ledgerStub.records[0]?.reason, 'skip-no-cap')
 
     // The host call throwing: refusal carries the sanitized error CLASS only.
     confirmCaps()
@@ -1070,7 +983,6 @@ async function testToolReviewGateFailuresRecordSkips(): Promise<void> {
       detail: 'RangeError',
     })
     assert.equal(decideAttempts, 1, 'exactly one attempt: never retried')
-    assert.equal(throwingStub.records[0]?.reason, 'skip-decision-call-failed')
 
     // Unreconciled usage fails closed.
     const unreconciledStub = stubRuntime({}, { answers: [], cost: 0 })
@@ -1082,7 +994,6 @@ async function testToolReviewGateFailuresRecordSkips(): Promise<void> {
       effect: 'none',
       reasonCode: 'USAGE_UNRECONCILED',
     })
-    assert.equal(unreconciledStub.records[0]?.reason, 'skip-usage-unreconciled')
   })
 }
 
@@ -1169,12 +1080,10 @@ check(
 check('evaluation: valid score and predicate answers yield the pair', testEvaluateValid)
 check('evaluation: malformed, missing and duplicate answers yield nulls', testEvaluateMalformed)
 check('verdict policy: needsReview alone flags; pure sweep', testQualityVerdictSweep)
-check('reason encoding: q-<n>-review-<yes|no|na> tokens for every evaluation', testReasonEncoding)
 check(
   'preparer: the review mode follows the preset contract, refuses content slots',
   testPrepareJevReviewRequest,
 )
-check('telemetry: the sink admits the J4 point under the same allowlist', testTelemetryAdmitsJ4)
 check('criteria: object form normalizes, hostile ids refuse', testCriteriaObjectFormAccepted)
 check('criteria: the beta.24 battery #10 PT payload builds', testBatteryCriteriaPtObjectForm)
 check(
@@ -1186,10 +1095,7 @@ await checkAsync(
   testToolReviewFlagRoundTrip,
 )
 await checkAsync('tool: recorded review round-trip', testToolReviewRecordedPath)
-await checkAsync(
-  'tool: malformed advice records q-na and never flags',
-  testToolReviewMalformedAdvice,
-)
+await checkAsync('tool: malformed advice never flags', testToolReviewMalformedAdvice)
 await checkAsync(
   'tool: refusal-shaped replies record q-na and surface error answers',
   testToolReviewRefusalReply,
@@ -1199,13 +1105,10 @@ await checkAsync(
   'tool: invalid review input refuses before any gate work',
   testToolReviewInputRefusal,
 )
-await checkAsync(
-  'tool: gate failures record their skip tokens',
-  testToolReviewGateFailuresRecordSkips,
-)
+await checkAsync('tool: every gate failure is a plain refusal', testToolReviewGateFailuresRefuse)
 await checkAsync(
   'tool: criteria are the only free text, and only in the question',
   testToolReviewNoContentLeak,
 )
 
-console.log(`J4 quality score: ${checks} checks passed`)
+console.log(`Quality score: ${checks} checks passed`)

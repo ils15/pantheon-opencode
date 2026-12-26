@@ -686,3 +686,52 @@ test('plan problems, order and hostile graph shapes render safely', () => {
     }),
   )
 })
+
+test('the window offers pause and stop only while there is work and the server can be asked', () => {
+  const asked = []
+  const actions = {
+    controlMission: (command) => asked.push(command),
+    askStop: (open) => asked.push(open),
+  }
+  const draw = (over = {}, mission = {}) => {
+    const { ui, nodes } = uiMock()
+    viewModule.renderCockpit(ui, viewMock, {
+      locale: 'en',
+      tab: 'team',
+      workers: [{ id: 'w1', status: 'busy', agent: 'brontes', title: 'api' }],
+      snapshotState: {
+        status: 'ok',
+        fetchedAt: Date.now(),
+        snapshot: { ...baseSnapshot(), mission },
+      },
+      bridge: { rpcReady: true },
+      actions,
+      ...over,
+    })
+    const buttons = Object.fromEntries(
+      nodes.filter((n) => n.type === 'button').map((n) => [n.args[0].key, n.args[0]]),
+    )
+    const said = nodes.filter((n) => n.type === 'text').map((n) => String(n.args[0]))
+    return { buttons, said }
+  }
+
+  const live = draw()
+  live.buttons['mission-pause'].onPress()
+  live.buttons['mission-stop'].onPress()
+  assert.deepEqual(asked, ['pause', true], 'stop asks first')
+  const confirm = draw({ confirmStop: true })
+  assert.ok(confirm.said.some((text) => text.startsWith('Stop everything? This stops 1 agent')))
+  confirm.buttons['mission-stop-confirm'].onPress()
+  assert.equal(asked.at(-1), 'stop')
+
+  const paused = draw({}, { paused: true })
+  assert.ok(paused.buttons['mission-resume'])
+  assert.equal(paused.buttons['mission-pause'], undefined)
+  assert.ok(paused.said.includes('Paused. No new agent starts; 1 still finishing a step.'))
+
+  assert.equal(draw({ bridge: { rpcReady: false } }).buttons['mission-stop'], undefined)
+  const idle = { ...baseSnapshot(), steps: [], mission: {} }
+  const quiet = draw({ workers: [], snapshotState: { status: 'ok', fetchedAt: 1, snapshot: idle } })
+  assert.equal(quiet.buttons['mission-pause'], undefined)
+  assert.equal(quiet.buttons['mission-stop'], undefined)
+})

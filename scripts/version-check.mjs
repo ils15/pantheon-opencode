@@ -13,7 +13,7 @@ import {
 
 // Kept as a public compatibility API. New code must use MANIFEST_INVENTORY.
 export const MANIFESTS = Object.freeze(
-  ['pyproject.toml', 'plugin.json', 'src/plugins/tui/package.json'].map((file) => {
+  ['plugin.json', 'src/plugins/tui/package.json'].map((file) => {
     const entry = VERSION_MANIFEST_INVENTORY.find((item) => item.file === file)
     return { name: file, file, kind: entry.kind }
   }),
@@ -30,11 +30,6 @@ const RELEASE_METADATA = Object.freeze(
 function readLegacyVersion(root, manifest) {
   const path = join(root, manifest.file)
   const text = readFileSync(path, 'utf8')
-  if (manifest.kind === 'toml') {
-    const match = text.match(/^version\s*=\s*"([^"]+)"/m)
-    if (!match) throw new Error(`${manifest.file} is missing version`)
-    return match[1]
-  }
   if (manifest.kind === 'cff') {
     const match = text.match(/^version:\s*([^\s#]+)\s*(?:#.*)?$/m)
     if (!match) throw new Error(`${manifest.file} is missing version`)

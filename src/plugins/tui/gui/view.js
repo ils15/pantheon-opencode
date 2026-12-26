@@ -53,6 +53,7 @@ const {
   renderAttention,
   headerStatus,
   renderHeader,
+  renderMission,
   renderTeam,
   renderBoard,
   renderWorkers,
@@ -61,13 +62,12 @@ const {
 } = require('./pages')
 
 const SETTINGS_TABS = Object.freeze([
-  { id: 'gates', en: 'Gates', pt: 'Gates' },
-  { id: 'decisionRouter', en: 'Decision Router', pt: 'Roteador de Decisão' },
-  { id: 'presets', en: 'Presets', pt: 'Presets' },
-  { id: 'tui', en: 'Visual (TUI/UI)', pt: 'Visual (TUI/UI)' },
-  { id: 'autonomy', en: 'Autonomy & Budgets', pt: 'Autonomia & Orçamento' },
-  { id: 'j1', en: 'J1 Risk Gate', pt: 'Gate de Risco J1' },
-  { id: 'updates', en: 'Updates & Cleanup', pt: 'Atualizações & Limpeza' },
+  { id: 'gates', en: 'Checks', pt: 'Portões' },
+  { id: 'decisionRouter', en: 'Decisions', pt: 'Decisões' },
+  { id: 'presets', en: 'Images', pt: 'Imagens' },
+  { id: 'tui', en: 'Look', pt: 'Visual' },
+  { id: 'autonomy', en: 'Autonomy', pt: 'Autonomia' },
+  { id: 'updates', en: 'Updates', pt: 'Atualizações' },
   { id: 'changelog', en: 'Changelog', pt: 'Novidades' },
   { id: 'doctor', en: 'Doctor', pt: 'Diagnóstico' },
   { id: 'about', en: 'About', pt: 'Sobre' },
@@ -75,18 +75,12 @@ const SETTINGS_TABS = Object.freeze([
 
 const SETTINGS_TAB_IDS = Object.freeze(SETTINGS_TABS.map((entry) => entry.id))
 
-const DECISION_TYPES = Object.freeze([
-  'J1',
-  'J2',
-  'J3',
-  'J4',
-  'classification',
-  'routing',
-  'ranking',
-  'verify',
-  'review',
-  'escalation',
-])
+/** Who receives the question, by provider id. */
+const DECISION_SERVICES = Object.freeze({
+  'openrouter-jev': 'OpenRouter',
+  'opencode-go-jev': 'OpenCode Go',
+  'opencode-console-jev': 'OpenCode',
+})
 
 const TUI_LAYOUT_OPTIONS = Object.freeze(['comfortable', 'compact'])
 
@@ -199,51 +193,27 @@ function renderCostsSummaryCard(ui, locale, state) {
     ? safeGet(settingsData, 'autonomy')
     : null
   const costs = isRenderableObject(safeGet(snapshot, 'costs')) ? safeGet(snapshot, 'costs') : null
-  const jTelemetry = isRenderableObject(safeGet(snapshot, 'jTelemetry'))
-    ? safeGet(snapshot, 'jTelemetry')
-    : null
 
   const todayUsd = safeGet(costs, 'todayUsd') ?? safeGet(autonomy, 'spentTodayUsd')
   const monthUsd = safeGet(costs, 'monthUsd') ?? safeGet(autonomy, 'spentMonthUsd')
-  const dailyCapUsd = safeGet(costs, 'dailyCapUsd') ?? safeGet(autonomy, 'dailyCapUsd')
   const monthlyCapUsd = safeGet(costs, 'monthlyCapUsd') ?? safeGet(autonomy, 'monthlyCapUsd')
   const perCallCapUsd = safeGet(costs, 'perCallCapUsd') ?? safeGet(autonomy, 'perCallCapUsd')
-  const jCostUsd = safeGet(jTelemetry, 'totalCostUsd')
-  const rawSource = asText(safeGet(costs, 'source'), '')
-  const sourceLabel =
-    rawSource === 'ledger'
-      ? tr(locale, 'ledger', 'ledger')
-      : tr(locale, 'unreported', 'não informado')
 
-  return card(ui, tr(locale, 'Costs & Budget Summary', 'Resumo de Custos & Orçamento'), [
+  return card(ui, tr(locale, 'Spending', 'Gastos'), [
     ui.row({ w: 'full', gap: 16, wrap: true }, [
       metric(ui, tr(locale, 'Today', 'Hoje'), formatUsdOrUnreported(todayUsd, locale)),
       metric(ui, tr(locale, 'Month', 'Mês'), formatUsdOrUnreported(monthUsd, locale)),
       metric(
         ui,
-        tr(locale, 'Daily cap', 'Limite diário'),
-        formatUsdOrUnreported(dailyCapUsd, locale),
-      ),
-      metric(
-        ui,
-        tr(locale, 'Monthly cap', 'Limite mensal'),
+        tr(locale, 'Monthly limit', 'Limite mensal'),
         formatUsdOrUnreported(monthlyCapUsd, locale),
       ),
       metric(
         ui,
-        tr(locale, 'Per-call cap', 'Limite por chamada'),
+        tr(locale, 'Limit per question', 'Limite por consulta'),
         formatUsdOrUnreported(perCallCapUsd, locale),
       ),
-      metric(
-        ui,
-        tr(locale, 'J-Telemetry cost', 'Custo J-Telemetry'),
-        formatUsdOrUnreported(jCostUsd, locale),
-      ),
     ]),
-    ui.text(
-      `${tr(locale, 'Source', 'Fonte')}: ${sourceLabel} · ${tr(locale, 'Values are never estimated or fabricated when unreported.', 'Valores nunca são estimados ou fabricados quando não informados.')}`,
-      { size: 11, color: 'text-weak', wrap: true },
-    ),
   ])
 }
 
@@ -263,8 +233,8 @@ function renderArtifacts(ui, view, state) {
         ui.text(
           tr(
             locale,
-            'Workspace read service is unavailable in this host, so plans/reports/ADRs cannot be listed. The reduced headless envelope does not carry artifacts.',
-            'O serviço de leitura do workspace não está disponível neste host, então planos/relatórios/ADRs não podem ser listados. O envelope headless reduzido não traz artefatos.',
+            'This version of OpenCode does not let this window read the project files, so documents cannot be listed.',
+            'Esta versão do OpenCode não deixa esta janela ler os arquivos do projeto, por isso não dá para listar os documentos.',
           ),
           { size: 12, color: 'text-weak', wrap: true },
         ),
@@ -422,7 +392,7 @@ function renderMemorySearchPanel(ui, view, state) {
   const status = asText(mem.status, 'idle')
   const error = asText(mem.error, '')
   const results = objectItems(mem.results, 50)
-  return card(ui, tr(locale, 'Semantic Memory Search', 'Busca em Memória Semântica'), [
+  return card(ui, tr(locale, 'Search the memory', 'Buscar na memória'), [
     ui.row({ w: 'full', gap: 6, align: 'center', wrap: true }, [
       inputNode(
         ui,
@@ -506,7 +476,7 @@ function renderGatesSettingsTab(ui, view, state, data) {
 
   const nodes = [
     ui.row({ w: 'full', gap: 8, wrap: true, align: 'center' }, [
-      ui.text(tr(locale, 'Override scope', 'Escopo de sobrescrita'), {
+      ui.text(tr(locale, 'Applies to', 'Vale para'), {
         size: 11,
         color: 'text-weak',
       }),
@@ -531,7 +501,7 @@ function renderGatesSettingsTab(ui, view, state, data) {
 
   if (behaviors.length === 0) {
     nodes.push(
-      ui.text(tr(locale, 'No behavior gates reported.', 'Nenhum gate reportado.'), {
+      ui.text(tr(locale, 'Nothing to turn on or off here.', 'Nada para ligar ou desligar aqui.'), {
         size: 12,
         color: 'text-weak',
       }),
@@ -539,7 +509,7 @@ function renderGatesSettingsTab(ui, view, state, data) {
   } else {
     nodes.push(
       ui.settingsList(
-        { title: tr(locale, 'Behavior Gates', 'Gates de Comportamento') },
+        { title: tr(locale, 'Checks and skills', 'Portões e skills') },
         behaviors.map((entry) => {
           const id = asText(safeGet(entry, 'id'), '')
           const hasReplace = asBool(safeGet(entry, 'hasReplace'))
@@ -584,247 +554,85 @@ function renderDecisionRouterSettingsTab(ui, view, state, data) {
   const draft = asObject(state.settingsDraft)
   const draftDecision = asObject(draft.decisionRouter)
   const dr = asObject(safeGet(data, 'decisionRouter'))
-  const enabled = Object.hasOwn(draftDecision, 'enabled')
-    ? asBool(draftDecision.enabled)
-    : asBool(safeGet(dr, 'enabled'))
-  const consent = Object.hasOwn(draftDecision, 'egress_consent')
-    ? asBool(draftDecision.egress_consent)
-    : asBool(safeGet(dr, 'egressConsent'))
-  const selection = Object.hasOwn(draftDecision, 'selection')
-    ? asObject(draftDecision.selection)
-    : asObject(safeGet(dr, 'selection'))
+  const pick = (draftKey, savedKey) =>
+    Object.hasOwn(draftDecision, draftKey) ? draftDecision[draftKey] : safeGet(dr, savedKey)
+  const selection = asObject(pick('selection', 'selection'))
+  const mode = asText(safeGet(selection, 'mode'), 'local')
+  const on =
+    asBool(pick('enabled', 'enabled')) &&
+    asBool(pick('egress_consent', 'egressConsent')) &&
+    mode !== 'local'
+  const provider = asText(safeGet(selection, 'provider'), '')
+  const value = !on
+    ? 'off'
+    : mode === 'auto'
+      ? 'auto'
+      : `${provider}/${asText(safeGet(selection, 'model'), '')}`
+  const models = [
+    ...Object.entries(asObject(safeGet(dr, 'curatedModels'))).flatMap(([name, ids]) =>
+      stringItems(ids, 12).map((model) => `${name}/${model}`),
+    ),
+  ]
+  if (on && !models.includes(value)) models.unshift(value)
+  const options = [{ value: 'off', label: tr(locale, 'off', 'desligado') }, ...models]
+  const service = asText(DECISION_SERVICES[provider], provider)
   const credentials = asObject(safeGet(dr, 'credentials'))
-  const curated = asObject(safeGet(dr, 'curatedModels'))
-  const candidates = stringItems(
-    safeGet(draftDecision, 'enabled_candidates') ?? safeGet(dr, 'enabledCandidates'),
-    50,
-  )
-  const baseRoutes = asObject(safeGet(dr, 'routes'))
-  const draftRoutes = asObject(safeGet(draftDecision, 'routes'))
-  const mergedRoutes = { ...baseRoutes, ...draftRoutes }
-  const decisionTypes = stringItems(safeGet(dr, 'decisionTypes'), 20)
-  const typesToShow = decisionTypes.length > 0 ? decisionTypes : DECISION_TYPES
-  const selMode = asText(safeGet(selection, 'mode'), 'local')
-  const selText =
-    selMode === 'explicit'
-      ? `${asText(safeGet(selection, 'provider'), '')}/${asText(safeGet(selection, 'model'), '')}`
-      : selMode
-  const customModelInput = asText(state.customDecisionModel, '')
-
-  const credBadges = Object.keys(credentials).map((key) => {
-    const val = asText(credentials[key], 'MISSING')
-    return badgeNode(ui, `${key}: ${val}`, val === 'SET' ? 'status-success' : 'status-warning')
-  })
 
   return [
-    ui.settingsList(
-      {
-        title: `${tr(locale, 'Decision Router', 'Roteador de Decisão')} (v${asNumber(safeGet(dr, 'schemaVersion'), 3)})`,
-      },
-      [
-        ui.settingsRow(
-          {
-            id: 'dr.enabled',
-            title: tr(locale, 'Enable remote decision router', 'Ativar roteador remoto'),
-            description: tr(
-              locale,
-              'Default off. Enabling alone never grants egress consent.',
-              'Padrão desligado. Ativar sozinho nunca concede consentimento de envio.',
-            ),
-          },
-          ui.switch({
-            checked: enabled,
-            disabled: !rpcReady,
-            onChange: view.Handler((event) =>
-              actions.stageDecisionChange?.({
-                enabled: Boolean(event && event.checked === true),
-              }),
-            ),
-          }),
-        ),
-        ui.settingsRow(
-          {
-            id: 'dr.consent',
-            title: tr(locale, 'Egress consent', 'Consentimento de envio externo'),
-            description: tr(
-              locale,
-              'D9: revoked automatically whenever the selected model or route changes.',
-              'D9: revogado automaticamente sempre que o modelo ou rota selecionada muda.',
-            ),
-          },
-          ui.switch({
-            checked: consent,
-            disabled: !rpcReady || selMode === 'local',
-            onChange: view.Handler((event) =>
-              actions.stageDecisionChange?.({
-                egress_consent: Boolean(event && event.checked === true),
-              }),
-            ),
-          }),
-        ),
-        ui.settingsRow(
-          {
-            id: 'dr.selection',
-            title: tr(locale, 'Current selection', 'Seleção atual'),
-            description: selText,
-          },
-          ui.row(
-            { gap: 4, wrap: true },
-            compactChildren([
-              ui.button({
-                key: 'dr-sel-local',
-                text: 'local',
-                size: 'small',
-                variant: selMode === 'local' ? 'primary' : 'ghost',
-                disabled: !rpcReady,
-                onPress: view.Handler(() =>
-                  actions.stageDecisionChange?.({ selection: { mode: 'local' } }),
+    ui.settingsList({ title: tr(locale, 'Decision assistant', 'Assistente de decisão') }, [
+      ui.settingsRow(
+        {
+          id: 'dr.model',
+          title: tr(locale, 'Assistant', 'Assistente'),
+          description: !on
+            ? tr(
+                locale,
+                'A specialist model the agents may ask when they hesitate between options. Pick one to turn it on. The spending limit is in Autonomy.',
+                'Um modelo especializado que os agentes podem consultar quando há dúvida entre opções. Escolha um para ligar. O limite de gasto fica em Autonomia.',
+              )
+            : mode === 'auto'
+              ? tr(
+                  locale,
+                  'Set from the command line: uses the one model that is ready.',
+                  'Definido pela linha de comando: usa o único modelo que estiver pronto.',
+                )
+              : tr(
+                  locale,
+                  `Sends the question to ${service} and stays within your spending limit.`,
+                  `Envia a pergunta para ${service} e respeita o seu limite de gasto.`,
                 ),
-              }),
-              ...Object.entries(curated).flatMap(([provider, models]) =>
-                stringItems(models, 12).map((model) => {
-                  const active =
-                    selMode === 'explicit' &&
-                    asText(safeGet(selection, 'provider'), '') === provider &&
-                    asText(safeGet(selection, 'model'), '') === model
-                  return ui.button({
-                    key: `dr-sel-${provider}-${model}`,
-                    text: `${provider}/${model}`,
-                    size: 'small',
-                    variant: active ? 'primary' : 'ghost',
-                    disabled: !rpcReady,
-                    onPress: view.Handler(() =>
-                      actions.stageDecisionChange?.({
-                        selection: { mode: 'explicit', provider, model },
-                      }),
-                    ),
-                  })
-                }),
-              ),
-            ]),
-          ),
-        ),
-        ui.settingsRow(
-          {
-            id: 'dr.customModel',
-            title: tr(
-              locale,
-              'Custom provider/model (Go/Zen/OpenRouter)',
-              'Modelo personalizado provider/model (Go/Zen/OpenRouter)',
-            ),
-            description: tr(
-              locale,
-              'Enter any valid provider/model ID. Applying revokes egress consent.',
-              'Informe qualquer ID válido provider/model. Aplicar revoga o consentimento.',
-            ),
-          },
-          ui.row({ gap: 6, wrap: true, align: 'center' }, [
-            inputNode(
-              ui,
-              view,
-              'dr-custom-model-input',
-              'opencode-go/model-id',
-              customModelInput,
-              !rpcReady,
-              (val) => actions.setCustomDecisionModel?.(val),
-            ),
-            ui.button({
-              key: 'dr-custom-model-apply',
-              text: tr(locale, 'Stage model', 'Preparar modelo'),
-              size: 'small',
-              variant: 'outline',
-              disabled: !rpcReady || !customModelInput.includes('/'),
-              onPress: view.Handler(() => {
-                const trimmed = customModelInput.trim()
-                const slash = trimmed.indexOf('/')
-                if (slash > 0 && slash < trimmed.length - 1) {
-                  actions.stageDecisionChange?.({
-                    selection: {
-                      mode: 'explicit',
-                      provider: trimmed.slice(0, slash),
-                      model: trimmed.slice(slash + 1),
-                    },
-                  })
-                }
-              }),
-            }),
-          ]),
-        ),
-      ],
-    ),
-    credBadges.length > 0
+        },
+        selectNode(ui, view, 'dr-model-select', options, value, !rpcReady, (next) => {
+          if (typeof next !== 'string' || next === value || next === 'auto') return
+          if (next === 'off') {
+            actions.stageDecisionChange?.({ enabled: false, egress_consent: false })
+            return
+          }
+          const slash = next.indexOf('/')
+          if (slash <= 0) return
+          const target = { provider: next.slice(0, slash), model: next.slice(slash + 1) }
+          actions.stageDecisionChange?.({
+            enabled: true,
+            egress_consent: true,
+            selection: { mode: 'explicit', ...target },
+            enabled_candidates: [target],
+          })
+        }),
+      ),
+    ]),
+    Object.keys(credentials).length > 0
       ? ui.row({ w: 'full', gap: 6, wrap: true, align: 'center' }, [
-          ui.text(tr(locale, 'Credentials', 'Credenciais'), { size: 11, color: 'text-weak' }),
-          ...credBadges,
+          ui.text(tr(locale, 'Keys', 'Chaves'), { size: 11, color: 'text-weak' }),
+          ...Object.keys(credentials).map((key) => {
+            const present = asText(credentials[key], 'MISSING') === 'SET'
+            return badgeNode(
+              ui,
+              `${key}: ${present ? tr(locale, 'set', 'definida') : tr(locale, 'missing', 'falta')}`,
+              present ? 'status-success' : 'status-warning',
+            )
+          }),
         ])
       : null,
-    candidates.length > 0
-      ? ui.text(
-          `${tr(locale, 'Enabled candidates', 'Candidatos habilitados')}: ${candidates.join(', ')}`,
-          { size: 11, color: 'text-weak', wrap: true, mono: true },
-        )
-      : null,
-    collapsibleNode(
-      ui,
-      'dr-routes-v3',
-      tr(locale, 'Per-decision routes (v3)', 'Rotas por decisão (v3)'),
-      [
-        ui.table({
-          key: 'dr-routes-table',
-          label: tr(locale, 'Decision routes', 'Rotas de decisão'),
-          columns: [
-            { key: 'decisionType', title: tr(locale, 'Type', 'Tipo'), width: 120 },
-            { key: 'route', title: tr(locale, 'Target', 'Alvo') },
-          ],
-          rows: typesToShow.map((dt) => {
-            const rawTarget = safeGet(mergedRoutes, dt)
-            const target = isRenderableObject(rawTarget)
-              ? `${asText(safeGet(rawTarget, 'provider'), '')}/${asText(safeGet(rawTarget, 'model'), '')}`
-              : asText(rawTarget, 'default')
-            return { decisionType: dt, route: target }
-          }),
-          rowKey: 'decisionType',
-          compact: true,
-        }),
-        ui.row({ w: 'full', gap: 6, wrap: true, align: 'center' }, [
-          selectNode(
-            ui,
-            view,
-            'dr-route-type',
-            typesToShow,
-            asText(state.routeEditType, typesToShow[0] || 'J1'),
-            !rpcReady,
-            (val) => actions.setRouteEditType?.(val),
-          ),
-          inputNode(
-            ui,
-            view,
-            'dr-route-target',
-            'provider/model',
-            asText(state.routeEditTarget, ''),
-            !rpcReady,
-            (val) => actions.setRouteEditTarget?.(val),
-          ),
-          ui.button({
-            key: 'dr-route-stage',
-            text: tr(locale, 'Stage route', 'Preparar rota'),
-            size: 'small',
-            variant: 'outline',
-            disabled: !rpcReady || asText(state.routeEditTarget, '').trim().length === 0,
-            onPress: view.Handler(() => {
-              const dt = asText(state.routeEditType, typesToShow[0] || 'J1')
-              const target = asText(state.routeEditTarget, '').trim()
-              if (dt && target) {
-                actions.stageDecisionChange?.({
-                  routes: { ...mergedRoutes, [dt]: target },
-                })
-              }
-            }),
-          }),
-        ]),
-      ],
-      false,
-    ),
   ].filter(Boolean)
 }
 
@@ -836,36 +644,29 @@ function renderPresetsSettingsTab(ui, view, state, data) {
   const active = asText(safeGet(presets, 'active'), '—')
   const available = stringItems(safeGet(presets, 'available'), 100)
   const details = safeGet(presets, 'details')
-  const detailRows = Array.isArray(details)
-    ? objectItems(details, 50)
-    : isRenderableObject(details)
-      ? Object.entries(details).map(([id, info]) => ({
-          id,
-          ...(isRenderableObject(info) ? info : { description: asText(info, '') }),
-        }))
-      : []
+  const detailRows = Array.isArray(details) ? objectItems(details, 50) : []
 
   return [
-    card(ui, tr(locale, 'Routing Presets', 'Presets de Roteamento'), [
-      ui.text(`${tr(locale, 'Active', 'Ativo')}: ${active}`, {
-        size: 12,
-        weight: 'medium',
-        color: 'text-strong',
-      }),
+    card(ui, tr(locale, 'Who reads images', 'Quem lê as imagens'), [
+      ui.text(
+        tr(
+          locale,
+          'Each profile picks the model that reads images. It does not change the models of the agents.',
+          'Cada perfil escolhe o modelo que lê imagens. Ele não muda os modelos dos agentes.',
+        ),
+        { size: 11, color: 'text-weak', wrap: true },
+      ),
       available.length > 0
         ? ui.row({ w: 'full', gap: 6, wrap: true, align: 'center' }, [
             selectNode(ui, view, 'preset-select', available, active, !rpcReady, (val) => {
               if (val) actions.applyImmediatePatch?.({ presets: { active: val } })
             }),
           ])
-        : ui.text(
-            tr(
-              locale,
-              'No presets declared in routing.yml.',
-              'Nenhum preset declarado em routing.yml.',
-            ),
-            { size: 11, color: 'text-weak', wrap: true },
-          ),
+        : ui.text(tr(locale, 'No profile found.', 'Nenhum perfil encontrado.'), {
+            size: 11,
+            color: 'text-weak',
+            wrap: true,
+          }),
       detailRows.length > 0
         ? ui.col(
             { w: 'full', gap: 4 },
@@ -875,17 +676,21 @@ function renderPresetsSettingsTab(ui, view, state, data) {
                 [
                   badgeNode(
                     ui,
-                    asText(safeGet(entry, 'id') ?? safeGet(entry, 'name'), `preset-${idx}`),
-                    asText(safeGet(entry, 'id') ?? safeGet(entry, 'name'), '') === active
-                      ? 'accent'
-                      : 'neutral',
+                    asText(safeGet(entry, 'name'), `preset-${idx}`),
+                    safeGet(entry, 'name') === active ? 'accent' : 'neutral',
                   ),
-                  ui.text(asText(safeGet(entry, 'description') ?? safeGet(entry, 'summary'), ''), {
-                    size: 11,
-                    color: 'text-weak',
-                    wrap: true,
-                    grow: 1,
-                  }),
+                  ui.text(
+                    asText(
+                      safeGet(entry, 'vision'),
+                      tr(locale, 'no model of its own', 'sem modelo próprio'),
+                    ),
+                    {
+                      size: 11,
+                      color: 'text-weak',
+                      wrap: true,
+                      grow: 1,
+                    },
+                  ),
                 ],
               ),
             ),
@@ -917,61 +722,58 @@ function renderTuiSettingsTab(ui, view, state, data) {
     )
 
   return [
-    ui.settingsList(
-      { title: tr(locale, 'Visual (TUI / UI Preferences)', 'Preferências Visuais (TUI / UI)') },
-      [
-        fieldRow(
-          'layoutPreset',
-          tr(locale, 'Layout preset', 'Preset de layout'),
-          TUI_LAYOUT_OPTIONS,
-          safeGet(tui, 'layoutPreset'),
-        ),
-        fieldRow(
-          'themeMode',
-          tr(locale, 'Theme mode', 'Modo de tema'),
-          TUI_THEME_OPTIONS,
-          safeGet(tui, 'themeMode'),
-        ),
-        fieldRow(
-          'accent',
-          tr(locale, 'Accent color', 'Cor de destaque'),
-          TUI_ACCENT_OPTIONS,
-          safeGet(tui, 'accent'),
-        ),
-        fieldRow(
-          'language',
-          tr(locale, 'Language', 'Idioma'),
-          TUI_LANG_OPTIONS,
-          safeGet(tui, 'language'),
-        ),
-        fieldRow(
-          'barStyle',
-          tr(locale, 'Bar style', 'Estilo de barra'),
-          TUI_BAR_STYLE_OPTIONS,
-          safeGet(tui, 'barStyle'),
-        ),
-        fieldRow(
-          'meterStyle',
-          tr(locale, 'Meter style', 'Estilo de medidor'),
-          TUI_METER_STYLE_OPTIONS,
-          safeGet(tui, 'meterStyle'),
-        ),
-        fieldRow(
-          'surface',
-          tr(locale, 'Surface', 'Superfície'),
-          TUI_SURFACE_OPTIONS,
-          safeGet(tui, 'surface'),
-        ),
-        ui.settingsRow(
-          { id: 'tui.barWidth', title: tr(locale, 'Bar width', 'Largura da barra') },
-          ui.text(String(asNumber(safeGet(tui, 'barWidth'), 16)), {
-            size: 11,
-            color: 'text-weak',
-            mono: true,
-          }),
-        ),
-      ],
-    ),
+    ui.settingsList({ title: tr(locale, 'Look of the terminal', 'Visual do terminal') }, [
+      fieldRow(
+        'layoutPreset',
+        tr(locale, 'Layout', 'Layout'),
+        TUI_LAYOUT_OPTIONS,
+        safeGet(tui, 'layoutPreset'),
+      ),
+      fieldRow(
+        'themeMode',
+        tr(locale, 'Theme mode', 'Modo de tema'),
+        TUI_THEME_OPTIONS,
+        safeGet(tui, 'themeMode'),
+      ),
+      fieldRow(
+        'accent',
+        tr(locale, 'Accent color', 'Cor de destaque'),
+        TUI_ACCENT_OPTIONS,
+        safeGet(tui, 'accent'),
+      ),
+      fieldRow(
+        'language',
+        tr(locale, 'Language', 'Idioma'),
+        TUI_LANG_OPTIONS,
+        safeGet(tui, 'language'),
+      ),
+      fieldRow(
+        'barStyle',
+        tr(locale, 'Bar style', 'Estilo de barra'),
+        TUI_BAR_STYLE_OPTIONS,
+        safeGet(tui, 'barStyle'),
+      ),
+      fieldRow(
+        'meterStyle',
+        tr(locale, 'Meter style', 'Estilo de medidor'),
+        TUI_METER_STYLE_OPTIONS,
+        safeGet(tui, 'meterStyle'),
+      ),
+      fieldRow(
+        'surface',
+        tr(locale, 'Surface', 'Superfície'),
+        TUI_SURFACE_OPTIONS,
+        safeGet(tui, 'surface'),
+      ),
+      ui.settingsRow(
+        { id: 'tui.barWidth', title: tr(locale, 'Bar width', 'Largura da barra') },
+        ui.text(String(asNumber(safeGet(tui, 'barWidth'), 16)), {
+          size: 11,
+          color: 'text-weak',
+          mono: true,
+        }),
+      ),
+    ]),
   ]
 }
 
@@ -980,8 +782,7 @@ function renderAutonomySettingsTab(ui, view, state, data) {
   const actions = state.actions
   const rpcReady = asBool(state.bridge.rpcReady)
   const autonomy = asObject(safeGet(data, 'autonomy'))
-  const schedules = objectItems(safeGet(autonomy, 'schedules'), 50)
-  const ladder = safeGet(autonomy, 'ladder')
+  const schedules = objectItems(safeGet(asObject(safeGet(autonomy, 'schedules')), 'items'), 50)
   const draft = asObject(state.settingsDraft)
   const draftAutonomy = asObject(draft.autonomy)
 
@@ -1002,7 +803,7 @@ function renderAutonomySettingsTab(ui, view, state, data) {
   }
 
   return [
-    card(ui, tr(locale, 'Budget Usage (Honest)', 'Uso de Orçamento (Real)'), [
+    card(ui, tr(locale, 'Spent on decisions', 'Gasto com decisões'), [
       ui.row({ w: 'full', gap: 16, wrap: true }, [
         metric(
           ui,
@@ -1015,28 +816,29 @@ function renderAutonomySettingsTab(ui, view, state, data) {
           formatUsdOrUnreported(safeGet(autonomy, 'spentMonthUsd'), locale),
         ),
       ]),
-      ui.text(
-        `${tr(locale, 'Ledger status', 'Status do ledger')}: ${asText(safeGet(autonomy, 'ledgerStatus'), tr(locale, 'unreported', 'não informado'))}`,
-        { size: 11, color: 'text-weak' },
-      ),
+      ...(['unreadable', 'unsafe'].includes(asText(safeGet(autonomy, 'ledgerStatus'), ''))
+        ? [
+            ui.text(
+              tr(
+                locale,
+                'The spending record could not be read, so questions are blocked.',
+                'Não deu para ler o registro de gastos, por isso as consultas estão bloqueadas.',
+              ),
+              { size: 11, color: 'status-warning', wrap: true },
+            ),
+          ]
+        : []),
     ]),
-    ui.settingsList(
-      { title: tr(locale, 'Editable Budget Caps (SQLite)', 'Limites de Orçamento (SQLite)') },
-      [
-        capInputRow('dailyCapUsd', 'Daily cap (USD)', 'Limite diário (USD)'),
-        capInputRow('monthlyCapUsd', 'Monthly cap (USD)', 'Limite mensal (USD)'),
-        capInputRow('perCallCapUsd', 'Per-call cap (USD)', 'Limite por chamada (USD)'),
-      ],
-    ),
+    ui.settingsList({ title: tr(locale, 'Spending limit', 'Limite de gasto') }, [
+      capInputRow('monthlyCapUsd', 'Per month (USD)', 'Por mês (USD)'),
+      capInputRow('perCallCapUsd', 'Per question (USD)', 'Por consulta (USD)'),
+    ]),
     card(ui, `${tr(locale, 'Schedules', 'Agendamentos')} (${schedules.length})`, [
       schedules.length === 0
-        ? ui.text(
-            tr(locale, 'No local schedules configured.', 'Nenhum agendamento local configurado.'),
-            {
-              size: 11,
-              color: 'text-weak',
-            },
-          )
+        ? ui.text(tr(locale, 'Nothing scheduled.', 'Nada agendado.'), {
+            size: 11,
+            color: 'text-weak',
+          })
         : ui.table({
             key: 'autonomy-schedules-table',
             label: tr(locale, 'Schedules', 'Agendamentos'),
@@ -1047,66 +849,22 @@ function renderAutonomySettingsTab(ui, view, state, data) {
             ],
             rows: schedules.map((s, idx) => ({
               id: asText(safeGet(s, 'id'), `sched-${idx}`),
-              cron: asText(safeGet(s, 'cron') ?? safeGet(s, 'schedule'), '—'),
-              status: asText(
-                safeGet(s, 'status'),
-                asBool(safeGet(s, 'enabled')) ? 'enabled' : 'disabled',
-              ),
+              cron: asText(safeGet(s, 'schedule'), '—'),
+              status: !asBool(safeGet(s, 'enabled'))
+                ? tr(locale, 'disabled', 'desativado')
+                : asBool(safeGet(s, 'hostOwned'))
+                  ? tr(locale, 'runs in OpenCode', 'roda no OpenCode')
+                  : tr(
+                      locale,
+                      'not running: ask Zeus to sync it with OpenCode',
+                      'não está rodando: peça ao Zeus para sincronizar com o OpenCode',
+                    ),
             })),
             rowKey: 'id',
             compact: true,
           }),
     ]),
-    ladder
-      ? card(ui, tr(locale, 'Decision Ladder', 'Escada de Decisão'), [
-          ui.text(typeof ladder === 'string' ? ladder : JSON.stringify(ladder).slice(0, 400), {
-            size: 11,
-            color: 'text-weak',
-            mono: true,
-            wrap: true,
-          }),
-        ])
-      : null,
   ].filter(Boolean)
-}
-
-function renderJ1SettingsTab(ui, locale, data, snapshot) {
-  const j1 = asObject(safeGet(data, 'j1'))
-  const jTelemetry = isRenderableObject(safeGet(snapshot, 'jTelemetry'))
-    ? safeGet(snapshot, 'jTelemetry')
-    : null
-  const recentCounts = isRenderableObject(safeGet(j1, 'recentCounts'))
-    ? safeGet(j1, 'recentCounts')
-    : jTelemetry
-  return [
-    card(ui, tr(locale, 'J1 Risk Gate (read-only env)', 'Gate de Risco J1 (env somente leitura)'), [
-      ui.row({ gap: 16, wrap: true }, [
-        metric(ui, tr(locale, 'Mode', 'Modo'), asText(safeGet(j1, 'mode'), 'off')),
-        metric(ui, tr(locale, 'Threshold', 'Limiar'), asNumber(safeGet(j1, 'threshold'), 0.8)),
-        metric(
-          ui,
-          tr(locale, 'Gate state', 'Estado'),
-          asText(safeGet(j1, 'gateState'), asText(safeGet(j1, 'mode'), 'off')),
-        ),
-      ]),
-      ui.text(
-        `${asText(safeGet(j1, 'envVar'), 'PANTHEON_J1_RISK_SCORE')} / ${asText(safeGet(j1, 'thresholdEnvVar'), 'PANTHEON_J1_ENFORCE_THRESHOLD')}`,
-        { size: 11, color: 'text-weaker', mono: true },
-      ),
-      recentCounts
-        ? ui.row({ gap: 12, wrap: true }, [
-            badgeNode(ui, `total=${asNumber(safeGet(recentCounts, 'total'), 0)}`, 'neutral'),
-            badgeNode(
-              ui,
-              `blocks=${asNumber(safeGet(recentCounts, 'blocks'), 0)}`,
-              'status-danger',
-            ),
-            badgeNode(ui, `warns=${asNumber(safeGet(recentCounts, 'warns'), 0)}`, 'status-warning'),
-            badgeNode(ui, `shadows=${asNumber(safeGet(recentCounts, 'shadows'), 0)}`, 'neutral'),
-          ])
-        : null,
-    ]),
-  ]
 }
 
 function renderUpdatesSettingsTab(ui, view, state, data) {
@@ -1122,7 +880,7 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
   const pendingConfirm = asText(state.pendingUpdatesAction, '')
 
   const nodes = [
-    card(ui, tr(locale, 'Updates & Legacy Cleanup', 'Atualizações & Limpeza de Legado'), [
+    card(ui, tr(locale, 'Updates and cleanup', 'Atualizações e limpeza'), [
       ui.row({ w: 'full', gap: 16, wrap: true }, [
         metric(
           ui,
@@ -1131,7 +889,7 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
         ),
         metric(
           ui,
-          tr(locale, 'Legacy items', 'Itens legados'),
+          tr(locale, 'Old files', 'Arquivos antigos'),
           asNumber(safeGet(updates, 'legacyItemsCount'), 0),
         ),
         metric(
@@ -1169,7 +927,7 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
         ),
         ui.button({
           key: 'updates-scan',
-          text: tr(locale, 'Scan now', 'Escanear agora'),
+          text: tr(locale, 'Look for old files', 'Procurar arquivos antigos'),
           size: 'small',
           variant: 'outline',
           disabled: !rpcReady,
@@ -1188,8 +946,8 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
         ? ui.text(
             tr(
               locale,
-              'Read-only: server RPC unavailable; cleanup and channel changes require RPC.',
-              'Somente leitura: RPC do servidor indisponível; limpeza e troca de canal exigem RPC.',
+              'This version of OpenCode only lets this window read. Use /pantheon-settings in the terminal to clean up or change channel.',
+              'Esta versão do OpenCode só deixa esta janela ler. Use /pantheon-settings no terminal para limpar ou trocar de canal.',
             ),
             { size: 11, color: 'status-warning', wrap: true },
           )
@@ -1203,18 +961,18 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
         pendingConfirm === 'clean'
           ? tr(
               locale,
-              'Confirm migrate & clean legacy items? This will migrate supported files and remove legacy drift.',
-              'Confirmar migração e limpeza dos itens legados? Arquivos suportados serão migrados e resíduos removidos.',
+              'Clean up the old files? What is still useful is moved to the new place, and the rest is deleted.',
+              'Limpar os arquivos antigos? O que ainda serve vai para o lugar novo, e o resto é apagado.',
             )
           : tr(
               locale,
-              'Confirm PURGE of workspace .pantheon local state? This action cannot be undone.',
-              'Confirmar REMOÇÃO TOTAL (.pantheon) do estado local do workspace? Esta ação não pode ser desfeita.',
+              'Delete everything Pantheon saved in this project (.pantheon)? This cannot be undone.',
+              'Apagar tudo o que o Pantheon salvou neste projeto (.pantheon)? Não dá para desfazer.',
             )
       nodes.push(
         card(
           ui,
-          tr(locale, 'Explicit Confirmation Required', 'Confirmação Explícita Necessária'),
+          tr(locale, 'Please confirm', 'Confirme'),
           [
             ui.text(label, { size: 12, color: 'status-danger', wrap: true }),
             ui.row({ gap: 8, wrap: true }, [
@@ -1222,8 +980,8 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
                 key: 'updates-confirm-yes',
                 text:
                   pendingConfirm === 'clean'
-                    ? tr(locale, 'Confirm Clean', 'Confirmar Limpeza')
-                    : tr(locale, 'Confirm Purge', 'Confirmar Purge'),
+                    ? tr(locale, 'Clean up', 'Limpar')
+                    : tr(locale, 'Delete everything', 'Apagar tudo'),
                 size: 'small',
                 variant: 'danger',
                 onPress: view.Handler(() => {
@@ -1250,14 +1008,14 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
         ui.row({ gap: 8, wrap: true }, [
           ui.button({
             key: 'updates-arm-clean',
-            text: tr(locale, 'Migrate & Clean', 'Migrar & Limpar'),
+            text: tr(locale, 'Clean up old files', 'Limpar arquivos antigos'),
             size: 'small',
             variant: 'outline',
             onPress: view.Handler(() => actions.setPendingUpdatesAction?.('clean')),
           }),
           ui.button({
             key: 'updates-arm-purge',
-            text: tr(locale, 'Purge .pantheon', 'Limpar .pantheon'),
+            text: tr(locale, 'Delete project data', 'Apagar dados do projeto'),
             size: 'small',
             variant: 'danger',
             onPress: view.Handler(() => actions.setPendingUpdatesAction?.('purge')),
@@ -1269,7 +1027,7 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
 
   if (lastAction) {
     nodes.push(
-      card(ui, tr(locale, 'Last Action Result', 'Resultado da Última Ação'), [
+      card(ui, tr(locale, 'Last action', 'Última ação'), [
         ui.text(
           `${asText(safeGet(lastAction, 'action'), '')}: ${asBool(safeGet(lastAction, 'ok')) ? 'OK' : 'ERROR'} · ${asText(safeGet(lastAction, 'message'), '')}`,
           {
@@ -1287,11 +1045,11 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
       collapsibleNode(
         ui,
         'updates-legacy-items',
-        `${tr(locale, 'Detected legacy items', 'Itens legados detectados')} (${legacyItems.length})`,
+        `${tr(locale, 'Old files found', 'Arquivos antigos encontrados')} (${legacyItems.length})`,
         [
           ui.table({
             key: 'updates-legacy-table',
-            label: tr(locale, 'Legacy items', 'Itens legados'),
+            label: tr(locale, 'Old files', 'Arquivos antigos'),
             columns: [
               { key: 'scope', title: tr(locale, 'Scope', 'Escopo'), width: 72 },
               { key: 'category', title: tr(locale, 'Category', 'Categoria'), width: 100 },
@@ -1322,13 +1080,10 @@ function renderChangelogSettingsTab(ui, locale, data) {
   const entries = objectItems(safeGet(changelog, 'entries'), 20)
   if (entries.length === 0) {
     return [
-      ui.text(
-        tr(locale, 'No changelog entries reported.', 'Nenhuma entrada de changelog informada.'),
-        {
-          size: 12,
-          color: 'text-weak',
-        },
-      ),
+      ui.text(tr(locale, 'No release notes found.', 'Nenhuma novidade encontrada.'), {
+        size: 12,
+        color: 'text-weak',
+      }),
     ]
   }
   return entries.map((entry, idx) => {
@@ -1398,7 +1153,7 @@ function renderDoctorSettingsTab(ui, locale, data) {
           compact: true,
         })
       : null,
-    card(ui, tr(locale, 'Semantic Memory (read-only)', 'Memória Semântica (somente leitura)'), [
+    card(ui, tr(locale, 'Search by meaning', 'Busca por sentido'), [
       ui.row({ w: 'full', gap: 8, wrap: true, align: 'center' }, [
         badgeNode(
           ui,
@@ -1454,18 +1209,15 @@ function renderAboutSettingsTab(ui, locale, data) {
           })
         : null,
       toolGroups.length > 0
-        ? ui.text(
-            `${tr(locale, 'Tool groups', 'Grupos de ferramentas')}: ${toolGroups.join(', ')}`,
-            {
-              size: 11,
-              color: 'text-weak',
-              wrap: true,
-              mono: true,
-            },
-          )
+        ? ui.text(`${tr(locale, 'Tools', 'Ferramentas')}: ${toolGroups.join(', ')}`, {
+            size: 11,
+            color: 'text-weak',
+            wrap: true,
+            mono: true,
+          })
         : null,
       commands.length > 0
-        ? ui.text(`${tr(locale, 'Slash commands', 'Comandos slash')}: ${commands.join(', ')}`, {
+        ? ui.text(`${tr(locale, 'Commands', 'Comandos')}: ${commands.join(', ')}`, {
             size: 11,
             color: 'text-weak',
             wrap: true,
@@ -1509,7 +1261,7 @@ function renderPantheonSettingsSection(ui, view, state) {
       ui.spacer(),
       ui.button({
         key: 'settings-load-rpc',
-        text: tr(locale, 'Refresh settings', 'Atualizar config'),
+        text: tr(locale, 'Refresh settings', 'Atualizar ajustes'),
         size: 'small',
         variant: 'outline',
         loading: asText(settingsState.status, '') === 'loading',
@@ -1524,8 +1276,8 @@ function renderPantheonSettingsSection(ui, view, state) {
       ui.text(
         tr(
           locale,
-          'Read-only via loopback HTTP (server RPC unavailable on this host). Use /pantheon-settings in TUI to edit.',
-          'Somente leitura via HTTP loopback (RPC do servidor indisponível neste host). Use /pantheon-settings no TUI para editar.',
+          'This version of OpenCode only lets this window read the settings. To change them, use /pantheon-settings in the terminal.',
+          'Esta versão do OpenCode só deixa esta janela ler os ajustes. Para mudar, use /pantheon-settings no terminal.',
         ),
         { size: 11, color: 'text-weak', wrap: true },
       ),
@@ -1535,8 +1287,8 @@ function renderPantheonSettingsSection(ui, view, state) {
       ui.text(
         tr(
           locale,
-          'Server RPC unavailable on this host. Click Refresh settings to try read-only loopback HTTP (or use /pantheon-settings in TUI).',
-          'RPC do servidor indisponível neste host. Clique em Atualizar config para ler via HTTP loopback (ou use /pantheon-settings no TUI).',
+          'The settings have not loaded. Press Refresh settings, or use /pantheon-settings in the terminal.',
+          'Os ajustes ainda não carregaram. Clique em Atualizar ajustes ou use /pantheon-settings no terminal.',
         ),
         { size: 11, color: 'text-weak', wrap: true },
       ),
@@ -1563,8 +1315,6 @@ function renderPantheonSettingsSection(ui, view, state) {
       nodes.push(...renderTuiSettingsTab(ui, view, state, data))
     } else if (activeTab === 'autonomy') {
       nodes.push(...renderAutonomySettingsTab(ui, view, state, data))
-    } else if (activeTab === 'j1') {
-      nodes.push(...renderJ1SettingsTab(ui, locale, data, state.snapshotState.snapshot))
     } else if (activeTab === 'updates') {
       nodes.push(...renderUpdatesSettingsTab(ui, view, state, data))
     } else if (activeTab === 'changelog') {
@@ -1598,7 +1348,7 @@ function renderPantheonSettingsSection(ui, view, state) {
     )
   }
 
-  return card(ui, tr(locale, 'Pantheon Settings', 'Configurações do Pantheon'), nodes)
+  return card(ui, tr(locale, 'Pantheon settings', 'Ajustes do Pantheon'), nodes)
 }
 
 function renderSettingsContent(ui, view, state, options) {
@@ -1609,7 +1359,6 @@ function renderSettingsContent(ui, view, state, options) {
   const snapshotState = state.snapshotState
   const snapshot = isRenderableObject(snapshotState.snapshot) ? snapshotState.snapshot : null
   const loading = asText(snapshotState.status, '') === 'loading'
-  const rpcReady = asBool(bridge.rpcReady)
   const langButton = (value, label) =>
     ui.button({
       key: `lang-${value}`,
@@ -1620,18 +1369,18 @@ function renderSettingsContent(ui, view, state, options) {
       onPress: view.Handler(() => actions.setLocale(value)),
     })
   const tokenLabel = asBool(bridge.tokenRejected)
-    ? tr(locale, 'rejected (control characters)', 'rejeitado (caracteres de controle)')
+    ? tr(locale, 'refused (invalid characters)', 'recusada (caracteres inválidos)')
     : asBool(bridge.tokenConfigured)
-      ? tr(locale, 'configured', 'configurado')
-      : tr(locale, 'not set', 'não definido')
+      ? tr(locale, 'configured', 'configurada')
+      : tr(locale, 'not set', 'não definida')
   return ui.col(
     { w: 'full', gap: 12 },
     compactChildren([
-      ui.settingsList({ title: tr(locale, 'Pantheon Cockpit', 'Cockpit Pantheon') }, [
+      ui.settingsList({ title: tr(locale, 'This window', 'Esta janela') }, [
         ui.settingsRow(
           {
             id: 'pantheon.overview',
-            title: tr(locale, 'Pantheon Cockpit overview', 'Visão geral do Cockpit Pantheon'),
+            title: tr(locale, 'Cockpit data', 'Dados do painel'),
             description: `${headerStatus(locale, snapshotState)[0]}${
               snapshot ? ` · Pantheon ${asText(safeGet(snapshot, 'version'), '?')}` : ''
             }`,
@@ -1647,11 +1396,11 @@ function renderSettingsContent(ui, view, state, options) {
         ui.settingsRow(
           {
             id: 'pantheon.language',
-            title: tr(locale, 'Cockpit language', 'Idioma do cockpit'),
+            title: tr(locale, 'Language', 'Idioma'),
             description: tr(
               locale,
-              'Auto follows the host interface language; English and Português override this plugin only.',
-              'Automático segue o idioma do host; Inglês e Português afetam apenas este plugin.',
+              'Auto follows OpenCode. Your choice changes only Pantheon.',
+              'Automático segue o OpenCode. Sua escolha muda só o Pantheon.',
             ),
           },
           ui.row({ gap: 4, wrap: true, align: 'center' }, [
@@ -1665,13 +1414,13 @@ function renderSettingsContent(ui, view, state, options) {
             id: 'pantheon.full',
             title: tr(
               locale,
-              'Full cockpit snapshot (unredacted)',
-              'Snapshot completo do cockpit (sem redação)',
+              'Show the full text of messages',
+              'Mostrar o texto completo das mensagens',
             ),
             description: tr(
               locale,
-              'Default off: GET /snapshot omits agent-authored bodies, objectives and commands. Enabling sends ?full=1 and shows that free text to anyone viewing this window.',
-              'Padrão desligado: GET /snapshot omite corpos, objetivos e comandos escritos por agentes. Ligar envia ?full=1 e mostra esse texto livre a quem vê esta janela.',
+              'Off: messages, goals and commands written by agents stay hidden. On: anyone looking at this window can read them.',
+              'Desligado: mensagens, objetivos e comandos escritos pelos agentes ficam ocultos. Ligado: quem olhar esta janela consegue ler.',
             ),
           },
           ui.switch({
@@ -1682,8 +1431,8 @@ function renderSettingsContent(ui, view, state, options) {
         ui.settingsRow(
           {
             id: 'pantheon.endpoint',
-            title: tr(locale, 'Pantheon cockpit endpoint', 'Endpoint do cockpit Pantheon'),
-            description: `${asText(bridge.baseUrl, DEFAULT_ENDPOINT)} · ${tr(locale, 'transport', 'transporte')}: ${asText(bridge.transport, 'auto')} · ${tr(locale, 'token', 'token')}: ${tokenLabel}`,
+            title: tr(locale, 'Connection', 'Conexão'),
+            description: `${asText(bridge.baseUrl, DEFAULT_ENDPOINT)} · ${tr(locale, 'access key', 'chave de acesso')}: ${tokenLabel}`,
           },
           ui.row({ gap: 6, wrap: true, align: 'center' }, [
             ui.button({
@@ -1701,18 +1450,6 @@ function renderSettingsContent(ui, view, state, options) {
           ]),
         ),
       ]),
-      rpcReady
-        ? ui.button({
-            text: tr(
-              locale,
-              'Save current prefs to server settings (RPC)',
-              'Salvar prefs atuais nas configurações do servidor (RPC)',
-            ),
-            size: 'small',
-            variant: 'outline',
-            onPress: view.Handler(() => actions.saveServerSettings()),
-          })
-        : null,
       options?.showOpenButton === false ? renderCostsSummaryCard(ui, locale, state) : null,
       renderPantheonSettingsSection(ui, view, state),
       options?.showOpenButton
@@ -1740,6 +1477,7 @@ function normalizeRenderState(rawState) {
     settingsState: asObject(safeGet(source, 'settingsState')),
     settingsDraft: asObject(safeGet(source, 'settingsDraft')),
     runsView: normalizeRunsView(safeGet(source, 'runsView')),
+    confirmStop: asBool(safeGet(source, 'confirmStop')),
     prefs: asObject(safeGet(source, 'prefs')),
     snapshotState: {
       status: asText(safeGet(snapshotState, 'status'), 'idle'),
@@ -1756,9 +1494,6 @@ function normalizeRenderState(rawState) {
     draftText: asText(safeGet(source, 'draftText'), ''),
     boardChannel: asText(safeGet(source, 'boardChannel'), 'general'),
     boardTag: asText(safeGet(source, 'boardTag'), 'note'),
-    customDecisionModel: asText(safeGet(source, 'customDecisionModel'), ''),
-    routeEditType: asText(safeGet(source, 'routeEditType'), 'J1'),
-    routeEditTarget: asText(safeGet(source, 'routeEditTarget'), ''),
     pendingUpdatesAction: asText(safeGet(source, 'pendingUpdatesAction'), ''),
     memorySearch: asObject(safeGet(source, 'memorySearch')),
     sessionId: asText(safeGet(source, 'sessionId'), ''),
@@ -1778,6 +1513,7 @@ function renderBody(ui, view, state) {
     state.actions,
   )
   if (endpointError) content.push(endpointError)
+  content.push(renderMission(ui, view, state))
   content.push(renderAttention(ui, view, state))
   if (state.tab === 'settings') {
     content.push(renderSettingsContent(ui, view, state, { showOpenButton: false }))
@@ -1796,11 +1532,7 @@ function renderBody(ui, view, state) {
       card(ui, tr(state.locale, 'No project data yet', 'Ainda sem dados do projeto'), [
         ui.text(
           asText(state.snapshotState.status, '') === 'loading'
-            ? tr(
-                state.locale,
-                'Loading Pantheon cockpit snapshot…',
-                'Carregando snapshot do Cockpit Pantheon…',
-              )
+            ? tr(state.locale, 'Loading the cockpit…', 'Carregando o painel…')
             : tr(
                 state.locale,
                 'Pantheon is not answering. Start OpenCode with PANTHEON_COCKPIT=1, then refresh.',

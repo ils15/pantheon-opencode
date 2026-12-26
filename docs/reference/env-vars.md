@@ -26,7 +26,7 @@ Sandbox mechanics are in [Release Process](../RELEASING.md).
 |---|---|---|
 | `PANTHEON_HOME` | unset | Overrides the config root used for memory and the price cache. Resolution is `PANTHEON_HOME`, else `$XDG_CONFIG_HOME/opencode`, else `~/.config/opencode`. |
 | `XDG_CONFIG_HOME` | `~/.config` | Used when `PANTHEON_HOME` is unset. |
-| `XDG_STATE_HOME` | `~/.local/state` | User state root for the separate local decision-budget SQLite ledger. |
+| `XDG_STATE_HOME` | `~/.local/state` | User state root for the decision-budget SQLite ledger. |
 | `PANTHEON_PROJECT` | unset | Absolute project root for project-first resolution (code mode, persistence). A relative value is rejected where an absolute path is required. |
 | `PANTHEON_HOOKS_LOG` | `<project>/.pantheon/logs/hooks.log` | Overrides the plugin hook log path. |
 
@@ -66,10 +66,10 @@ Backend resolution and report dimensions are in
 | Variable | Default | Purpose |
 |---|---|---|
 | `PANTHEON_VISION_MODEL` | unset | Highest-precedence vision model pin. An explicit pin that does not qualify (non-Zen, text-only, or absent from the catalog) is discarded and automatic selection takes over. |
-| `PANTHEON_OPENCODE_API_KEY` | unset | OpenCode Zen credential for native vision and the vision MCP. |
+| `PANTHEON_OPENCODE_API_KEY` | unset | OpenCode Zen credential for vision. |
 | `OPENCODE_API_KEY` | unset | Shared fallback credential for Zen endpoints. |
 
-Model precedence and the degradation chain are in [MCP](../MCP.md#pantheon-vision).
+Model precedence and credentials are in [Vision](../guides/vision.md#4-configuring-your-vision-model).
 
 ## Models
 
@@ -86,48 +86,6 @@ Model precedence and the degradation chain are in [MCP](../MCP.md#pantheon-visio
 | `PANTHEON_MERGE_CHECK` | `auto` | What runs after `merge_ephemeral` lands a worker branch. `auto` repeats the checks the steps recorded; `off` runs nothing; any other value is the one command to run, without pipes or `&&`. |
 
 A worker never starts another worker. That limit is fixed.
-
-## Local decision recommendation
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `PANTHEON_LOCAL_DECISION_ROUTER` | unset (disabled) | Set to `1` to enable only the standalone local advisory API. It does not enable provider transport, host dispatch, or permissions. |
-
-The API contract and its abstention behavior are in
-[Local Decision Router](local-decision-router.md).
-
-## Decision layer flags (shadow adapters)
-
-All four flags are read once when the plugin registers, so changing any of
-them needs a host restart. None is set in a default install; anything other
-than the listed truthy values leaves the feature off.
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `PANTHEON_P7_LOOP` | unset (off) | `1`, `on` or `true` enables the P7 loop adapter on `session.execution.succeeded`. It counts executions and writes `effect: none` observations to an in-memory, bounded collector that the plugin never reads back (it is exposed only to tests); it does not enforce loop limits. The 12-execution cap (`P7_LOOP_MAX_EXECUTIONS`) is advisory: no measured host surface signals a new user turn, so the streak is not claimed to reset. |
-| `PANTHEON_P8_GUARDRAIL` | unset (off) | `1`, `on` or `true` would enable the P8 guardrail on `permission.evaluate` only. It can only narrow, and it remains **off**: C8 closed by measurement, and the verdict is that the declared rules match no delivered payload, so the point is recorded as `advisory` and narrows nothing. A written `deny` is honoured by the host, but no declared rule can produce one. `execute.before` remains the only hard barrier. |
-| `PANTHEON_J1_RISK_SCORE` | unset (off) | `1`, `on` or `true` enables the J1 risk-score shadow gate on `execute.before` for write/execute tool calls (bash/shell and webfetch, file writes). Each observed call fires ONE bounded native Jev decision through the same gate chain as `pantheon_jev_decide` (config, consent, budget reservation, `decision.egress` permission) and records `effect: none` shadow records (reason tokens like `risk-3-intent-yes`, `skip-timeout`) to the in-memory, bounded collector the plugin never reads back. The request carries no user content: tool name token, scope class and the tool input's sha256 only. Fail-open on every failure mode; fired without awaiting the hook, self-bounded at 2s, never retried. Shadow never blocks — the only reachable verdict is `observe`. See [V2 Native Decisions](native-decisions.md#j1-risk-score-gate-shadow). |
-| `PANTHEON_J3_ESCALATION` | unset (off) | `1`, `on` or `true` enables the J3 turn-complexity escalation **shadow** classifier on `execute.before` for delegate dispatches (the native `subagent` tool). Each dispatch fires ONE bounded native Jev decision through the same gate chain as `pantheon_jev_decide` (config, consent, budget reservation, `decision.egress` permission) asking one score question ("complexity of this delegation", 2–10 levels) and records `effect: none` shadow records (reason tokens like `esc-cheap-c2`, `esc-main-c-na`, `skip-timeout`). The request carries no user content: delegate agent token, Brief sha256, Brief length and the local risk-word flag only — the Brief text never leaves the machine. Local rails (risk words, user-pinned model, >8,000-char Brief) and every unsure or timed-out answer force the main model. **Shadow only: the recorded verdict never changes the dispatched model in this phase** — the per-agent override mechanism exists behind a tested seam for a separately reviewed activation. Fired without awaiting the hook, self-bounded at 2s, never retried. See [V2 Native Decisions](native-decisions.md#j3-turn-complexity-escalation-shadow). |
-| `PANTHEON_JEV_AUTO_ROLLOVER` | unset (off) | When set to `1`, a 1-month `PERIOD_MISMATCH` on a gated `pantheon_jev_decide` call automatically advances the budget ledger's active UTC month to the current UTC month (subject to `confirmBudgetPeriod` single-month rules). Default is off (`PERIOD_MISMATCH` returns a typed refusal with the exact `decision-router period confirm` hint). |
-
-Shadow points (P1, P2, P3, P9, P11) have no environment switch: there is no
-behaviour to switch. P1 and P2 are registered on `session.hook('prompt')` and
-observe a projection of the admission payload carrying only `prompt.agents` and
-`prompt.skills` — no text, no file bytes, no metadata. P3 is registered at its
-declared `tool.invoke`: the `pantheon_local_decision` tool hands the adapter its
-own input, which carries `complexity` and `gateStatus`, so it records a
-classification when the tool is invoked. P9 is registered on
-`session.hook('compaction')` and reads the measured carrier only — the top-level
-`sessionID` and the `system` parts — pushing nothing into the injected context.
-P11 is registered inside `ctx.tool.transform` and reads the draft the host hands
-it without calling any mutator. Each record says `effect: none` and goes
-to an in-memory, bounded collector that the plugin never reads back (exposed only
-to tests). They cannot deny, delay or mutate admission; P2 stays advisory and
-never filters.
-
-P4, P5, P6 and P10 have no adapter: no measured host surface carries the input
-they would need, so the unused ones were removed in 2.10. They change nothing. Coverage and unmeasured surfaces are in
-[Local Decision Router](local-decision-router.md#measured-coverage-and-unmeasured-surfaces-decision-layer).
 
 ## Decision-provider credentials
 

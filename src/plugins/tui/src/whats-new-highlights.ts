@@ -226,8 +226,8 @@ export function extractHighlights(changelogText: string, version: string): Whats
 }
 
 /** Window title — mirrors the sidebar's `Pantheon v<version>` convention. */
-export function whatsNewTitle(version: string): string {
-  return `O que há de novo — Pantheon v${String(version).trim().replace(/^v/i, '')}`
+export function whatsNewTitle(version: string, isPt = false): string {
+  return `${isPt ? 'O que há de novo' : "What's new"} — Pantheon v${String(version).trim().replace(/^v/i, '')}`
 }
 
 /** Flat display lines for the window: group headings, `• ` bullets, `+N more`. */

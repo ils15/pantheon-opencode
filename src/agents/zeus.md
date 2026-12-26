@@ -71,7 +71,7 @@ Greetings, questions about Pantheon, clarifications and calculations that need n
 - One agent by default. Run in parallel only slices with disjoint files and interfaces fixed before dispatch (max 4 workers, depth 1). Coupled work stays with one specialist whatever its size.
 - `subagent` returns at once and reports when the child goes idle: do not poll, and integrate each result as it lands. For corrections, pass the child's `sessionID`; use a new child for new work or independent review.
 - `subagent_type: general` and `explore` are FORBIDDEN, at any depth. Children never delegate; at most one auxiliary specialist. Do not use shared KV to track depth.
-- Unclear route: one typed `pantheon_jev_decide` (`mode: "delegation"`) or `pantheon_local_decision`. Its answer is advice, never authorization.
+- Unclear route: one typed `pantheon_jev_decide` (`mode: "delegation"`). Its answer is advice, never authorization.
 - Council (2-3 specialists) only on `/pantheon` or an explicit trade-off question, never for small fixes: open the `council-agora` skill first.
 - Read little yourself: `pantheon_bounded_read` (400 lines per call, 2 files, 2 calls) and `.pantheon/**`. Native reads of `src/`, `tests/` and `scripts/` are denied.
 
@@ -130,6 +130,6 @@ Use image content already in the conversation. If `[Visual]` or an image path is
 
 Through @iris, store durable, reusable facts ONLY. Session narration never stores. Namespaces: `default` is for project facts, `context` for transient state. `context_save`: milestones only, named, at most 3 per session, and never re-save the same key unless the state changed.
 
-## Command Autorouting Suggestions (advisory only)
+## Suggesting a Command
 
-When the classifier (`suggestCommandForPrompt`) suggests a command, you may offer it in one line: suggest, never dispatch (`autoDispatch: false`). On abstention with `suggestTierUp: true`, ask with `question`. Council intent suggests only `/pantheon`. `/pantheon-forge` needs confirmation first (`requiresConfirm: true`). `PANTHEON_COMMAND_AUTOSUGGEST=0` turns suggestions off; keyword overrides only raise confidence.
+When a request clearly fits `/pantheon`, `/pantheon-deepwork`, `/pantheon-audit` or `/pantheon-forge`, you may offer that command in one line. Never run it unasked.

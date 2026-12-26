@@ -67,7 +67,7 @@ The quality gate spans three distinct layers that must not be conflated:
 3. **Remaining limitations** (what is *not* guaranteed for every delivery):
    - **No universal reviewer-invocation gate:** no global pre-merge or pre-delivery hook in this repository forces `@themis` to be invoked on every sensitive change. If a workflow skips calling `@themis`, nothing blocks the delivery automatically.
    - **Tool-level vs delivery-level verification:** `pantheon_review_verdict` validates its own enum and summary; it does **not** automatically verify git diff hashes or test receipts unless a caller/coordinator invokes `reconcileReviewVerdict` (or equivalent revision/evidence checks).
-   - **Advisory scanner:** `scripts/themis_heuristic_scan.py` is run by hand from `pantheon-audit` and cannot block a change.
+   - **Advisory scanner:** `scripts/heuristic-scan.mjs` is run by hand from `pantheon-audit` and cannot block a change.
 
 > **Historical note:** Earlier revisions of this guide stated that no code in this repository read a review verdict. That is no longer true: `pantheon_review_verdict`, `strategy-store.ts`, `ephemeral-worker.ts`, `review-lenses.ts`, and `verdict-contract.ts` all process verdicts. What remains prompt-level is *invoking* the reviewer consistently on every risk-qualifying change.
 
@@ -80,7 +80,7 @@ failing-closed gates, but they are not the reviewer:
 | A child session may not delegate again | same guard, child-session branch; the permission hook also checks `parentID` | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
 | Caller/target delegation matrix | the permission hook, when the host exposes it (see [§3.5](#35-what-you-can-rely-on-at-runtime)) | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
 | The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts), fed by the agent of the `execute.before` event ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) |
-| Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/code_mode.py`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/code_mode.py) via `approve_code_script` |
+| Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/pantheon-mcp-server.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/pantheon-mcp-server.mjs) via `approve_code_script` |
 | Routing/frontmatter consistency | repo validator script | `scripts/validate-routing.mjs` |
 | Secrets | pre-commit gitleaks + CI scan | `.pre-commit-config.yaml:7` |
 
@@ -111,13 +111,13 @@ every pull request**, and a failing check fails the job. The residue is the trig
 list: the workflow has no `push:` trigger, so a commit pushed straight to `main` is
 ungated. Verified 2026-10-04 at `80bac52`.
 
-**Not enforced as a general review contract.** The repository has focused 80% gates
-for Python MCP code and the TypeScript plugin, but they do not guarantee that the
+**Not enforced as a general review contract.** The repository has a focused coverage gate
+for the TypeScript plugin, but it does not guarantee that the
 reviewer runs on every risk-qualifying change. While `pantheon_review_verdict` and
 `verdict-contract.ts` handle structured verdict validation, `BLOCK` remediation, and
 fail-closed reconciliation, invoking IntentGate, post-delegation review, and deprecation
 audits remains a prompt-level contract. The broad Node coverage command is report-only;
-the focused gates are separate CI jobs.
+the focused gate is a separate CI job.
 
 **Orchestrator control boundary.** When `pantheon_review_verdict` records `BLOCK` in
 autonomous mode, it emits `'review:verdict'` and can trigger up to 2 synthetic
@@ -218,7 +218,7 @@ that layer provided and where the capability now has no replacement.
 | # | Layer | Location | What it actually controls | Load-bearing? |
 |---|---|---|---|---|
 | 1 | Per-agent frontmatter | [`src/agents/*.md`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents) | `mode`, `temperature`, `reasoning_effort` and the body reach the host through the roster the plugin registers. The `permission:` block does **not** reach it. | **Partly** — see [§2.6](#26-which-layer-is-load-bearing) |
-| 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. The advisory local decision router also reads `agents.<a>.skills` and `permission.task`. **Every other permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
+| 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. **Every other permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
 | 3 | The plugin's runtime guards | `tool.execute.before`, `permission.evaluate` | Blocked-tool set for read-only sessions, the caller/target delegation matrix, and the orchestrator read guard. This is the only layer in the package that can stop a call. | **Yes** — see [§2.4](#24-layer-3-the-plugins-runtime-guards) |
 
 ### 2.2 Layer 1 — per-agent frontmatter
@@ -247,8 +247,8 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 |---|---|
 | `presets:` | **Read.** [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) |
 | `presets.<n>.agents.<a>.model` | **Read.** `applyPreset`, [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) (assignment at `:496`) |
-| `agents:` (roles, capabilities, skills, model mapping) | Partly — the validator reads it, and the advisory local decision router reads `skills` ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts)); the plugin does not |
-| `permission.task:` | **Read at runtime**, by the advisory local decision router ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts), applied at `:280`). The plugin's enforcement matrix is code, not this file |
+| `agents:` (roles, capabilities, skills, model mapping) | Read by the validator only |
+| `permission.task:` | Read by the validator only. The plugin's enforcement matrix is code, not this file |
 | `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)) |
 | `auto_continue:` | **Removed** — no consumer. OpenCode's `/goal` continues a session |
 | `background_job_board:` | **Removed** — no consumer. The limit on parallel workers is an environment variable ([§3.1](#31-two-mechanisms-and-what-each-is-for)) |
@@ -258,18 +258,12 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 
 Three of these deserve their own note.
 
-**`permission.task:` is read, and its value contradicts the frontmatter without changing behaviour.**
+**`permission.task:` is read only by the validator, and its value contradicts the frontmatter without changing behaviour.**
 [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) declares a single global rule, `"*": allow`. Every agent's
 frontmatter instead declares `"*": deny` except the orchestrator's
-(`scripts/validate-routing.mjs`). The reader is the advisory local decision router:
-`parsePolicy` requires a non-empty `permission.task` and fails closed to "policy
-unavailable" without it ([`src/pantheon/local-orchestration.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/local-orchestration.ts)),
-and a canonical-routing test pins `"*": allow` ([`tests/pantheon/local-decision-router.test.ts`](https://github.com/ils15/pantheon-opencode/blob/main/tests/pantheon/local-decision-router.test.ts)).
-Because `isAgentAllowed` treats `"*": allow` as "no restriction", the YAML narrows
-nothing: the enforced matrix is `src/pantheon/delegation-policy.ts` and
-`src/pantheon/delegation-enforce.ts`. A second loader,
-`loadRoutingPermissionTask`, was uncalled and has been removed; the advisory
-router is the only reader of this block.
+(`scripts/validate-routing.mjs`). Nothing at runtime reads the YAML block:
+the enforced matrix is `src/pantheon/delegation-policy.ts` and
+`src/pantheon/delegation-enforce.ts`.
 
 **Only one function reads `presets.<n>.agents.<a>.model`.**
 The live reader is `applyPreset` ([`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs)), which walks
@@ -506,11 +500,8 @@ The distinction matters: the claim is about this repository's read graph, not ab
 the host's.
 
 **Layer 2 (`routing.yml`) grants and delegates nothing.** Only the
-`presets:` block, `agents.<a>.skills` and `permission.task` are read at runtime
-([§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)) — and the last two only by
-the advisory local decision router, which narrows recommendations and dispatches nothing.
-The `*: allow` rule in `permission.task` is the permissive default that reader needs in
-order to load at all; it does not grant anything. The enforced matrix is code
+`presets:` block is read at runtime
+([§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not)). The enforced matrix is code
 (`src/pantheon/delegation-policy.ts`, `src/pantheon/delegation-enforce.ts`).
 
 **The `tools:` map and a `permission:` block are not equivalent.** This is the
@@ -826,7 +817,7 @@ layers themselves are described in section 2.
 | INSTALLATION's permission example vs the host's form | Write `{action, resource, effect}` yourself; no converter normalises anything. |
 | Orchestrator depth counter vs session hierarchy | The plugin's parent-child hierarchy is the enforced mechanism. |
 | `AGENTS.global.md` role table vs canonical agents | The table is a generator string, not rendered. |
-| Broad coverage report vs focused gates | The broad report is report-only; Python MCP and the plugin have separate 80% gates. |
+| Broad coverage report vs focused gates | The broad report is report-only; the plugin has its own gate. |
 | `permission.mcp.*` vs what the host evaluates | The host evaluates `<server>_<tool>`/`<server>_*`; the old key is inert and nothing translates it. |
 
 ## 5. Open questions and known issues

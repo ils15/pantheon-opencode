@@ -33,7 +33,7 @@ const validSnapshot = {
 
 const sampleSettings = {
   gates: {
-    behaviors: [{ id: 'gate-j1-risk-gate', enabled: true, kind: 'runtime', owner: 'pantheon' }],
+    behaviors: [{ id: 'gate-context-pruner', enabled: true, kind: 'runtime', owner: 'pantheon' }],
   },
   decisionRouter: {
     schemaVersion: 3,
@@ -44,12 +44,6 @@ const sampleSettings = {
     curatedModels: { openrouter: ['anthropic/claude-haiku-4.5'] },
   },
   presets: { active: 'go-fast', available: ['go-fast', 'go-free'] },
-  j1: {
-    mode: 'shadow',
-    threshold: 0.8,
-    envVar: 'PANTHEON_J1_RISK_SCORE',
-    thresholdEnvVar: 'PANTHEON_J1_ENFORCE_THRESHOLD',
-  },
 }
 
 function createUiMock() {
@@ -182,7 +176,9 @@ test('rpcCall unwraps OpenCode v2.6.7 { output: { ok, status, json } } double en
   const updatedSettings = {
     ...sampleSettings,
     gates: {
-      behaviors: [{ id: 'gate-j1-risk-gate', enabled: false, kind: 'runtime', owner: 'pantheon' }],
+      behaviors: [
+        { id: 'gate-context-pruner', enabled: false, kind: 'runtime', owner: 'pantheon' },
+      ],
     },
   }
   const server = {
@@ -289,7 +285,7 @@ test('rpcCall unwraps OpenCode v2.6.7 { output: { ok, status, json } } double en
   ])
 
   // applySettings must populate both result.json and result.data consistently with readSettings.
-  const applyRes = await bridge.applySettings({ gates: { 'gate-j1-risk-gate': false } })
+  const applyRes = await bridge.applySettings({ gates: { 'gate-context-pruner': false } })
   assert.equal(applyRes.ok, true)
   assert.equal(applyRes.source, 'rpc')
   assert.equal(applyRes.status, 200)
@@ -298,7 +294,7 @@ test('rpcCall unwraps OpenCode v2.6.7 { output: { ok, status, json } } double en
   assert.deepEqual(rpcCalls[2], [
     'pantheon.bridge',
     'applySettings',
-    { gates: { 'gate-j1-risk-gate': false } },
+    { gates: { 'gate-context-pruner': false } },
     { directory: '/home/user/workspace-a' },
   ])
 
@@ -330,7 +326,7 @@ test('applySettings also populates result.json for direct non-wrapped mock RPC r
     options: { cockpitRpc: true },
   })
   assert.equal((await bridge.probeRpc()).ok, true)
-  const applied = await bridge.applySettings({ gates: { 'gate-j1-risk-gate': true } })
+  const applied = await bridge.applySettings({ gates: { 'gate-context-pruner': true } })
   assert.equal(applied.ok, true)
   assert.deepEqual(applied.json, sampleSettings)
   assert.deepEqual(applied.data, sampleSettings)
@@ -455,7 +451,7 @@ test('renderPantheonSettingsSection surfaces settingsState.error even when !rpcR
     'real settingsState.error must be shown when !rpcReady && !data',
   )
   assert.equal(
-    errTexts.some((t) => t.includes('Click Refresh settings to try read-only loopback HTTP')),
+    errTexts.some((t) => t.includes('Press Refresh settings')),
     false,
     'static unavailable prompt must not swallow settingsState.error',
   )
@@ -467,9 +463,7 @@ test('renderPantheonSettingsSection surfaces settingsState.error even when !rpcR
     settingsState: { status: 'idle', data: null, error: '' },
   })
   const idleTexts = collectTexts(idleNodes)
-  assert.ok(
-    idleTexts.some((t) => t.includes('Click Refresh settings to try read-only loopback HTTP')),
-  )
+  assert.ok(idleTexts.some((t) => t.includes('Press Refresh settings')))
 
   // Read-only data with a subsequent refresh error displays both read-only note and error.
   const { ui: roUi, nodes: roNodes } = createUiMock()
@@ -478,7 +472,7 @@ test('renderPantheonSettingsSection surfaces settingsState.error even when !rpcR
     settingsState: { status: 'ready', readOnly: true, data: sampleSettings, error: realError },
   })
   const roTexts = collectTexts(roNodes)
-  assert.ok(roTexts.some((t) => t.includes('Read-only via loopback HTTP')))
+  assert.ok(roTexts.some((t) => t.includes('only lets this window read the settings')))
   assert.ok(roTexts.includes(realError))
 })
 

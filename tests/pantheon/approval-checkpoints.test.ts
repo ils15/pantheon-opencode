@@ -18,7 +18,6 @@ import {
   canonicalStringify,
   computeActionHash,
 } from '../../src/pantheon/approval-checkpoint-store.ts'
-import { readCockpitBusEvents } from '../../src/pantheon/cockpit-events.ts'
 import {
   approvalInputHash,
   consumeApprovalCheckpoint,
@@ -27,7 +26,8 @@ import {
   hasApproval,
   mintApproval,
   resetApprovals,
-} from '../../src/pantheon/j1-approvals.ts'
+} from '../../src/pantheon/approvals.ts'
+import { readCockpitBusEvents } from '../../src/pantheon/cockpit-events.ts'
 
 function tempStore(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-approval-checkpoints-'))
@@ -59,7 +59,7 @@ test('canonical JSON: key order does not change the action hash', () => {
 
 test('restart persistence: a NEW process sees the approval minted by a prior process', (t) => {
   const { dir, filePath } = tempStore(t)
-  const moduleUrl = new URL('../../src/pantheon/j1-approvals.ts', import.meta.url).href
+  const moduleUrl = new URL('../../src/pantheon/approvals.ts', import.meta.url).href
   const childCode = (mode: 'mint' | 'check') => `
     import { approvalInputHash, mintApproval, hasApproval } from ${JSON.stringify(moduleUrl)}
     const hash = approvalInputHash({ command: 'restart-check', cwd: '/repo' })
@@ -313,13 +313,12 @@ test('cockpit decision-attention events are emitted on pending-mint and consumpt
   assert.ok(events.some((ev) => ev.detail.includes('approved')))
 })
 
-test('StepState union is unchanged (exactly 5 states; approval is overlay metadata only)', (t) => {
+test('an approval is overlay metadata, never a step state', (t) => {
   const source = readFileSync(new URL('../../src/pantheon/step-ledger.ts', import.meta.url), 'utf8')
-  const match = source.match(/export type StepState = ([^\n]+)/)
-  assert.ok(match, 'StepState type found')
-  const states = [...(match[1]?.matchAll(/'([^']+)'/g) ?? [])].map((m) => m[1])
-  assert.deepEqual(states, ['pending', 'in_progress', 'done', 'blocked', 'rolled_back'])
-  // The approval overlay rides on checkpoint metadata, never a 6th state.
+  const union = /export type StepState =([\s\S]*?)\n\n/.exec(source)?.[1] ?? ''
+  const states = [...union.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '')
+  assert.ok(states.includes('in_progress'), 'StepState type found')
+  assert.ok(!states.some((state) => state.includes('approv')))
   const { store } = tempStore(t)
   const pending = store.createPendingCheckpoint({
     sessionID: 'ses-overlay',

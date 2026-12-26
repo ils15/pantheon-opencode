@@ -1,5 +1,5 @@
 /**
- * Pre-exec interview and deepwork launch guard.
+ * Deepwork launch guard.
  */
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -13,66 +13,6 @@ import {
   updateTaskState,
   writePlan,
 } from '../../src/pantheon/deepwork/plan-tracker.ts'
-import { applyTurnDecisionToPrompt } from '../../src/pantheon/local-decision-prompt.ts'
-import {
-  localDecisionForTest,
-  requiresStructuredInterview,
-  STRUCTURED_INTERVIEW_GUIDANCE,
-  shouldRefine,
-} from '../../src/pantheon/local-decision-turn.ts'
-
-// ---------------------------------------------------------------- interview
-
-const VAGUE_MULTI =
-  'refatora o dashboard e corrigir o login e melhorar o acesso: tudo misturado sem escopo algum e urgente demais para todo mundo agora'
-const CLEAR_SINGLE = 'fix the single typo in src/a.ts acceptance criteria: builds pass'
-
-describe('A: pre-exec structured interview', () => {
-  it('forces interview when refineRecommended && multi-domain', () => {
-    const decision = localDecisionForTest(VAGUE_MULTI, undefined, 'LOCAL_SELECTION')
-    assert.equal(decision.refineRecommended, shouldRefine(VAGUE_MULTI))
-    assert.equal(decision.refineRecommended, true)
-    assert.ok((decision.domains ?? []).length >= 2, `domains=${JSON.stringify(decision.domains)}`)
-    assert.equal(requiresStructuredInterview(decision), true)
-  })
-
-  it('forces interview when refineRecommended && high-risk', () => {
-    const request =
-      'refactor the authentication and fix the login: schema migration and oauth changes are tangled together with everything mixed and urgent'
-    const decision = localDecisionForTest(request, undefined, 'LOCAL_SELECTION')
-    assert.equal(decision.refineRecommended, true, `request=${request}`)
-    assert.equal(decision.risk, 'high')
-    assert.equal(requiresStructuredInterview(decision), true)
-  })
-
-  it('does NOT force interview for a clear single-domain request', () => {
-    const decision = localDecisionForTest(CLEAR_SINGLE, undefined, 'LOCAL_SELECTION')
-    assert.equal(requiresStructuredInterview(decision), false)
-  })
-
-  it('prompt guidance requires the interview BEFORE dispatch and names only registered tools', () => {
-    assert.match(STRUCTURED_INTERVIEW_GUIDANCE, /question/)
-    assert.match(STRUCTURED_INTERVIEW_GUIDANCE, /BEFORE dispatch/)
-    assert.match(STRUCTURED_INTERVIEW_GUIDANCE, /`pantheon_deepwork`/)
-    assert.doesNotMatch(STRUCTURED_INTERVIEW_GUIDANCE, /recordInterviewOutcome/)
-    const decision = localDecisionForTest(VAGUE_MULTI, undefined, 'LOCAL_SELECTION')
-    const prompt: Record<string, unknown> = { text: VAGUE_MULTI, skills: 'undefined' }
-    const applied = applyTurnDecisionToPrompt(prompt, decision)
-    assert.equal(applied.interviewRequired, true)
-    assert.match(String(prompt.text), /structured interview/i)
-    // Idempotent: a second application does not duplicate the guidance.
-    applyTurnDecisionToPrompt(prompt, decision)
-    assert.equal(String(prompt.text).split('pre-exec structured interview required').length - 1, 1)
-  })
-
-  it('clear request leaves the prompt untouched', () => {
-    const decision = localDecisionForTest(CLEAR_SINGLE, undefined, 'LOCAL_SELECTION')
-    const prompt: Record<string, unknown> = { text: CLEAR_SINGLE, skills: 'undefined' }
-    const applied = applyTurnDecisionToPrompt(prompt, decision)
-    assert.notEqual(applied.interviewRequired, true)
-    assert.equal(prompt.text, CLEAR_SINGLE)
-  })
-})
 
 // ---------------------------------------------------------------- launch guard
 
@@ -103,7 +43,7 @@ function launchPlan(overrides: Partial<DeepworkPlan> = {}): DeepworkPlan {
   } as DeepworkPlan)
 }
 
-describe('A: fail-closed deepwork launch guard', () => {
+describe('fail-closed deepwork launch guard', () => {
   it('blocks pending->in_progress while a decision is pending', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'pantheon-pr8-guard-'))
     try {

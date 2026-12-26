@@ -16,11 +16,6 @@ import {
   utcPeriodOf,
 } from './decision-router-budget-gates.mjs'
 import {
-  resolveV2DecisionEgress,
-  V2_DECISION_EGRESS_DEFAULT,
-  V2_DECISION_EGRESS_TRANSPORT,
-} from './decision-router-egress.mjs'
-import {
   applyDecisionLayerPlan,
   buildDecisionLayerPlan,
   formatDecisionLayerPlan,
@@ -36,6 +31,7 @@ import {
   provisionCloudflareHostProvider,
   provisionTypesafeHostProvider,
   readUserDecisionRouterConfig,
+  resolveDecisionEgress,
   resolveUserDecisionRouterConfigPath,
   updateUserDecisionRouterConfig,
   writeUserDecisionRouterConfig,
@@ -92,10 +88,9 @@ export function decisionRouterHelp() {
     '  --selection <value>  same values as `select`',
     '  --accept-migration   allow a schema migration that would enable turn selection',
     '',
-    `Egress default: ${V2_DECISION_EGRESS_DEFAULT}. Enablement, consent, one cap- and period-eligible`,
+    'Egress default: off. Enablement, consent, one cap- and period-eligible',
     'candidate and the host permission gate are all required; any missing item means zero requests.',
-    `Provider endpoints are retained ${V2_DECISION_EGRESS_TRANSPORT.wireStatus} (UNWIRED) here; this`,
-    'interface adds no transport and never claims the transport was removed.',
+    'This command only edits the configuration and the limits; it never calls a model.',
   ].join('\n')
 }
 
@@ -432,7 +427,7 @@ export async function runDecisionRouterCommand(
       const result = ledger.confirmBudgetPeriod(expected, target)
       if (result.status !== 'confirmed')
         throw new Error(`Budget period confirmation denied: ${result.reason}`)
-      stdout(`Explicit period confirmed: ${result.activePeriod}. Automatic rollover is disabled.`)
+      stdout(`Explicit period confirmed: ${result.activePeriod}.`)
     } finally {
       ledger.close()
     }
@@ -556,7 +551,7 @@ export async function runDecisionRouterCommand(
       } else {
         const result = ledger.confirmBudgetPeriod(active, wallPeriod)
         if (result.status === 'confirmed') {
-          stdout(`Budget period confirmed: ${result.activePeriod}. Automatic rollover is disabled.`)
+          stdout(`Budget period confirmed: ${result.activePeriod}.`)
         } else {
           stdout(
             `Budget period NOT confirmed (${result.reason}); run: decision-router period confirm --current ${active ?? 'none'} --next ${wallPeriod}`,
@@ -795,7 +790,7 @@ function capEligibleCandidates(config, inspection, wallPeriod) {
 }
 
 function describeEgress(config, inspection, wallPeriod) {
-  return resolveV2DecisionEgress(config, capEligibleCandidates(config, inspection, wallPeriod))
+  return resolveDecisionEgress(config, capEligibleCandidates(config, inspection, wallPeriod))
 }
 
 function describeEgressLine(egress) {

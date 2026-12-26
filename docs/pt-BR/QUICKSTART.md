@@ -12,7 +12,6 @@ Certifique-se de que seu ambiente atende aos seguintes requisitos:
 
 1. **OpenCode:** Versão 2.x instalada (suporte nativo ao host 2.x).
 2. **Node.js:** Versão `>=26.3.0` (necessária para as ferramentas nativas e interface TUI do Pantheon).
-3. **Python (Opcional / Legado):** Versão `3.11+` apenas se você optar pelos servidores MCP legados em Python (todas as ferramentas nativas rodam em TypeScript/Node).
 
 ---
 
@@ -73,7 +72,6 @@ opencode
 | **Documentos** | Planos, relatórios e decisões de arquitetura (ADR). |
 | **Subagente** | Um agente aberto para uma única tarefa. |
 | **Worktree** | Cópia separada do repositório, para agentes em paralelo não colidirem. |
-| **Filtro de Risco (J1)** | Checagem que registra, avisa ou bloqueia ações arriscadas. |
 
 A lista completa está no [glossário](reference/glossary.md).
 
@@ -149,7 +147,7 @@ flowchart TD
     Zeus -->|"Entrega final com relatório de tokens e custos"| User
 ```
 
-1. **Roteamento Inteligente:** O `@zeus` avalia a complexidade. Tarefas simples vão direto ao especialista; demandas amplas passam por planejamento estruturado.
+1. **Distribuição:** O `@zeus` avalia a complexidade. Tarefas simples vão direto ao especialista; demandas amplas passam por planejamento estruturado.
 2. **Planejamento com `@athena`:** O plano é gerado em formato estruturado Deepwork (`.pantheon/deepwork/<slug>/plan.json` e `PLAN.md`).
 3. **Portão de Perguntas Interativo:** Dúvidas de arquitetura (`decisions_needed`) **nunca** são deixadas como texto solto no chat. O `@zeus` invoca a ferramenta nativa `question` do OpenCode, exibindo opções estruturadas com a indicação `(Recomendado)`.
 4. **Implementação em TDD:** Os especialistas escrevem testes primeiro (RED) e implementam o código até que todos passem (GREEN).

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Fast-path CLI built by @talos and @brontes.
+ * Example used by docs/start/first-task.md.
  * Zero-dependency, sub-second execution, diagnostic health report.
  */
 

@@ -171,7 +171,7 @@ export function writeDecisionBudgets(
     if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
       return {
         ok: false,
-        reason: 'budget ledger not initialized — configure via `decision-router setup-model` first',
+        reason: 'the limit can change after the first question to the assistant',
       }
     }
     return { ok: false, reason: 'budget ledger path is inaccessible' }
@@ -200,6 +200,12 @@ export function writeDecisionBudgets(
                                        per_decision_cap_micros = excluded.per_decision_cap_micros,
                                        updated_at_ms = excluded.updated_at_ms`,
       ).run(monthlyCapMicros, perDecisionCapMicros, timestamp)
+      // One limit for everything: a lower one kept per provider or model would win over it.
+      for (const table of ['provider_caps', 'model_caps']) {
+        db.prepare(
+          `UPDATE ${table} SET monthly_cap_micros = ?, per_decision_cap_micros = ?, updated_at_ms = ?`,
+        ).run(monthlyCapMicros, perDecisionCapMicros, timestamp)
+      }
       db.exec('COMMIT')
     } catch (txError) {
       try {
@@ -235,11 +241,11 @@ function buildSchedulesGroup(input: { schedules: SchedulesLoad; isPt: boolean })
       note:
         schedules.state === 'corrupt'
           ? input.isPt
-            ? 'store corrompido — runner falha fechado, estado desconhecido (não vazio)'
-            : 'store corrupt — runner fails closed, state unknown (not empty)'
+            ? 'arquivo corrompido: não dá para saber o que está agendado'
+            : 'corrupt file: what is scheduled is unknown'
           : input.isPt
-            ? 'somente leitura — pausar/remover agendamentos chega em fase posterior'
-            : 'read-only — pause/remove actions arrive in a later phase',
+            ? 'quem roda é o OpenCode 2.6 ou mais novo; aqui é só leitura'
+            : 'OpenCode 2.6 or newer runs them; read-only here',
     },
   ]
   if (schedules.corruptCount > 0) {
@@ -259,21 +265,16 @@ function buildSchedulesGroup(input: { schedules: SchedulesLoad; isPt: boolean })
           : schedule.triggerEvents.length > 0
             ? schedule.triggerEvents.join(', ')
             : '—'
-    const nextText =
-      schedule.nextRunSource === 'host'
+    const value = !schedule.enabled
+      ? input.isPt
+        ? 'desativado'
+        : 'disabled'
+      : schedule.hostMirrored
         ? t(I18N.autonomy.scheduledByHost, lang)
-        : schedule.nextRunSource === 'runner'
-          ? t(I18N.memoryPlaybooks.nextComputedByRunner, lang)
-          : schedule.nextRunText
-    const value =
-      schedule.hostMirrored && schedule.enabled
-        ? t(I18N.autonomy.mirroredValue, lang)
-        : schedule.enabledText
-    const mirrorNote =
-      schedule.hostMirrored && schedule.enabled
-        ? input.isPt
-          ? ` · origem: espelhado em automação do host (${schedule.hostAutomationId ?? '?'}) · timer local ignorado (skipped_mirrored)`
-          : ` · source: mirrored to host automation (${schedule.hostAutomationId ?? '?'}) · local timer skipped (skipped_mirrored)`
+        : t(I18N.autonomy.notScheduled, lang)
+    const hint =
+      schedule.enabled && !schedule.hostMirrored
+        ? ` · ${t(I18N.autonomy.notScheduledNote, lang)}`
         : ''
     const rate =
       schedule.maxRunsPerWindow !== undefined
@@ -283,7 +284,7 @@ function buildSchedulesGroup(input: { schedules: SchedulesLoad; isPt: boolean })
       id: `autonomy.schedules.entry.${index}`,
       name: schedule.id,
       value,
-      note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ''}${rate}${mirrorNote} · next: ${nextText} (${schedule.nextRunSource})`,
+      note: `${schedule.kind} · ${expr}${schedule.timezone ? ` · ${schedule.timezone}` : ''}${rate}${hint}`,
     })
   })
   const hiddenByBuilder = Math.max(0, schedules.schedules.length - AUTONOMY_LIVE_MAX_ROWS)
@@ -312,60 +313,31 @@ export function buildAutonomyTab(input: {
     title: isPt ? 'Autonomia' : 'Autonomy',
     groups: [
       {
-        title: isPt ? 'Orçamentos de Decisão (Jev)' : 'Decision Budgets (Jev)',
+        title: isPt
+          ? 'Limite de gasto do assistente de decisão'
+          : 'Decision assistant spending limit',
         rows: [
           {
             id: 'autonomy.budget.monthly',
-            name: isPt ? 'Teto Mensal (USD)' : 'Monthly Budget Cap',
+            name: isPt ? 'Por mês' : 'Per month',
             value: formatUsd(input.budgets.monthlyUsd),
             cycle: MONTHLY_USD_CYCLE,
             note: isPt
-              ? 'teto mensal em USD para arbitragem do Jev'
-              : 'monthly USD ceiling for gated arbitrator decisions',
+              ? 'passou disso, o assistente para até o mês seguinte'
+              : 'past this, the assistant stops until next month',
           },
           {
             id: 'autonomy.budget.perDecision',
-            name: isPt ? 'Teto por Consulta' : 'Per-Decision Cap',
+            name: isPt ? 'Por consulta' : 'Per question',
             value: formatUsd(input.budgets.perDecisionUsd),
             cycle: PER_DECISION_USD_CYCLE,
             note: isPt
-              ? 'teto de custo por decisão — acima disso é recusada'
-              : 'price cap — gated decisions above this are refused',
+              ? 'uma consulta mais cara que isso é recusada'
+              : 'a question that costs more than this is refused',
           },
         ],
       },
       ...(input.schedules ? [buildSchedulesGroup({ schedules: input.schedules, isPt })] : []),
-      {
-        title: isPt
-          ? 'Gradiente de Decisão (política de referência · governado por J1 e Orçamentos)'
-          : 'Decision Gradient (reference policy · governed by J1 & Budgets)',
-        rows: [
-          {
-            id: 'autonomy.gradient.solo',
-            name: isPt ? 'Decisão solo' : 'Decide solo',
-            value: isPt ? 'autônomo' : 'autonomous',
-            note: isPt
-              ? 'ações rotineiras de baixo risco · reversível sem travas (sem portão)'
-              : 'reversible & low-risk edits, routine fixes (no gate)',
-          },
-          {
-            id: 'autonomy.gradient.jev',
-            name: isPt ? 'Decisão Jev' : 'Jev decides',
-            value: isPt ? 'arbitrado' : 'arbitrated',
-            note: isPt
-              ? 'ambiguidade de tipos e rotas · configurado nos Tetos de Orçamento acima'
-              : 'typed ambiguity & candidate ranking · configured via Budgets above',
-          },
-          {
-            id: 'autonomy.gradient.human',
-            name: isPt ? 'Aprovação humana' : 'Human decides',
-            value: isPt ? 'revisão humana' : 'human review',
-            note: isPt
-              ? 'ações destrutivas e de alto risco · configurado no limiar do Portão J1'
-              : 'high-risk & destructive operations · configured via J1 Gate',
-          },
-        ],
-      },
     ],
   }
 }

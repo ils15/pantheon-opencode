@@ -1,0 +1,40 @@
+# Arquivos que ele grava
+
+Tudo sobre um projeto fica na pasta `.pantheon/` dele, menos as decisões, que vão para `docs/adr/`.
+
+O Pantheon não muda o seu `.gitignore`. Acrescente a pasta, para notas e registros não irem parar em um commit:
+
+```bash
+echo ".pantheon/" >> .gitignore
+```
+
+## No projeto
+
+| Caminho | O que guarda | Posso apagar? |
+|---|---|---|
+| `.pantheon/deepwork/<nome>/` | Planos: `plan.json`, `PLAN.md` e o histórico | Sim, depois do trabalho pronto |
+| `.pantheon/reports/` | Relatórios | Sim |
+| `.pantheon/ledger/` | Etapas, provas, aprovações e pausas | Sim, sem trabalho em andamento |
+| `.pantheon/board/messages.ndjson` | Mensagens entre agentes | Sim |
+| `.pantheon/memory/memory.db` | A [memória](../concepts/memory.md) | Só se quiser que ele esqueça |
+| `.pantheon/playbooks/` | Jeitos de trabalhar que deram certo | Sim |
+| `.pantheon/telemetry/`, `.pantheon/logs/` | Eventos e registros, só no seu computador | Sim |
+| `.pantheon/active-preset.json` | Os modelos que você escolheu | Volta ao padrão |
+| `.pantheon/overrides.json` | Conferências ligadas ou desligadas neste projeto | Volta ao padrão |
+| `docs/adr/` | Decisões. **Entram no Git.** | É parte do seu projeto |
+| `../.pantheon-worktrees/<projeto>/` | Cópias temporárias do trabalho em paralelo | Sim, sem ninguém trabalhando |
+
+## Fora do projeto
+
+| Caminho | O que guarda |
+|---|---|
+| `~/.config/opencode/pantheon-overrides.json` | Conferências ligadas ou desligadas em todos os projetos |
+| `~/.config/opencode/opencode-vision.json` | O modelo para imagens, em todos os projetos |
+
+## Levar para outro computador?
+
+`docs/adr/`, `.opencode/agents/` e `.opencode/skills/` vão junto com o repositório. O resto fica. Se quiser levar um plano, copie a pasta dele.
+
+## Limpar
+
+`/pantheon-optimize` mostra o que está velho. Com `--archive` ele guarda uma cópia, com `--clean` ele apaga.

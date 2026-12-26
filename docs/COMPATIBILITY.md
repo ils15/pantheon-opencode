@@ -25,8 +25,7 @@ every other 2.x minor is **expected** to work on the same contract and is
   `bench/results/p05-permission-matrix-2026-10-22.md:169`), so Pantheon's
   permission-ordering and bounded-read paths fail there. Do not install
   Pantheon on 2.0.22.
-- **Node.js >=26.3.0** is the package floor; Python **>=3.11** is required for
-  the optional MCP servers. The `node:sqlite` >=22.5 threshold for
+- **Node.js >=26.3.0** is the package floor. The `node:sqlite` >=22.5 threshold for
   `pantheon_cost` is a capability threshold, not the package floor.
 
 | Pantheon line | OpenCode 1.19.x | OpenCode 2.x | OpenCode 2.0.22 |
@@ -160,8 +159,8 @@ before treating that precedence as measured.
 
 The 2.x path is the only path: it registers the **native TypeScript toolset**
 (including `memory_*`, `context_*`, `code_*`, `pantheon_step_ledger`,
-`pantheon_agent_forge`, `hashline_edit`, `pantheon_cost`, and
-`pantheon_local_decision`), event subscriptions, session hooks, a
+`pantheon_agent_forge`, `hashline_edit`, and
+`pantheon_cost`), event subscriptions, session hooks, a
 read-only-enforcing `execute.before` hook (which also denies the orchestrator
 `read`/`glob`/`grep` of source, tests and scripts), and — when the host exposes
 it — `permission.evaluate` delegation-matrix enforcement. See

@@ -149,6 +149,27 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   `routing.yml`, e o `policy.json`, nunca foram aplicados. Agendamentos por evento (`on`)
   nunca dispararam; eles ainda são listados, e os agendamentos cron continuam
   sincronizando com as automações do OpenCode.
+- **Uma opção no lugar da camada de decisão.** Saíram o Filtro de Risco (J1), o
+  Roteamento Inteligente por tipo de decisão, as sugestões automáticas de comando e o
+  seletor local. O que fica é um modelo opcional que os agentes consultam, escolhido em
+  `/pantheon-settings` → **Decisões**. Um modelo que você já tinha escolhido continua valendo.
+
+  | Saiu | Use no lugar |
+  |---|---|
+  | `PANTHEON_J1_RISK_SCORE`, `PANTHEON_J1_ENFORCE_THRESHOLD` | As `permissions` do OpenCode: `{ "action": "shell", "resource": "git push *", "effect": "ask" }` |
+  | `PANTHEON_J3_ESCALATION`, `PANTHEON_P7_LOOP`, `PANTHEON_P8_GUARDRAIL`, `PANTHEON_LOCAL_DECISION_ROUTER`, `PANTHEON_COMMAND_AUTOSUGGEST`, `PANTHEON_JEV_AUTO_ROLLOVER` | Nada: não fazem mais efeito, e o mês novo abre sozinho |
+  | Um modelo por tipo de decisão (`routes`) | O de **Decisões**; as entradas antigas são ignoradas |
+  | `pantheon_local_decision`, o export `pantheon-opencode/local-decision-router` | Nada entra no lugar |
+  | O override `gate-j1-risk-gate` | Apague; o Diagnóstico o lista como desconhecido |
+
+- **O primeiro uso não precisa de comando.** Escolher um modelo já liga, com limite de
+  US$ 5 por mês e US$ 0,10 por consulta. O limite de **Autonomia** agora é um só para
+  tudo: ao salvar, ele também substitui limites que você tinha por provedor ou modelo.
+- **Dá para pausar e parar.** No painel, `p` pausa e `s` para tudo. Uma etapa cujo
+  OpenCode fechou agora fica **interrompida**, e não "em andamento" para sempre, e a que
+  você parou fica **cancelada**. Voltar para a 2.12 mostra as duas como desconhecidas.
+- **As mensagens levam o remetente de verdade.** `pantheon_board` ignora `from` quando o
+  OpenCode diz quem está chamando.
 - **Só o agente com quem você conversa pergunta a você.** Um subagente devolve a dúvida
   a quem o chamou, em geral `@zeus`, e esse agente pergunta. Aberto direto, qualquer
   agente ainda pode perguntar.
@@ -183,6 +204,31 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   rastros e auditoria ficam na tecla `v`. Veja [Configurações & TUI](pt-BR/SETTINGS.md).
 
 Os detalhes dos limites estão em [variáveis de ambiente](reference/env-vars.md#parallel-workers) (em inglês).
+
+## Fim dos servidores em Python (2.13)
+
+Os antigos servidores MCP em Python (`memory_mcp.py`, `mcp_persistence.py`, `code_mode.py`,
+`mcp_resources.py`, `pantheon_vision.py`) não vêm mais no pacote, então o Pantheon não precisa
+mais de Python. O plugin tem as mesmas ferramentas desde a 2.8.
+
+- **No OpenCode não há nada a fazer.** O Pantheon tira as entradas antigas em Python da sua
+  configuração, como já fazia. Memórias, checkpoints e metas dos bancos antigos são lidos para
+  `.pantheon/memory/memory.db`.
+- **Em outro cliente MCP**, ou se uma entrada apontar para um desses arquivos, troque o comando:
+
+  ```json
+  { "command": ["node", "<instalado>/src/mcp/pantheon-mcp-server.mjs", "--server", "pantheon-memory"] }
+  ```
+
+  Os nomes dos argumentos mudam em relação aos servidores em Python; veja as
+  [assinaturas da bridge Node](mcp-tools.md#node-bridge-signatures). Os recursos de memory-bank
+  e de avaliação, e `vision_ocr` e `vision_analyze`, não têm substituto ali.
+- **Os seus scripts de code-mode ficam.** Só sai a cópia intacta de um auxiliar que o Pantheon
+  trazia. Até a 2.12, a limpeza podia apagar todo arquivo `.py` e `.sh` de
+  `.pantheon/code-mode/`.
+- **Um banco antigo que não pôde ser lido fica guardado**, com o nome `<nome>.unmigrated`. Antes
+  ele era apagado, e bastava um checkpoint do servidor em Python para isso acontecer.
+- `PANTHEON_USE_PYTHON_MCP` e `PANTHEON_MEMORY_MAX_ENTRY_BYTES` não têm mais efeito.
 
 ## O goal loop saiu (2.11)
 
