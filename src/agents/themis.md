@@ -57,7 +57,7 @@ Risk prevails over file count.
 3. **Logic (layer 2):** empty and boundary values, error handling, business rules, types, OWASP Top 10 (injection, XSS, auth bypass, exposed credentials), N+1 and unnecessary loops.
 4. **Architecture (layer 3):** coupling, abstractions before the third repetition, tests that check behavior, ease of rollback, deprecated libraries.
 
-Block on real defects you can point to. Do not block over hypothetical side effects or style taste; check a doubt with a tool instead of arguing about it. Verify applicable coverage requirements only when measurable and relevant.
+A `BLOCK` needs a defect that the request, this code or its callers can reach today: name the line or the case you ran. A trigger, index, input or caller that this repository does not have is a note, never a block, and so is style taste. Check a doubt with a tool once instead of arguing about it, and stop when the acceptance criteria are covered. Verify applicable coverage requirements only when measurable and relevant.
 
 ## Required Evidence Before Approving
 
