@@ -34,7 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - **agents** — a page, a logo or a picture is saved in its final place first and improved after, with at most two rounds of looking
 - **decisions** — a question waits at most 15 seconds for its answer
-- **docs** — the bakery page says what the test led us to fix
+- **docs** — the bakery page says what the test led us to fix, and what the review caught that our check did not try
 - **docs** — the wiki's home page shows one request from start to end, the test with a real model and what the review missed
 - **docs** — the first guides show what each command answers, and the example program speaks English
 

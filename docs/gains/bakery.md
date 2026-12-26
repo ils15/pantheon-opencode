@@ -37,7 +37,9 @@ In round 2, `@zeus` wrote "I will build the site as a single page" and stopped t
 
 All eight are right, item by item: 19 of 19. The check tries wrong passwords, two orders for the last cake at the same moment, a restart and one customer asking for another's order.
 
-`@themis` reviewed all four of Pantheon's. That made each one take 9 minutes instead of 2 and cost four times as much, with the same result.
+Pantheon took 9 minutes instead of 2 and cost four times as much. Of those 9, the review by `@themis` took almost 4, and close to 2 went to tests stuck on a server that `@zeus` had left running.
+
+**The review caught what our check did not try.** If a customer signs up with the team's e-mail before the team's account exists, an API can turn that customer into staff, with every order in sight. `@themis` found it in two of Pantheon's four and had it repaired. We then tried it on all eight: no API of Pantheon's lets the customer in, and three of the four made by one agent alone do.
 
 ## Staff panel
 
