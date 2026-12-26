@@ -20,7 +20,7 @@
 
 ## Turn on the decision model
 
-It comes turned off. Pick a model in **Decisions** and save. The limit starts at US$ 5 per month and US$ 0.10 per question; change it in **Autonomy**. When the month's limit runs out, the assistant stops until the next one.
+It comes turned off. Pick a model in **Decisions** and save. The limit starts at US$ 5 per month and US$ 0.10 per question; change it in **Autonomy**. When the month's limit runs out, the agents stop asking it until the next one and the work goes on.
 
 ## Change the language
 

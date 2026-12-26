@@ -2,7 +2,7 @@
 
 > 🇺🇸 **English version available:** [Read in English](../ARCHITECTURE.md)
 
-**Público-alvo:** Desenvolvedores estendendo o Pantheon e qualquer pessoa que queira entender como as peças se encaixam. O guia de instalação está em [Instalação](INSTALLATION.md); os comportamentos do usuário no OpenCode 2.x estão documentados em [OpenCode 2.x](../opencode.md).
+**Público-alvo:** Desenvolvedores estendendo o Pantheon e qualquer pessoa que queira entender como as peças se encaixam. O guia de instalação está em [Instalação](start/install.md); os comportamentos do usuário no OpenCode 2.x estão documentados em [OpenCode 2.x](../opencode.md).
 
 ---
 
@@ -33,7 +33,7 @@ flowchart TD
     Zeus -->|"Entrega & Telemetria"| User
 ```
 
-O `@zeus` orquestra, mas **nunca implementa diretamente**. Ele encaminha trabalhos delimitados para um especialista e aciona planejamento, descoberta, trabalho paralelo e auditoria conforme o escopo e o risco demandam. O comando `/pantheon-deepwork` é o fluxo de trabalho com checkpoints para demandas pesadas em múltiplas fases. Os arquivos canônicos dos agentes residem em `src/agents/*.md`; a [Matriz de Agentes](AGENT-CAPABILITY-MATRIX.md) indexa cada um deles.
+O `@zeus` orquestra, mas **nunca implementa diretamente**. Ele encaminha trabalhos delimitados para um especialista e aciona planejamento, descoberta, trabalho paralelo e auditoria conforme o escopo e o risco demandam. O comando `/pantheon-deepwork` é o fluxo de trabalho com checkpoints para demandas pesadas em múltiplas fases. Os arquivos canônicos dos agentes residem em `src/agents/*.md`; a página [Agentes e permissões](reference/agents.md) lista cada um deles.
 
 Os portões de qualidade são qualitativos, não limiares cegos de linhas/arquivos: trabalho autocontido permanece inline; uma tarefa delimitada vai para um especialista; frentes independentes podem utilizar despachos raiz separados. A `@themis` audita mudanças materiais e sensíveis — autenticação, segurança, esquemas/banco de dados e qualquer coisa que altere comportamentos de forma ampla. Veja [Permissões, Portões & Delegação](../PERMISSIONS-QUALITY-DELEGATION.md).
 

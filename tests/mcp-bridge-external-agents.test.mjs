@@ -19,8 +19,8 @@ const text = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf
 const HERMES_GUIDE = text('docs/guides/hermes-integration.md')
 const EXTERNAL_DOCS = [
   HERMES_GUIDE,
-  text('docs/guides/external-agents.md'),
-  text('docs/pt-BR/guides/external-agents.md'),
+  text('docs/guides/other-agents.md'),
+  text('docs/pt-BR/guides/other-agents.md'),
   text('integrations/pantheon-opencode/SKILL.md'),
 ]
 

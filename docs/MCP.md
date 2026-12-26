@@ -91,7 +91,7 @@ its own Node process, about 52 MB of memory (measured on Node 26.4, Linux).
 Restart the client after changing MCP configuration. Servers are separate OS
 processes launched by the host.
 
-For any external agent, start with [External Agents](guides/external-agents.md). For Hermes Agent (`~/.hermes/config.yaml` with `pantheon-mcp --server all` and headless `opencode serve` / `opencode run`), also see [Hermes Agent Integration](guides/hermes-integration.md). Restrict the tools you hand to an external agent with the allowlist shown there.
+For any external agent, start with [Use it from another agent](guides/other-agents.md). For Hermes Agent (`~/.hermes/config.yaml` with `pantheon-mcp --server all` and headless `opencode serve` / `opencode run`), also see [Hermes Agent Integration](guides/hermes-integration.md). Restrict the tools you hand to an external agent with the allowlist shown there.
 
 ## Per-agent allowlists
 
@@ -202,7 +202,7 @@ other MCP clients. See [Memory](MEMORY.md#manual-session-goals).
 
 It serves only `vision_describe`, which answers that the plugin's own `vision_describe`
 must be used. `--server all` leaves it out. For images in OpenCode, see
-[Vision](guides/vision.md).
+[Image model and host media](opencode.md#image-model-and-host-media).
 
 ## Adding a custom MCP server
 

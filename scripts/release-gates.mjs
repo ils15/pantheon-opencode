@@ -563,7 +563,7 @@ function metadataGate(options) {
     run('node-engine-policy', 'node', ['scripts/validate-node-engine-policy.mjs']),
   ]
   if (!options.recovery) {
-    checks.push(run('cookbook-parity', 'node', ['scripts/docs-check-cookbook.mjs']))
+    checks.push(run('commands-parity', 'node', ['scripts/docs-check-commands.mjs']))
   }
   return {
     checks,

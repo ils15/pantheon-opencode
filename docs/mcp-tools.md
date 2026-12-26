@@ -199,7 +199,7 @@ execute_code_script(script="lint-and-test.sh", args=["backend/"])
 ### pantheon-vision (image analysis)
 
 This server answers only that the plugin's own `vision_describe` must be used. The plugin
-reads images itself: see [Vision](guides/vision.md).
+reads images itself: see [Image model and host media](opencode.md#image-model-and-host-media).
 
 ---
 

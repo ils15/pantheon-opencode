@@ -1,6 +1,6 @@
 # Hermes Agent Integration (Headless VPS & MCP)
 
-> Related: [External Agents](external-agents.md), [MCP Servers](../MCP.md), [Environment Variables](../reference/env-vars.md), [Cookbook](cookbook.md), [OpenCode 2.x Runtime](../opencode.md).
+> Related: [Use it from another agent](other-agents.md), [MCP Servers](../MCP.md), [Environment Variables](../reference/env-vars.md), [OpenCode 2.x Runtime](../opencode.md).
 
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) runs 24/7 on a VPS as a user-facing orchestrator (Telegram/Discord/WhatsApp gateways, `cron`, and `heartbeat` watchdogs) and delegates software engineering tasks to Pantheon on OpenCode 2.x.
 
@@ -64,7 +64,7 @@ hermes skills install https://raw.githubusercontent.com/ils15/pantheon-opencode/
 
 You can also copy [`integrations/pantheon-opencode/SKILL.md`](https://github.com/ils15/pantheon-opencode/blob/main/integrations/pantheon-opencode/SKILL.md) to `~/.hermes/skills/pantheon-opencode/SKILL.md`. The npm package includes it at the same path.
 
-The commands, output format and rules it relies on are explained in [External Agents](external-agents.md).
+The commands, output format and rules it relies on are explained in [Use it from another agent](other-agents.md).
 
 ---
 

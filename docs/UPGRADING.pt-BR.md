@@ -120,8 +120,8 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 - **Uma tarefa do Deepwork só conclui com prova.** Marcar `done` é recusado enquanto
   houver dependência aberta ou critério sem evidência. Em planos novos, nenhuma tarefa
   começa até cada objetivo do `done_when` ter uma tarefa, indicada em `covers`. Os
-  planos que você já tem seguem sem isso. Veja o
-  [Deepwork](pt-BR/guides/deepwork.md#todo-objetivo-precisa-de-uma-tarefa).
+  planos que você já tem seguem sem isso. Veja
+  [Um projeto em fases](pt-BR/guides/big-project.md).
 - **O Deepwork escreve no seu idioma.** O `PLAN.md` e as mensagens seguem o idioma das
   configurações do Pantheon, e ficam em inglês quando nada indica outro.
 - **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
@@ -201,7 +201,7 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
   `swarm:stall:detected` continuam funcionando.
 - **`.pantheon/board/state.json` não é mais gravado.** Você pode apagá-lo.
 - **O painel mudou.** As páginas são Visão geral, Equipe e Etapas; eventos,
-  rastros e auditoria ficam na tecla `v`. Veja [Configurações & TUI](pt-BR/SETTINGS.md).
+  rastros e auditoria ficam na tecla `v`. Veja [Terminal](pt-BR/screens/terminal.md).
 
 Os detalhes dos limites estão em [variáveis de ambiente](reference/env-vars.md#parallel-workers) (em inglês).
 

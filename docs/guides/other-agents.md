@@ -44,6 +44,15 @@ Give the outside agent a short list of tools. `all` also includes running script
 - **For any agent:** the folder [`integrations/pantheon-opencode`](https://github.com/ils15/pantheon-opencode/tree/main/integrations/pantheon-opencode) has a `SKILL.md`. Copy it to where your agent reads skills.
 - **For Hermes Agent,** from Nous Research, on a server that is always on: see the [full guide](hermes-integration.md).
 
+## If it goes wrong
+
+| What you see | What to do |
+|---|---|
+| Another agent answered | Choose it with `--agent`, not inside the text. |
+| It hangs waiting for approval | The variable did not reach OpenCode. Use `--standalone`. |
+| `[non-interactive] approval required` | That step needs a person. Do it in an open OpenCode. |
+| A script is refused | It was not approved, or it changed after that. Review and approve it again. |
+
 ## When it is worth it
 
 Send work that needs reading the project, changing and testing. What your agent can do alone in one edit costs more to hand over than to do.

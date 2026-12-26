@@ -1,6 +1,6 @@
 # Pantheon Installation Guide — OpenCode 2.x
 
-> 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/INSTALLATION.md)
+> 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/start/install.md)
 
 Pantheon 2.x **requires OpenCode 2.x** (the OpenCode V1 contract was removed
 entirely; 1.7.x was the last line with V1 support).
@@ -42,7 +42,7 @@ npm run doctor
 bash scripts/test-opencode-sandbox.sh --prepare && bash scripts/test-opencode-sandbox.sh --run v2
 ```
 
-- 5-minute walkthrough: [QUICKSTART.md](QUICKSTART.md).
+- Walkthrough with a sample project: [Your first task](start/first-task.md).
 
 ## Requirements
 
@@ -147,7 +147,7 @@ Each agent uses the model of the chat unless you choose another one, in one of t
   `opencode models` to list every model you can use.
 
 Pantheon never writes `.env` nor a top-level `model` or `small_model`. See
-[Models per agent](ROUTE-VALIDATION.md).
+[Models and cost](guides/models-and-cost.md).
 
 ### Vision
 
@@ -159,7 +159,7 @@ check, resolved target and origin, then the model picker. It writes
 Resolution order for the effective model is env `PANTHEON_VISION_MODEL` → config
 `visionModel` → active preset `vision.model` → automatic discovery in the host
 catalog → built-in default; `PANTHEON_VISION_MODE` overrides the config `mode`.
-Credential rules are in [Vision](guides/vision.md#4-configuring-your-vision-model).
+Credential rules are in [Image model and host media](opencode.md#image-model-and-host-media).
 
 ### Decision routing (Jev)
 

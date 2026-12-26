@@ -1191,16 +1191,7 @@ test('the Desktop contract is documented once and the other pages link to it', (
   assert.match(visual, /Psychoscript/)
   assert.match(visual, /Desktop v2\.6\.0/)
   assert.match(strategy, /Desktop v2\.6\.0/)
-  const pages = [
-    'docs/ARTIFACTS.md',
-    'docs/QUICKSTART.md',
-    'docs/SETTINGS.md',
-    'docs/guides/cookbook.md',
-    'docs/pt-BR/ARTIFACTS.md',
-    'docs/pt-BR/QUICKSTART.md',
-    'docs/pt-BR/SETTINGS.md',
-    'docs/pt-BR/guides/cookbook.md',
-  ]
+  const pages = ['docs/screens/desktop.md', 'docs/pt-BR/screens/desktop.md']
   for (const rel of pages) assert.match(read(rel), /PLATFORMS\.md/, rel)
   for (const text of [platforms, visual, strategy, ...pages.map(read)]) {
     assert.doesNotMatch(text, new RegExp(LEGACY_BUNDLE.replaceAll('.', '\\.')))

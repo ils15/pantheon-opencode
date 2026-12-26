@@ -20,7 +20,7 @@
 
 ## Ligar o modelo de decisão
 
-Ele vem desligado. Escolha um modelo em **Decisões** e salve. O limite começa em US$ 5 por mês e US$ 0,10 por consulta; mude em **Autonomia**. Quando o limite do mês acaba, o assistente para até o mês seguinte.
+Ele vem desligado. Escolha um modelo em **Decisões** e salve. O limite começa em US$ 5 por mês e US$ 0,10 por consulta; mude em **Autonomia**. Quando o limite do mês acaba, os agentes deixam de consultá-lo até o mês seguinte, e o trabalho continua.
 
 ## Trocar o idioma
 

@@ -53,3 +53,5 @@ Type `/pantheon` in OpenCode to see them all. Some have a short name.
 |---|---|
 | `@name` | Talks to that agent |
 | `>>` at the start | Shows how the request was understood, without doing it |
+
+<!-- pantheon:docs-version v2.13 -->

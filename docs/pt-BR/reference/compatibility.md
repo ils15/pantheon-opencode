@@ -27,4 +27,4 @@ Qualquer modelo que o OpenCode use. Para trabalhar com ferramentas, o modelo pre
 
 Linux, macOS e Windows. No Windows com WSL, instale em cada lado em que usa o OpenCode.
 
-A política completa, com o registro de cada teste, está em [COMPATIBILITY.md](../COMPATIBILITY.md).
+A política completa, com o registro de cada teste, está em [COMPATIBILITY.md](../../COMPATIBILITY.md) (em inglês).

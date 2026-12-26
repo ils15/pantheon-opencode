@@ -32,5 +32,5 @@ Validate global installation AS A REAL USER in the sandbox `~/pantheon-sandbox/`
 - Stronger gates (auth, security, data-integrity, coverage) are canonical in the global `Test Economy` section
 - Async/await on all I/O
 - Type hints on all functions
-- PRs update README + Cookbooks: document features, env vars, commands (`npm run docs:check-cookbook`).
+- PRs update README + wiki (`docs/`, EN + pt-BR): document features, env vars, commands (`npm run docs:check-commands`).
 <!-- pantheon:generated:end — user content outside this region is preserved verbatim -->

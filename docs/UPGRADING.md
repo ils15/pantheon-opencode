@@ -116,7 +116,7 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
 - **A Deepwork task is done only with proof.** Marking it `done` is refused while a
   dependency is open or a criterion has no evidence. In new plans, no task starts
   until each `done_when` goal has a task, set with `covers`. Plans you already have
-  keep going without that. See [Deepwork](guides/deepwork.md#every-goal-needs-a-task).
+  keep going without that. See [A project in phases](guides/big-project.md).
 - **Deepwork writes in your language.** `PLAN.md` and its messages follow the language
   in the Pantheon settings, and are in English when nothing says otherwise.
 - **Agents see only the tools of their role.** Image and video tools stay with
@@ -195,7 +195,7 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
   `swarm:stall:detected` keep working.
 - **`.pantheon/board/state.json` is no longer written.** You can delete it.
 - **The dashboard changed.** The pages are Overview, Team and Steps, and events,
-  traces and audit are behind `v`. See [Settings & TUI](SETTINGS.md).
+  traces and audit are behind `v`. See [Terminal](screens/terminal.md).
 
 Details of the limits are in [environment variables](reference/env-vars.md#parallel-workers).
 

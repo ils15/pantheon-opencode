@@ -69,7 +69,7 @@ Backend resolution and report dimensions are in
 | `PANTHEON_OPENCODE_API_KEY` | unset | OpenCode Zen credential for vision. |
 | `OPENCODE_API_KEY` | unset | Shared fallback credential for Zen endpoints. |
 
-Model precedence and credentials are in [Vision](../guides/vision.md#4-configuring-your-vision-model).
+Model precedence and credentials are in [Image model and host media](../opencode.md#image-model-and-host-media).
 
 ## Models
 

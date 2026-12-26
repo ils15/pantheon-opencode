@@ -58,7 +58,7 @@
     "docs:media": "node scripts/docs-media.mjs",
     "docs:screenshots:gui": "node scripts/capture-gui-screenshots.mjs",
     "docs:check-changelog": "node scripts/docs-check-changelog.mjs",
-    "docs:check-cookbook": "node scripts/docs-check-cookbook.mjs",
+    "docs:check-commands": "node scripts/docs-check-commands.mjs",
     "typecheck": "tsc --noEmit",
     "audit": "npm audit --audit-level=critical",
     "secret-scan": "node scripts/secret-scan.mjs",

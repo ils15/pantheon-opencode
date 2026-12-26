@@ -30,4 +30,4 @@ Enquanto há trabalho, o topo da janela tem **Pausar** e **Parar tudo**. Parar p
 
 ## O que ela muda no seu computador
 
-A janela lê os arquivos de `.pantheon/` do projeto. Ela grava só os seus ajustes, as mensagens que você manda aos agentes, uma pausa ou parada, e a limpeza que você confirma em um segundo passo. As aprovações continuam na conversa.
+A janela lê os arquivos de `.pantheon/` do projeto. Ela grava só os seus ajustes, as mensagens que você manda aos agentes, uma pausa ou parada, e a limpeza que você confirma em um segundo passo. As aprovações continuam na conversa. O que o plugin declara para o aplicativo está em [Platforms](../../PLATFORMS.md#desktop-plugin-contract) (em inglês).

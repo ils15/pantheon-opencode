@@ -28,9 +28,11 @@ const MOVED = {
   OVERVIEW: 'start/what-is-pantheon',
   'PERMISSIONS-QUALITY-DELEGATION': 'concepts/limits',
   QUICKSTART: 'start/first-task',
+  'ROUTE-VALIDATION': 'guides/models-and-cost',
   SETTINGS: 'screens/settings',
   UPGRADING: 'help/upgrade',
   agents: 'reference/agents',
+  'guides/cli-tool': 'start/first-task',
   'guides/cookbook': 'guides/small-change',
   'guides/deepwork': 'guides/big-project',
   'guides/execution-modes': 'concepts/parallel',
@@ -60,16 +62,18 @@ for (const page of pages) {
   const portuguese = page === 'pt-BR' || page.startsWith('pt-BR/') || page.endsWith('.pt-BR')
   const name = page.replace(/^pt-BR\/?/, '').replace(/\.pt-BR$/, '')
   const root = `${BASE}/${portuguese ? 'pt-br/' : ''}`
+  // The same file, or the English one when the translation is gone.
+  const file = [page, name].find((path) => existsSync(join(DOCS, `${path}.md`)))
   const target =
     name in MOVED
       ? `${root}${MOVED[name] && `${MOVED[name]}/`}`
-      : existsSync(join(DOCS, `${page}.md`))
-        ? `${GITHUB}/${page}.md`
+      : file
+        ? `${GITHUB}/${file}.md`
         : root
-  const file = join(site, 'latest', page, 'index.html')
-  mkdirSync(dirname(file), { recursive: true })
+  const output = join(site, 'latest', page, 'index.html')
+  mkdirSync(dirname(output), { recursive: true })
   writeFileSync(
-    file,
+    output,
     `<!doctype html><meta charset="utf-8"><title>Pantheon</title><link rel="canonical" href="${target}"><meta http-equiv="refresh" content="0; url=${target}"><a href="${target}">${target}</a>\n`,
   )
 }
