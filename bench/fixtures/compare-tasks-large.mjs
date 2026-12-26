@@ -896,7 +896,8 @@ export const index = (db, { query }) => ({
       must(clear, 'there is no <button> to clear')
       must(/type="(button|reset)"/.test(clear[1]), 'the button sends the form')
       must(!/tabindex="-1"/.test(clear[1]), 'the button cannot be reached from the keyboard')
-      const label = /aria-label="([^"]+)"/.exec(clear[1])?.[1] ?? clear[2].replace(/<[^>]*>/g, '')
+      const words = [...clear[2].matchAll(/(?:^|>)([^<]*)/g)].map(([, text]) => text).join('')
+      const label = /aria-label="([^"]+)"/.exec(clear[1])?.[1] ?? words
       must(/\p{L}{3}/u.test(label), `the name of the button is "${label}"`)
       must(
         typed.includes('value="a &quot;b&quot; &lt;c&gt;"'),
