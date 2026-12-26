@@ -2968,7 +2968,12 @@ async function registerV2ToolHooks(
             delete call.sessionID
           }
           const diff = await reviewDue
-            .delegated(input.sessionID, target, activeHostWorkspaceDir ?? process.cwd())
+            .delegated(
+              input.sessionID,
+              target,
+              activeHostWorkspaceDir ?? process.cwd(),
+              typeof call.sessionID === 'string' && call.sessionID !== '',
+            )
             .catch(() => undefined)
           if (typeof call.prompt === 'string') {
             const request =
