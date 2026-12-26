@@ -17,6 +17,7 @@ import { inspectDecisionBudget } from '../../src/pantheon/decision-budget.ts'
 import {
   createV2JevDecisionDefinition,
   nativeJevPermissionResource,
+  runGatedNativeJevCall,
   runJevDecision,
   type V2JevDecisionRuntime,
 } from '../../src/pantheon/jev-decision-tool.ts'
@@ -182,7 +183,6 @@ async function testToolEnvelopeAppliesToPresets(): Promise<void> {
   await withEnvironment(environment, async () => {
     const toolContext = { sessionID: 'ses_env', messageID: 'msg_env', agent: 'zeus' }
     const cases: Array<[Record<string, unknown>, string, string]> = [
-      [{ mode: 'delegation', state: 'x' }, 'PRESET_INVALID', 'SCHEMA_VERSION_INVALID'],
       [
         { schemaVersion: 99, mode: 'delegation', state: 'x' },
         'PRESET_INVALID',
@@ -791,7 +791,7 @@ async function testToolGateChain(): Promise<void> {
 
     // Without any configuration the tool is off.
     const off = stubRuntime()
-    assert.equal(await runJevDecision(TOOL_INPUT, toolContext, off.runtime), refusalOf('DISABLED'))
+    assertRefusal(await runJevDecision(TOOL_INPUT, toolContext, off.runtime), 'DISABLED')
     assert.equal(off.decideCalls.length, 0)
 
     // Non-Zeus callers are refused before anything else — with the remedy
@@ -807,9 +807,9 @@ async function testToolGateChain(): Promise<void> {
     // Consent missing is a refusal, never a host call (checked before the ledger).
     writeEnabledConfig({ consent: false })
     const noConsent = stubRuntime()
-    assert.equal(
+    assertRefusal(
       await runJevDecision(TOOL_INPUT, toolContext, noConsent.runtime),
-      refusalOf('CONSENT_MISSING'),
+      'CONSENT_MISSING',
     )
     assert.equal(noConsent.decideCalls.length, 0)
 
@@ -819,9 +819,9 @@ async function testToolGateChain(): Promise<void> {
 
     // A deny from the host kill-switch stops the call.
     const denied = stubRuntime({ permissionAssert: async () => 'deny' })
-    assert.equal(
+    assertRefusal(
       await runJevDecision(TOOL_INPUT, toolContext, denied.runtime),
-      refusalOf('PERMISSION_DENIED'),
+      'PERMISSION_DENIED',
     )
     assert.equal(denied.decideCalls.length, 0)
 
@@ -831,16 +831,16 @@ async function testToolGateChain(): Promise<void> {
         throw new Error('Permission denied: decision.egress')
       },
     })
-    assert.equal(
+    assertRefusal(
       await runJevDecision(TOOL_INPUT, toolContext, throwing.runtime),
-      refusalOf('PERMISSION_DENIED'),
+      'PERMISSION_DENIED',
     )
 
     // A host without the permission API cannot authorize the call.
     const noPermission = stubRuntime({ permissionAssert: undefined })
-    assert.equal(
+    assertRefusal(
       await runJevDecision(TOOL_INPUT, toolContext, noPermission.runtime),
-      refusalOf('PERMISSION_UNAVAILABLE'),
+      'PERMISSION_UNAVAILABLE',
     )
 
     // The success path: exactly one native call, prepared request, advice out.
@@ -982,17 +982,17 @@ async function testToolGateChain(): Promise<void> {
     assert.deepEqual(presetParsed.missing, ['stack'])
 
     const unknownMode = stubRuntime()
-    assert.equal(
+    assertRefusal(
       await runJevDecision(
         { schemaVersion: 1, state: 'x', mode: 'council' },
         toolContext,
         unknownMode.runtime,
       ),
-      refusalOf('PRESET_INVALID'),
+      'PRESET_INVALID',
     )
     assert.equal(unknownMode.decideCalls.length, 0)
 
-    // A failed native call leaves the reservation pending (fail-closed) and
+    // A refused native call gives its reservation back and
     // surfaces only the sanitized error class plus the provider facts that
     // change what the user does next (rate_limit + retry window). The
     // message text (URLs, subscription prose) never crosses.
@@ -1015,6 +1015,7 @@ async function testToolGateChain(): Promise<void> {
         providerReason: 'rate_limit',
         status: 429,
         retryAfterMs: 48152000,
+        hint: CALL_FAILED_HINT,
       },
     )
 
@@ -1029,38 +1030,99 @@ async function testToolGateChain(): Promise<void> {
       effect: 'none',
       reasonCode: 'DECISION_CALL_FAILED',
       detail: 'Error',
+      hint: CALL_FAILED_HINT,
     })
-    const ledger = openLocalDecisionBudgetLedger({ dbPath: resolveLocalDecisionBudgetDbPath() })
-    try {
-      // Two failed calls (the rate-limited probe above and this transport
-      // failure) leave two fail-closed holds — intentional, never a leak.
-      assert.equal(ledger.listUncertainReservations().length, 2)
-    } finally {
-      ledger.close()
+    // The provider refused the first one, so nothing was charged and its money
+    // is free again. Nobody knows about the second: that one stays held.
+    const holds = () => {
+      const ledger = openLocalDecisionBudgetLedger({ dbPath: resolveLocalDecisionBudgetDbPath() })
+      try {
+        return [ledger.listUncertainReservations().length, ledger.listReleasedHolds().length]
+      } finally {
+        ledger.close()
+      }
     }
+    assert.deepEqual(holds(), [1, 1])
+    for (const error of [
+      Object.assign(new Error('x'), { status: 500 }),
+      Object.assign(new Error('x'), { name: 'Generate.ModelNotFoundError' }),
+    ]) {
+      const refused = stubRuntime({ decide: () => Promise.reject(error) })
+      await runJevDecision(TOOL_INPUT, toolContext, refused.runtime)
+    }
+    assert.deepEqual(holds(), [1, 3], 'a refused call never eats the month')
+    // The provider answered 200 with something the host could not read: it may be charged.
+    const unreadable = stubRuntime({
+      decide: () => Promise.reject(Object.assign(new Error('x'), { status: 200 })),
+    })
+    await runJevDecision(TOOL_INPUT, toolContext, unreadable.runtime)
+    assert.deepEqual(holds(), [2, 3])
 
     // An unusable response cannot settle and refuses.
     const unusable = stubRuntime({ decide: async () => ({ answers: [] }) })
-    assert.equal(
+    assertRefusal(
       await runJevDecision(TOOL_INPUT, toolContext, unusable.runtime),
-      refusalOf('USAGE_UNRECONCILED'),
+      'USAGE_UNRECONCILED',
     )
 
     // Malformed tool input is refused at the preparer.
     const badInput = stubRuntime()
-    assert.equal(
+    assertRefusal(
       await runJevDecision(
         { schemaVersion: 1, state: '', questions: [] },
         toolContext,
         badInput.runtime,
       ),
-      refusalOf('STATE_INVALID'),
+      'STATE_INVALID',
     )
   })
 }
 
-function refusalOf(reasonCode: string): string {
-  return JSON.stringify({ advisory: false, effect: 'none', reasonCode })
+/** A refusal names its reason and always says what to do about it. */
+function assertRefusal(output: string, reasonCode: string, detail?: string): void {
+  const { hint, ...rest } = JSON.parse(output) as { hint?: string }
+  assert.deepEqual(rest, {
+    advisory: false,
+    effect: 'none',
+    reasonCode,
+    ...(detail === undefined ? {} : { detail }),
+  })
+  assert.ok((hint ?? '').length > 20, `${reasonCode} has no hint`)
+}
+
+const CALL_FAILED_HINT = 'Decide this one yourself; asking again now would fail the same way.'
+
+/** Nobody waits for ever, and an answer that comes late still settles its money. */
+async function testTimeLimit(): Promise<void> {
+  await withEnvironment(sandbox(), async () => {
+    writeEnabledConfig()
+    confirmCaps()
+    let answer: (value: unknown) => void = () => {}
+    const slow = stubRuntime({ decide: () => new Promise((resolve) => (answer = resolve)) })
+    const result = await runGatedNativeJevCall({
+      sessionID: 'ses_slow',
+      messageID: 'msg_slow',
+      agent: 'zeus',
+      runtime: slow.runtime,
+      timeoutMs: 20,
+      prepare: (route) => prepareJevDecisionRequest(route, TOOL_INPUT),
+    })
+    assert.ok(!result.ok)
+    assert.equal(result.reasonCode, 'DECISION_CALL_FAILED')
+    assert.equal(result.detail, 'DecisionTimeout')
+    const pending = () => {
+      const ledger = openLocalDecisionBudgetLedger({ dbPath: resolveLocalDecisionBudgetDbPath() })
+      try {
+        return ledger.listUncertainReservations().length
+      } finally {
+        ledger.close()
+      }
+    }
+    assert.equal(pending(), 1, 'it may be charged, so the money stays held')
+    answer(HOST_RESULT)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    assert.equal(pending(), 0, 'the late answer settled it')
+  })
 }
 
 // ─── Registration contract ──────────────────────────────────────────────
@@ -1096,7 +1158,7 @@ function testRegistrationContract(): void {
   assert.equal(schema.anyOf, undefined, 'no top-level anyOf to prevent upstream llm rejection')
   assert.equal(schema.oneOf, undefined, 'no top-level oneOf')
   assert.equal(schema.allOf, undefined, 'no top-level allOf')
-  assert.deepEqual(schema.required, ['schemaVersion'])
+  assert.equal(schema.required, undefined)
   assert.deepEqual(schema.properties?.mode?.enum, [
     'skills',
     'delegation',
@@ -1202,9 +1264,10 @@ async function testRefusalDetailIsSanitized(): Promise<void> {
         throw new RangeError('route unavailable: /v1/decisions typesafe-jev')
       },
     })
-    assert.deepEqual(
-      JSON.parse(await runJevDecision(TOOL_INPUT, toolContext, brokenDecide.runtime)),
-      { advisory: false, effect: 'none', reasonCode: 'DECISION_CALL_FAILED', detail: 'RangeError' },
+    assertRefusal(
+      await runJevDecision(TOOL_INPUT, toolContext, brokenDecide.runtime),
+      'DECISION_CALL_FAILED',
+      'RangeError',
     )
   })
 }
@@ -1361,6 +1424,7 @@ await testToolEnvelopeAppliesToPresets()
 await testRefusalDetailIsSanitized()
 await testSpecificAdmissionDenialReasons()
 await testCallerMatrix()
+await testTimeLimit()
 
 testRegistrationContract()
 testTransportInvariants()

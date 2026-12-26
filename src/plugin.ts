@@ -2129,7 +2129,9 @@ async function registerV2SessionHooks(
   await registerModelFailover(context, sessionCtx, lifecycle)
   const { model: hostModels } = host
   const sees = createModelSight(
-    typeof hostModels?.list === 'function' ? () => hostModels.list?.() ?? Promise.resolve([]) : undefined,
+    typeof hostModels?.list === 'function'
+      ? () => hostModels.list?.() ?? Promise.resolve([])
+      : undefined,
   )
 
   try {

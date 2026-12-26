@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {
   chmodSync,
+  chownSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -119,8 +120,11 @@ test('user config uses a private user-level path and survives atomic read/write'
     assert.equal(statSync(target).mode & 0o777, 0o600)
     assert.equal(statSync(join(home, '.config', 'pantheon')).mode & 0o777, 0o700)
     assert.notEqual(target.includes('install-state.json'), true)
+    // A choice is not a secret: a file made by hand is readable by others.
     chmodSync(target, 0o644)
-    assert.throws(() => readUserDecisionRouterConfig({ env }), /permissions must be private/)
+    assert.equal(readUserDecisionRouterConfig({ env }).enabled, true)
+    chmodSync(target, 0o666)
+    assert.throws(() => readUserDecisionRouterConfig({ env }), /writable by other users/)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
@@ -361,11 +365,21 @@ test('changing the selection revokes the previous consent and never enables', ()
   )
 })
 
-test('group-writable ancestor is rejected with actionable hint unless PANTHEON_ALLOW_GROUP_WRITABLE=1 or container env', () => {
+test('group-writable ancestor is rejected with actionable hint unless PANTHEON_ALLOW_GROUP_WRITABLE=1 or container env', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'pantheon-group-writable-test-'))
   const home = join(root, 'jovyan')
   mkdirSync(home, { recursive: true, mode: 0o755 })
-  // Simulate JupyterHub container home (group writable)
+  // Simulate JupyterHub container home (writable by a group others are in)
+  const shared = [process.getgid(), ...process.getgroups(), 100].find(
+    (id) => id !== process.getuid(),
+  )
+  try {
+    chownSync(home, process.getuid(), shared)
+  } catch {
+    t.skip('this user is in no shared group')
+    rmSync(root, { recursive: true, force: true })
+    return
+  }
   chmodSync(home, 0o775)
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config') }
   const config = {
@@ -477,4 +491,22 @@ test('malformed model IDs and unauthorized providers fail closed to local-only',
   assert.equal(DEFAULT_USER_DECISION_ROUTER_CONFIG.enabled, false)
   assert.equal(DEFAULT_USER_DECISION_ROUTER_CONFIG.egress_consent, false)
   assert.deepEqual(DEFAULT_USER_DECISION_ROUTER_CONFIG.selection, { mode: 'local' })
+})
+
+test('a home of the default Ubuntu permissions works: the group is the user alone', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'pantheon-private-group-'))
+  try {
+    const env = { HOME: root, XDG_CONFIG_HOME: join(root, '.config') }
+    mkdirSync(join(root, '.config'))
+    try {
+      chownSync(join(root, '.config'), process.getuid(), process.getuid())
+    } catch {
+      return t.skip('this user has no group of their own')
+    }
+    chmodSync(join(root, '.config'), 0o775)
+    writeUserDecisionRouterConfig(DEFAULT_USER_DECISION_ROUTER_CONFIG, { env })
+    assert.equal(readUserDecisionRouterConfig({ env }).enabled, false)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

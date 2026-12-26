@@ -73,7 +73,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
   if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.nlink !== 1) {
     throw new Error("Budget ledger path is not a private regular file");
   }
-  if (typeof process.getuid !== "function" || fileStat.uid !== process.getuid()) {
+  if (process.platform !== "win32" && fileStat.uid !== process.getuid?.()) {
     throw new Error("Budget ledger file must be owned by the current user");
   }
   chmodSync(dbPath, 384);
@@ -440,6 +440,12 @@ function openLocalDecisionBudgetLedger(options = {}) {
       return { released: rows.length, freedMicros };
     });
   }
+  function releaseReservation(reservationId, reason) {
+    if (typeof reservationId !== "string" || !RESERVATION_ID.test(reservationId)) {
+      return { released: 0, freedMicros: 0 };
+    }
+    return archiveAndDeleteHolds("id = ?", [reservationId], reason);
+  }
   function releaseHoldsForProvider(provider, reason) {
     if (typeof provider !== "string" || provider.length < 1 || provider.length > 64) {
       return { released: 0, freedMicros: 0 };
@@ -527,6 +533,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
     reconcileVerified,
     listUncertainReservations,
     recoverPendingReservations,
+    releaseReservation,
     releaseHoldsForProvider,
     releasePriorPeriodHolds,
     listReleasedHolds,
@@ -845,11 +852,19 @@ function safeChangeCount(value) {
   return count;
 }
 function ensureTrustedDirectoryChain(directoryPath) {
-  if (process.platform === "win32" || typeof process.getuid !== "function") {
+  const absolute = resolve(directoryPath);
+  if (process.platform === "win32") {
+    mkdirSync(absolute, { recursive: true });
+    const stat = lstatSync(absolute);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new Error("Budget ledger path contains a non-directory or symlink ancestor");
+    }
+    return;
+  }
+  if (typeof process.getuid !== "function") {
     throw new Error("Secure budget-ledger path validation is unavailable on this platform");
   }
   const uid = process.getuid();
-  const absolute = resolve(directoryPath);
   const root = parse(absolute).root;
   let current = root;
   validateDirectoryTrust(lstatSync(current), uid, current === absolute);
@@ -873,6 +888,9 @@ function ensureTrustedDirectoryChain(directoryPath) {
       validateDirectoryTrust(lstatSync(current), uid, true);
     }
   }
+}
+function isPrivateGroup(stat, uid) {
+  return stat.uid === uid && stat.gid === uid;
 }
 function isPermittedGroupWritable(env = process.env) {
   if (env.PANTHEON_ALLOW_GROUP_WRITABLE === "1" || env.PANTHEON_ALLOW_GROUP_WRITABLE === "true") {
@@ -901,7 +919,7 @@ function validateDirectoryTrust(stat, uid, isFinalDirectory) {
   if (worldWritable && !isSticky) {
     throw new Error("Budget ledger path contains a group/other-writable directory");
   }
-  if (groupWritable && !isSticky && !isFinalDirectory && !isPermittedGroupWritable()) {
+  if (groupWritable && !isSticky && !isFinalDirectory && !isPrivateGroup(stat, uid) && !isPermittedGroupWritable()) {
     throw new Error("Budget ledger path contains a group/other-writable directory");
   }
 }
