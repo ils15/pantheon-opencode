@@ -4,7 +4,7 @@
  *
  * ## Rank — `mode: "rank"`, one choice + one score, `{ winner, winnerFit }`
  *
- * Zeus can rank 2–8 named candidates for a state in ONE typed round-trip: one
+ * Zeus can rank 2–20 named candidates for a state in ONE typed round-trip: one
  * `choice` question (`winner`) over the candidate ids picks the best candidate
  * and one `score` question (`fit`, the 2..10 rubric bound) rates that
  * candidate's fit. THE HONEST LIMITATION: the host Decisions API returns one
@@ -36,8 +36,9 @@
  * are strict tokens (they become choice values), its state rides the same
  * 12,000-char bound and verbatim-carriage rule as the presets, and verify's
  * claim texts are the only free text, riding the predicate instructions. The
- * hostility scan mirrors the review criteria scan (paths, credential assignments,
- * key material, control characters, over-length): hostile shapes are REJECTED
+ * scan (jev-input.ts) looks for credential assignments, key material, control
+ * characters and over-length. A file path is fine: the questions are about
+ * code. Unsafe shapes are REJECTED
  * — `CANDIDATE_INVALID` / `CLAIM_INVALID` — never sanitized on the way in.
  * Both reuse the tool's strict answer consumer
  * (`consumeJevDecisionResult`): one answer per question name, duplicates
@@ -47,6 +48,7 @@
  */
 
 import { consumeJevDecisionResult, JEV_DECISION_MAX_QUESTIONS } from './jev-decisions.ts'
+import { carriesSecret, isUnsafeLine } from './jev-input.ts'
 import type { NativeDecisionRequest, ResolvedNativeDecisionRoute } from './native-decisions.ts'
 import { NATIVE_DECISION_MAX_PROMPT_LENGTH } from './native-decisions.ts'
 
@@ -72,7 +74,6 @@ export const VERIFY_MAX_CLAIMS = 4
 /** Each claim is a bounded 1–200-char instruction string. */
 export const CLAIM_MAX_LENGTH = 200
 
-/** Predicate probability at or above which a claim counts as PASS. */
 /**
  * PASS lives strictly ABOVE the UNVERIFIABLE band (QA beta.20: with PASS at
  * 0.5 the documented 0.35-0.65 band was unreachable at its top half — 0.50
@@ -118,48 +119,6 @@ const VERIFY_STATE_TEMPLATE =
   'Advisory claim verification. Each claim is stated in its own question below; ' +
   'assess each claim on its own terms from the claim text alone. Nothing is enforced.'
 
-// ─── Hostility scan (mirrors the review criteria scan) ───────────────────────
-
-/** Path separators in any position: caller prose is never a location. */
-const PATH_PATTERN = /[/\\]/
-
-/**
- * Control characters (C0 and DEL — newlines and tabs included): these are
- * single-line prose fields. An explicit code-point scan, not a regex, so the
- * hostile-input check stays lint-clean without a rule suppression.
- */
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index)
-    if (code <= 0x1f || code === 0x7f) return true
-  }
-  return false
-}
-
-/** Key material shapes: PEM headers, AWS/SDK/Git token literals, key files. */
-const KEY_MATERIAL_PATTERNS: readonly RegExp[] = Object.freeze([
-  /-----BEGIN/,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
-  /\bsk-[A-Za-z0-9_-]{16,}\b/,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
-  /\b[a-z0-9._-]+\.(?:key|pem|p12|pfx|kdbx)\b/i,
-])
-
-/**
- * Credential ASSIGNMENT shapes only: naming a concept is prose ("handles
- * secrets without echoing them" stays admissible); binding a value to it
- * ("password=hunter2") is a credential shape and is rejected.
- */
-const CREDENTIAL_ASSIGNMENT_PATTERN =
-  /\b(?:password|passwd|secret|token|api[-_]?key|credential)s?\s*[:=]\s*\S+/i
-
-function isHostileProse(value: string): boolean {
-  if (PATH_PATTERN.test(value)) return true
-  if (hasControlCharacter(value)) return true
-  if (KEY_MATERIAL_PATTERNS.some((pattern) => pattern.test(value))) return true
-  return CREDENTIAL_ASSIGNMENT_PATTERN.test(value)
-}
-
 function isBoundedNonBlankString(value: unknown, max: number): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= max
 }
@@ -202,7 +161,7 @@ export type JevRankPreparation =
  * Validate the rank tool input and build the model-less request. The state is
  * carried verbatim under the same bound and rule as the presets; the
  * candidates ride the winner question's choice values (ids, strict tokens)
- * and choice descriptions (bounded prose, hostility-scanned). Unknown
+ * and choice descriptions (bounded prose, scanned for secrets). Unknown
  * envelope keys — `questions`, review fields, anything else — refuse the
  * preparation: no second payload slot exists.
  */
@@ -245,7 +204,7 @@ export function buildJevRankRequest(input: unknown): JevRankBuild {
       choices.push({ value: id })
     } else if (
       isBoundedNonBlankString(description, DESCRIPTION_MAX_LENGTH) &&
-      !isHostileProse(description)
+      !isUnsafeLine(description)
     ) {
       choices.push({ value: id, description })
     } else {
@@ -348,7 +307,7 @@ export function buildJevOrderRequest(input: unknown): JevOrderBuild {
     if (!ORDER_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: 'ORDER_INPUT_INVALID' }
   }
   const state = input.state
-  if (!isBoundedNonBlankString(state, NATIVE_DECISION_MAX_PROMPT_LENGTH) || isHostileProse(state)) {
+  if (!isBoundedNonBlankString(state, NATIVE_DECISION_MAX_PROMPT_LENGTH) || carriesSecret(state)) {
     return { ok: false, reasonCode: 'STATE_INVALID' }
   }
   const rawCandidates = input.candidates
@@ -375,7 +334,7 @@ export function buildJevOrderRequest(input: unknown): JevOrderBuild {
     seen.add(id)
     const description = raw.description
     if (description !== undefined) {
-      if (!isBoundedNonBlankString(description, 500) || isHostileProse(description)) {
+      if (!isBoundedNonBlankString(description, 500) || isUnsafeLine(description)) {
         return { ok: false, reasonCode: 'ORDER_CANDIDATE_INVALID' }
       }
       candidates.push({ id, description })
@@ -541,7 +500,7 @@ export function buildJevVerifyRequest(input: unknown): JevVerifyBuild {
       return { ok: false, reasonCode: 'CLAIM_INVALID' }
     }
     const claim = raw.claim
-    if (!isBoundedNonBlankString(claim, CLAIM_MAX_LENGTH) || isHostileProse(claim)) {
+    if (!isBoundedNonBlankString(claim, CLAIM_MAX_LENGTH) || isUnsafeLine(claim)) {
       return { ok: false, reasonCode: 'CLAIM_INVALID' }
     }
     seen.add(name)
@@ -554,7 +513,7 @@ export function buildJevVerifyRequest(input: unknown): JevVerifyBuild {
   if (rawState !== undefined) {
     if (
       !isBoundedNonBlankString(rawState, NATIVE_DECISION_MAX_PROMPT_LENGTH) ||
-      isHostileProse(rawState)
+      carriesSecret(rawState)
     ) {
       return { ok: false, reasonCode: 'VERIFY_INPUT_INVALID' }
     }

@@ -668,8 +668,15 @@ function assertPrivatePath(stat, isFile, { platform = process.platform } = {}) {
   if (typeof process.getuid !== 'function' || stat.uid !== process.getuid()) {
     throw new Error('Decision-router configuration must be owned by the current user')
   }
-  if ((stat.mode & 0o077) !== 0)
-    throw new Error('Decision-router configuration permissions must be private')
+  // The file holds a choice, not a secret: others may read it, never write it.
+  const otherWriters = isPrivateGroup(stat, stat.uid) ? 0o002 : 0o022
+  if ((stat.mode & otherWriters) !== 0)
+    throw new Error('Decision-router configuration must not be writable by other users')
+}
+
+/** Ubuntu and others give each user a group of their own, with the same number: nobody else is in it. */
+function isPrivateGroup(stat, uid) {
+  return stat.uid === uid && stat.gid === uid
 }
 
 function assertPrivateDirectory(directory, { platform = process.platform } = {}) {
@@ -748,7 +755,12 @@ function assertTrustedDirectoryChain(
     if (worldWritable && !isSticky) {
       throw new Error('Decision-router configuration path is writable by other users')
     }
-    if (groupWritable && !isSticky && !isPermittedGroupWritable(current, env)) {
+    if (
+      groupWritable &&
+      !isSticky &&
+      !isPrivateGroup(stat, uid) &&
+      !isPermittedGroupWritable(current, env)
+    ) {
       throw new Error(
         `Decision-router configuration path "${current}" is group-writable (mode ${(mode & 0o777).toString(8)}). In containers or JupyterHub, set PANTHEON_ALLOW_GROUP_WRITABLE=1 to permit group-writable ancestors, or run: chmod +t "${current}"`,
       )

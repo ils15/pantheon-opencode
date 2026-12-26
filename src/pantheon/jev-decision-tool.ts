@@ -12,10 +12,10 @@
  * preparer. Transport is the host's own provider layer: this module never
  * touches fetch, endpoints, or credentials.
  *
- * Settlement follows the fetch runner's fail-closed contract: reserve before
- * the call, reconcile from the host-reported cost after it, and leave the
- * reservation pending (budget held for the period) when no evidence can be
- * minted. A failed or unreconciled call is a refusal, never a retry.
+ * Settlement: reserve before the call and reconcile from the host-reported cost
+ * after it. A call the provider refused cost nothing, so its reservation is
+ * released. One that may have been charged (no answer in time, an answer nobody
+ * can read) stays held for the period. A failed call is a refusal, never a retry.
  */
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -41,6 +41,7 @@ import {
   prepareJevPresetRequest,
   resolveNativeJevRoute,
 } from './jev-decisions.ts'
+import { normalizeJevInput } from './jev-input.ts'
 import {
   buildJevReviewRequest,
   evaluateQualityScoreDecision,
@@ -104,6 +105,46 @@ export interface V2JevDecisionRuntime {
   readonly listAgents?: () => Promise<unknown>
   /** Host permission kill-switch (`ctx.permission.assert`), when present. */
   readonly permissionAssert?: (input: Record<string, unknown>) => Promise<unknown>
+  /** Keeps a trace of each answer, for the cockpit. */
+  readonly record?: (trace: JevTrace) => void
+}
+
+/** One answered call, as the cockpit lists it. The question's text stays out. */
+export interface JevTrace {
+  readonly sessionID: string
+  /** What asked: `question`, a mode of the tool, or `review check`. */
+  readonly label: string
+  readonly provider: string
+  readonly model: string
+  readonly request: NativeDecisionRequest
+  /** The answers in a few words, such as `needs_review 90%`. */
+  readonly answers: string
+}
+
+function describeAnswers(response: unknown, request: NativeDecisionRequest): string {
+  const said = consumeJevDecisionResult(response, request).answers.map((answer) =>
+    answer.type === 'predicate'
+      ? `${answer.name} ${Math.round((answer.probability ?? 0) * 100)}%`
+      : `${answer.name} ${answer.choice ?? answer.score ?? answer.type}`,
+  )
+  return said.join(', ').slice(0, 200) || 'no answer'
+}
+
+let onCache: { at: number; on: boolean } | undefined
+
+/** Whether the user turned decisions on. Read from disk at most every few seconds. */
+export function decisionsAreOn(now = Date.now()): boolean {
+  if (onCache === undefined || now - onCache.at > 5_000 || now < onCache.at) {
+    let on = false
+    try {
+      const { enabled, egress_consent, selection } = readUserDecisionRouterConfig()
+      on = enabled && egress_consent && selection.mode !== 'local'
+    } catch {
+      // Unreadable settings: the tool says why when it is asked.
+    }
+    onCache = { at: now, on }
+  }
+  return onCache.on
 }
 
 /** Logical permission resource: no endpoint URL exists on the native route. */
@@ -164,12 +205,62 @@ interface JevToolContext {
   agent?: unknown
 }
 
+const OFF_HINT =
+  'Decisions are off, so go on without them. The user can turn them on in /pantheon-settings, Decisions tab.'
+const QUESTION_HINT =
+  'Example: { state: "what the change does", questions: [{ type: "predicate", name: "needs_review", ' +
+  'instructions: "Does this change need a second look?" }] }. For type "choice" add ' +
+  'choices: ["a", "b"]; for "score" add levels: ["low", "high"].'
+const CANDIDATE_HINT =
+  'Example: { mode: "rank", state: "the task", candidates: [{ id: "a", description: "..." }, ' +
+  '{ id: "b", description: "..." }] }. Unique ids, no secrets, one line of up to 500 characters each.'
+const CLAIM_HINT =
+  'Example: { mode: "verify", state: "the evidence", claims: ["the test covers empty input"] }. ' +
+  'Up to 4 claims, no secrets, one line of up to 200 characters each.'
+
+/** What to do about a refusal. A model that only reads a code tries again blindly. */
+const REFUSAL_HINTS: Partial<Record<JevDecisionRunFailure, string>> = {
+  DISABLED: OFF_HINT,
+  CONSENT_MISSING: OFF_HINT,
+  CONFIG_UNAVAILABLE:
+    'The settings of the decision assistant could not be read, so go on without it. ' +
+    'To see why: node <pantheon-opencode>/scripts/decision-router.mjs doctor',
+  PERMISSION_DENIED: 'The user did not allow this question to be sent. Go on without it.',
+  PERMISSION_UNAVAILABLE:
+    'OpenCode did not offer a way to ask the user first. Go on without decisions.',
+  NO_ELIGIBLE_CANDIDATE:
+    'No decision model is chosen. The user can pick one in /pantheon-settings, Decisions tab.',
+  STATE_INVALID:
+    '`state` is a text of 1 to 12,000 characters that says what the question is about.',
+  QUESTIONS_INVALID: QUESTION_HINT,
+  PRESET_INVALID:
+    'Modes: skills, delegation, review, rank, order, verify. For your own question leave `mode` out. ' +
+    QUESTION_HINT,
+  REVIEW_INPUT_INVALID:
+    'Mode "review" takes delegateId, resultSummaryKind ("ok", "empty" or "error"), resultMetrics ' +
+    '{ outputChars, taskDurationMs } and criteria. To judge a text, use "verify" with the text in `state`.',
+  RESERVATION_DENIED: 'The spending limit does not allow this question. Go on without it.',
+  RANK_INPUT_INVALID: CANDIDATE_HINT,
+  CANDIDATE_INVALID: CANDIDATE_HINT,
+  ORDER_INPUT_INVALID: `${CANDIDATE_HINT} Mode "order" takes 2 to 4.`,
+  ORDER_CANDIDATE_INVALID: `${CANDIDATE_HINT} Mode "order" takes 2 to 4.`,
+  VERIFY_INPUT_INVALID: CLAIM_HINT,
+  CLAIM_INVALID: CLAIM_HINT,
+  CRITERIA_INVALID:
+    '`criteria` is a list of 1 to 4 lines of up to 120 characters, without secrets.',
+  DECISION_CALL_FAILED: 'Decide this one yourself; asking again now would fail the same way.',
+  USAGE_UNRECONCILED: 'The answer could not be read. Decide this one yourself.',
+}
+
 function refusal(reasonCode: JevDecisionRunFailure, detail?: string): string {
-  return JSON.stringify(
-    detail === undefined
-      ? { advisory: false, effect: 'none', reasonCode }
-      : { advisory: false, effect: 'none', reasonCode, detail },
-  )
+  const hint = REFUSAL_HINTS[reasonCode]
+  return JSON.stringify({
+    advisory: false,
+    effect: 'none',
+    reasonCode,
+    ...(detail === undefined ? {} : { detail }),
+    ...(hint === undefined ? {} : { hint }),
+  })
 }
 
 function isNonBlankString(value: unknown): value is string {
@@ -200,7 +291,7 @@ export type GatedNativeJevFailure = Exclude<
 >
 
 /** The minimal runtime slice the gate chain needs. */
-export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide'> & {
+export type GatedNativeJevRuntime = Pick<V2JevDecisionRuntime, 'decide' | 'record'> & {
   /** Host permission kill-switch (`ctx.permission.assert`), when present. */
   readonly permissionAssert?: (input: Record<string, unknown>) => Promise<unknown>
   /**
@@ -239,6 +330,61 @@ export type GatedNativeJevCallResult =
       /** Positive retry window in ms, when the host sets one (rate limits). */
       readonly retryAfterMs?: number
     }
+
+/** Longest wait for one answer. The host alone retries a rate limit for 18 seconds. */
+export const JEV_TIMEOUT_MS = 15_000
+
+/** The call did not answer in time. It may still have been charged. */
+class DecisionTimeoutError extends Error {
+  override readonly name = 'DecisionTimeout'
+}
+
+/**
+ * Whether a failed call surely cost nothing: the provider answered with an
+ * error status, or the host refused before sending anything.
+ */
+function costNothing(error: unknown): boolean {
+  const { name, status } = (error ?? {}) as { name?: unknown; status?: unknown }
+  if (typeof status === 'number') return status >= 400
+  return typeof name === 'string' && UNSENT.test(name)
+}
+
+/** Errors the host raises before it sends anything: no such model, no login, a refused form. */
+const UNSENT = /UnsupportedModel|ModelNotFound|ProviderNotFound|InvalidRequest|Unavailable/
+
+const UNPAID_REASON = 'the provider refused the call, nothing was charged'
+
+/**
+ * What to do with the held money of a call that ended after nobody waited for
+ * it any more. Never throws: at worst the hold stays until the month ends.
+ */
+async function settleLate(
+  dbPath: string,
+  pending: Promise<unknown>,
+  settle: (ledger: LocalDecisionBudgetLedger, response: unknown) => void,
+  reservationId: string,
+): Promise<void> {
+  const finish = (act: (ledger: LocalDecisionBudgetLedger) => void): void => {
+    try {
+      const ledger = openLocalDecisionBudgetLedger({ dbPath })
+      try {
+        act(ledger)
+      } finally {
+        ledger.close()
+      }
+    } catch {
+      // The hold stays, as for any call nobody could settle.
+    }
+  }
+  try {
+    const response = await pending
+    finish((ledger) => settle(ledger, response))
+  } catch (error) {
+    if (costNothing(error)) {
+      finish((ledger) => ledger.releaseReservation(reservationId, UNPAID_REASON))
+    }
+  }
+}
 
 /** What the settings windows show before the user picks a limit: US$ 5 a month, US$ 0.10 a question. */
 const FIRST_LIMIT = { monthlyCapMicros: 5_000_000, perDecisionCapMicros: 100_000 }
@@ -294,9 +440,9 @@ function prepareBudget(
  * kill-switch on `decision.egress` → caller-supplied request preparation →
  * reservation → the single host call → usage verification and reconciliation.
  *
- * Settlement is fail-closed: reserve before the call, reconcile from the
- * host-reported cost after it, leave the reservation pending when no evidence
- * can be minted.
+ * Settlement: reserve before the call, reconcile from the host-reported cost
+ * after it, release what the provider refused, and keep the hold when the call
+ * may have been charged.
  *
  * Rejects only when the budget ledger itself cannot be opened (the explicit
  * tool surface propagates that as a tool error, unchanged); every gate failure
@@ -311,6 +457,10 @@ export async function runGatedNativeJevCall(params: {
   readonly prepare: (
     route: ResolvedNativeDecisionRoute,
   ) => JevDecisionPreparation | Promise<JevDecisionPreparation>
+  /** What asks, for the trace. */
+  readonly label?: string
+  /** Longest wait for the answer; {@link JEV_TIMEOUT_MS} by default. */
+  readonly timeoutMs?: number
 }): Promise<GatedNativeJevCallResult> {
   if (!isNonBlankString(params.sessionID) || !isNonBlankString(params.messageID)) {
     return { ok: false, reasonCode: 'CONTEXT_UNAVAILABLE' }
@@ -373,7 +523,13 @@ export async function runGatedNativeJevCall(params: {
     if (assertion === 'deny') return { ok: false, reasonCode: 'PERMISSION_DENIED' }
 
     const prepared = await params.prepare(selection.selection.route)
-    if (!prepared.ok) return { ok: false, reasonCode: prepared.reasonCode }
+    if (!prepared.ok) {
+      return {
+        ok: false,
+        reasonCode: prepared.reasonCode,
+        ...(prepared.detail === undefined ? {} : { detail: prepared.detail }),
+      }
+    }
 
     const reservation: ReservationResult = ledger.reserve(
       selection.selection.accountingProvider,
@@ -381,10 +537,35 @@ export async function runGatedNativeJevCall(params: {
     )
     if (reservation.status !== 'reserved') return { ok: false, reasonCode: 'RESERVATION_DENIED' }
 
+    const { reservationId, period } = reservation
+    const { accountingProvider, model } = selection.selection
+    const settle = (book: LocalDecisionBudgetLedger, answer: unknown) => {
+      const evidence = verifyNativeUsageForReservation(
+        { reservationId, provider: accountingProvider, model, period },
+        answer,
+      )
+      return evidence === null ? undefined : book.reconcileVerified(reservationId, evidence)
+    }
+
     let response: unknown
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const pending = Promise.resolve().then(() => params.runtime.decide(prepared.request))
     try {
-      response = await params.runtime.decide(prepared.request)
+      response = await Promise.race([
+        pending,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new DecisionTimeoutError()),
+            params.timeoutMs ?? JEV_TIMEOUT_MS,
+          )
+        }),
+      ])
     } catch (err) {
+      if (err instanceof DecisionTimeoutError) {
+        void settleLate(dbPath, pending, settle, reservationId)
+      } else if (costNothing(err)) {
+        ledger.releaseReservation(reservationId, UNPAID_REASON)
+      }
       // Provider-layer errors carry bounded, non-content facts that change
       // what the user does next: the host's reason class (`rate_limit` vs
       // auth vs unknown) and, for rate limits, the retry window. The error
@@ -416,33 +597,43 @@ export async function runGatedNativeJevCall(params: {
       ) {
         failure.retryAfterMs = Math.round(errRecord.retryAfterMs)
       }
-      if (failure.detail.includes('UnsupportedModel')) {
+      if (failure.status === 402) {
         failure.hint =
-          'Host did not recognize the configured provider/model. If you ran setup-model recently, restart OpenCode; also check `decision-router doctor` for missing API key env vars.'
+          'The provider says there is no credit or plan for this. Decide it yourself and tell the user once.'
+      } else if (failure.status === 404 || /UnsupportedModel|ModelNotFound/.test(failure.detail)) {
+        failure.hint =
+          'Host did not recognize the configured provider/model. The user can pick another in /pantheon-settings, Decisions tab; if you ran setup-model recently, restart OpenCode. Also check `decision-router doctor` for a missing key.'
       } else if (
         failure.status === 401 ||
+        failure.detail.includes('Unavailable') ||
         failure.status === 403 ||
-        failure.providerReason === 'auth'
+        failure.providerReason === 'auth' ||
+        failure.providerReason === 'authentication'
       ) {
         failure.hint =
           'Provider authentication failed. Export the required API key env var (or run /connect) and restart OpenCode; check `decision-router doctor`.'
       }
       return failure
+    } finally {
+      clearTimeout(timer)
     }
 
-    const evidence = verifyNativeUsageForReservation(
-      {
-        reservationId: reservation.reservationId,
-        provider: selection.selection.accountingProvider,
-        model: selection.selection.model,
-        period: reservation.period,
-      },
-      response,
-    )
-    if (evidence === null) return { ok: false, reasonCode: 'USAGE_UNRECONCILED' }
-    const reconciliation = ledger.reconcileVerified(reservation.reservationId, evidence)
-    if (reconciliation.status !== 'reconciled') {
+    const reconciliation = settle(ledger, response)
+    if (reconciliation?.status !== 'reconciled') {
       return { ok: false, reasonCode: 'USAGE_UNRECONCILED' }
+    }
+
+    try {
+      params.runtime.record?.({
+        sessionID,
+        label: params.label ?? 'question',
+        provider: selection.selection.route.model.providerID,
+        model,
+        request: prepared.request,
+        answers: describeAnswers(response, prepared.request),
+      })
+    } catch {
+      // The trace is a convenience; the answer is paid for and valid.
     }
 
     return {
@@ -597,10 +788,11 @@ export async function readHostAgents(
  * the verdict flag; the verdict never blocks, retries, or alters anything.
  */
 export async function runJevDecision(
-  input: unknown,
+  rawInput: unknown,
   toolContext: unknown,
   runtime: V2JevDecisionRuntime,
 ): Promise<string> {
+  const input = normalizeJevInput(rawInput)
   const context =
     toolContext !== null && typeof toolContext === 'object' && !Array.isArray(toolContext)
       ? (toolContext as JevToolContext)
@@ -625,7 +817,7 @@ export async function runJevDecision(
     return refusal('CALLER_NOT_ALLOWED')
   }
   // The ONE envelope gate every path passes through before its builder:
-  // schemaVersion required, unknown keys rejected — explicit questions,
+  // a known schemaVersion, unknown keys rejected — explicit questions,
   // presets, review, rank and verify alike (beta.10 claimed this contract;
   // beta.12 applies it uniformly). Builders keep their semantic checks.
   const envelopeKeys =
@@ -692,6 +884,7 @@ export async function runJevDecision(
     sessionID: context?.sessionID,
     messageID: context?.messageID,
     agent: caller,
+    label: typeof requested.mode === 'string' ? requested.mode : 'question',
     runtime,
     prepare: async (route) =>
       prebuilt !== undefined
@@ -725,13 +918,7 @@ export async function runJevDecision(
             : { ok: false as const, reasonCode: 'PRESET_INVALID' as const },
   })
   if (!result.ok) {
-    if (
-      result.detail === undefined &&
-      result.hint === undefined &&
-      result.providerReason === undefined
-    ) {
-      return refusal(result.reasonCode)
-    }
+    const hint = result.hint ?? REFUSAL_HINTS[result.reasonCode]
     // Refusal with the error CLASS only (`TypeError`, `RangeError`, …) plus
     // the bounded provider facts (`rate_limit`, status, retry window): the
     // message can carry paths, config or provider detail and never crosses
@@ -741,7 +928,7 @@ export async function runJevDecision(
       effect: 'none',
       reasonCode: result.reasonCode,
       ...(result.detail === undefined ? {} : { detail: result.detail }),
-      ...(result.hint === undefined ? {} : { hint: result.hint }),
+      ...(hint === undefined ? {} : { hint }),
       ...(result.providerReason === undefined ? {} : { providerReason: result.providerReason }),
       ...(result.status === undefined ? {} : { status: result.status }),
       ...(result.retryAfterMs === undefined ? {} : { retryAfterMs: result.retryAfterMs }),
@@ -870,30 +1057,39 @@ export async function runJevDecision(
 }
 
 const TOOL_DESCRIPTION =
-  'Zeus-only advisory typed decisions via the host native Jev route (OpenCode Console or a ' +
-  'configured decision model). Required: schemaVersion: 1 and a non-empty state (<=12000 chars). ' +
-  'Ways to ask: pass `mode: "skills"` to stack skills for the ' +
-  'state text (local prefilter shortlist, catalog fallback, plus every skill installed in the ' +
-  'host), `mode: "delegation"` to pick ' +
-  'a specialist, `mode: "review"` to score a finished delegated result against named criteria ' +
-  '(advisory quality score + needs-review flag; the result content itself is never sent — ' +
-  'shape metrics and criteria only), `mode: "rank"` to pick the best of 2-20 named candidates ' +
-  '(winner + fit; no full ordering), `mode: "order"` to ORDER 2-4 candidates by fit (one ' +
-  'score question per candidate; returns the descending ordering with per-candidate scores — ' +
-  'an ORDINAL on the 2..10 rubric, not a probability), ' +
-  '(returns the winner and its fit score; no full ordering), `mode: "verify"` to check 1-4 ' +
-  'named claims, with optional `state` evidence the claims are judged against ' +
-  '(verdicts PASS, FAIL, or UNVERIFIABLE for the 0.35-0.65 band; any refusal, timeout or ' +
-  'malformed answer is BLOCK, fail-closed), or pass explicit typed `questions` (choice, score, ' +
-  'predicate). Invalid-input refusals carry a `detail` token naming the exact cause. Returns ' +
-  'probabilistic answers with confidence. Requires decision-router egress ' +
-  'consent and budget caps; asks host permission first. It never dispatches agents, runs ' +
-  'skills, executes tools, blocks, retries, or alters permissions — results are advisory only.'
+  'Ask the decision assistant (Jev) for quick advice on a small choice. It answers in about a second ' +
+  'with a probability, a pick or a score. Only Zeus asks. `state` says in up to 12,000 characters what ' +
+  'the question is about; write no secrets in it. ' +
+  'Your own question: `questions: [{ type: "predicate", name: "needs_review", instructions: "Does this ' +
+  'change need a second look?" }]`. Type "predicate" answers yes or no as a probability; "choice" takes ' +
+  '`choices` and picks one; "score" takes `levels` and rates. Up to 4 questions at once. ' +
+  'Ready-made ways, with `mode`: "skills" names the skills that fit the task in `state`; "delegation" ' +
+  'names a specialist or none; "rank" picks the best of 2-20 `candidates` and rates it; "order" sorts ' +
+  '2-4 `candidates` by fit (a rating from 2 to 10, not a probability); "verify" checks 1-4 `claims` ' +
+  'against the evidence in `state` (PASS, FAIL, UNVERIFIABLE, or BLOCK when there was no usable answer); ' +
+  '"review" rates a delegated result by its shape and your criteria, without sending its text. ' +
+  'It is advice: it runs nothing, dispatches nobody and changes no permission. It only answers when the ' +
+  'user turned decisions on and within their spending limit. A refusal says why in `hint`: decide ' +
+  'without it and do not insist.'
+
+/** An option as a plain text, or with a line that explains it. */
+function optionSchema(key: 'value' | 'label') {
+  return {
+    anyOf: [
+      { type: 'string', minLength: 1, maxLength: 64 },
+      {
+        type: 'object',
+        properties: {
+          [key]: { type: 'string', minLength: 1, maxLength: 64 },
+          description: { type: 'string', minLength: 1, maxLength: 500 },
+        },
+      },
+    ],
+  }
+}
 
 const questionSchema = {
   type: 'object',
-  additionalProperties: false,
-  required: ['type', 'name', 'instructions'],
   properties: {
     type: { type: 'string', enum: ['choice', 'score', 'predicate'] },
     name: { type: 'string', minLength: 1, maxLength: 64 },
@@ -902,36 +1098,19 @@ const questionSchema = {
       type: 'array',
       minItems: 2,
       maxItems: JEV_DECISION_MAX_CHOICES,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['value'],
-        properties: {
-          value: { type: 'string', minLength: 1, maxLength: 64 },
-          description: { type: 'string', minLength: 1, maxLength: 500 },
-        },
-      },
+      items: optionSchema('value'),
     },
     levels: {
       type: 'array',
       minItems: 2,
       maxItems: 10,
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['label'],
-        properties: {
-          label: { type: 'string', minLength: 1, maxLength: 64 },
-          description: { type: 'string', minLength: 1, maxLength: 500 },
-        },
-      },
+      items: optionSchema('label'),
     },
   },
 }
 
 const REVIEW_METRICS_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
   required: ['outputChars', 'taskDurationMs'],
   properties: {
     outputChars: { type: 'integer', minimum: 0, maximum: 100_000_000 },
@@ -941,14 +1120,11 @@ const REVIEW_METRICS_SCHEMA = {
 
 const RANK_CANDIDATE_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
-  required: ['id'],
   properties: {
     id: {
       type: 'string',
       minLength: 1,
       maxLength: 64,
-      pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$',
     },
     description: { type: 'string', minLength: 1, maxLength: 500 },
   },
@@ -956,14 +1132,11 @@ const RANK_CANDIDATE_SCHEMA = {
 
 const VERIFY_CLAIM_SCHEMA = {
   type: 'object',
-  additionalProperties: false,
-  required: ['name', 'claim'],
   properties: {
     name: {
       type: 'string',
       minLength: 1,
       maxLength: 64,
-      pattern: '^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$',
     },
     claim: { type: 'string', minLength: 1, maxLength: 200 },
   },
@@ -975,18 +1148,22 @@ const VERIFY_CLAIM_SCHEMA = {
  * shape metrics, a delegate id and named criteria — never a state text, never
  * result content; the criteria are the only free text, bounded at the DSH
  * caps: at most 4, each 1–120 chars), the rank branch (v3.1: a state plus
- * 2–8 named candidates) and the verify branch (v3.1: 1–4 named claims, no
+ * 2–20 named candidates) and the verify branch (v3.1: 1–4 named claims, no
  * state). The preparers are the authority; the schema is the model-facing
- * contract.
+ * contract. Other keys are not closed off here: the host would drop them before
+ * the tool sees them, and with them the `options` or `question` a model wrote
+ * (jev-input.ts reads those forms).
  */
 const JEV_INPUT_SCHEMA: Record<string, unknown> = {
   type: 'object',
-  additionalProperties: false,
-  required: ['schemaVersion'],
   properties: {
     schemaVersion: { type: 'integer', enum: [1] },
     state: { type: 'string', minLength: 1, maxLength: 12_000 },
-    mode: { type: 'string', enum: ['skills', 'delegation', 'review', 'rank', 'verify', 'order'] },
+    mode: {
+      type: 'string',
+      enum: ['skills', 'delegation', 'review', 'rank', 'verify', 'order'],
+      description: 'Leave it out for your own questions.',
+    },
     questions: { type: 'array', minItems: 1, maxItems: 4, items: questionSchema },
     delegateId: {
       type: 'string',
@@ -1005,7 +1182,6 @@ const JEV_INPUT_SCHEMA: Record<string, unknown> = {
           { type: 'string', minLength: 1, maxLength: 120 },
           {
             type: 'object',
-            additionalProperties: false,
             properties: {
               id: { type: 'string', minLength: 1, maxLength: 64 },
               description: { type: 'string', minLength: 1, maxLength: 120 },
@@ -1018,13 +1194,13 @@ const JEV_INPUT_SCHEMA: Record<string, unknown> = {
       type: 'array',
       minItems: 2,
       maxItems: 20,
-      items: RANK_CANDIDATE_SCHEMA,
+      items: { anyOf: [{ type: 'string', minLength: 1 }, RANK_CANDIDATE_SCHEMA] },
     },
     claims: {
       type: 'array',
       minItems: 1,
       maxItems: 4,
-      items: VERIFY_CLAIM_SCHEMA,
+      items: { anyOf: [{ type: 'string', minLength: 1 }, VERIFY_CLAIM_SCHEMA] },
     },
   },
 }

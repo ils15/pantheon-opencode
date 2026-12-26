@@ -19,10 +19,10 @@ import {
 import { resolveThemeIsLight } from '../src/plugins/tui/src/tui-prefs.ts'
 
 describe('settings behaviors registry', () => {
-  it('carries the five behaviors with unique ids', () => {
+  it('carries the six behaviors with unique ids', () => {
     const ids = SETTINGS_BEHAVIORS.map((b) => b.id)
-    assert.equal(ids.length, 5)
-    assert.equal(new Set(ids).size, 5, 'behavior ids must be unique')
+    assert.equal(ids.length, 6)
+    assert.equal(new Set(ids).size, 6, 'behavior ids must be unique')
     for (const id of ids) assert.match(id, /^(skill|gate)-/)
   })
 

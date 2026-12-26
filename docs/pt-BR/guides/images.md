@@ -10,6 +10,10 @@ Cole uma imagem na conversa e diga o que quer. Funciona até quando o modelo do 
 @aphrodite O menu cobre o título em telas pequenas, como nesta imagem. Corrija para larguras abaixo de 400 pixels.
 ```
 
+## Se o modelo enxerga imagens
+
+Ele mesmo olha a imagem, e também as capturas de tela que tira enquanto trabalha. Não há nada para configurar.
+
 ## Se o modelo não enxerga imagens
 
 O Pantheon pede a outro modelo, que enxerga, para descrever a imagem: disposição, textos, cores. O agente trabalha com essa descrição. Ela serve bem para textos e estrutura, e mal para detalhes finos, como espaçamento.

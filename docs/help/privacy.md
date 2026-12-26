@@ -14,7 +14,7 @@ It makes two requests, and neither one says anything about you or your project:
 ## What only happens if you ask or turn it on
 
 - **[Images](../guides/images.md).** When your model does not see pictures, the picture goes to the model you chose for that.
-- **[Decision model](../screens/settings.md#turn-on-the-decision-model).** The question, with a summary of the case, goes to the provider you picked. Off by default.
+- **[Decision model](../screens/settings.md#turn-on-the-decision-model).** The question, with a summary of the case, goes to the provider you picked. Before each answer, so do the names of the changed files and the changed lines, without what looks like a secret. Off by default, and [that check has its own switch](../guides/review.md#a-second-look-at-every-change).
 - **[Search by meaning](../concepts/memory.md#how-the-search-works).** The text of the memories goes to a provider. Off by default, and it needs two variables.
 - **Looking for a new skill.** The words of the search go to the public skill catalogs and to GitHub.
 - **[Fixing a pull request](../guides/review.md#fix-a-pull-request).** Pantheon reads it on GitHub with your own `gh`, already signed in.

@@ -82,7 +82,7 @@ What Pantheon adds to the tools OpenCode already has. You do not call them: you 
 | `pantheon_cost` | Adds up tokens and cost |
 | `pantheon_agent_forge` | Creates, lists and removes agents |
 | `pantheon_skill_search` | Searches for skills |
-| `pantheon_jev_decide` | Asks a specialist model when `@zeus` hesitates. It makes paid calls and needs to be turned on |
+| `pantheon_jev_decide` | Asks a [decision model](native-decisions.md) when `@zeus` hesitates over a small choice. It makes paid calls and needs to be turned on |
 | `pantheon_host_automations` | Hands schedules to OpenCode, when it supports them |
 | `vision_describe` | Describes a picture |
 

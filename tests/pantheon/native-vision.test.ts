@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import {
   buildV2ImagePrompt,
   buildV2VisionPromptContext,
+  createModelSight,
   createPinnedLookup,
   createV2VisionTool,
   selectV2VisionModel,
@@ -577,7 +578,41 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((error: unknown) => {
-  console.error(error)
-  process.exitCode = 1
-})
+async function modelSight(): Promise<void> {
+  let reads = 0
+  const sees = createModelSight(async () => {
+    reads += 1
+    return { data: MODELS }
+  })
+  assert.equal(await sees({ providerID: 'anthropic', id: 'claude-sonnet' }), true)
+  assert.equal(await sees({ providerID: 'anthropic', modelID: 'claude-sonnet' }), true)
+  assert.equal(await sees({ providerID: 'opencode-go', id: 'text-only' }), false)
+  assert.equal(await sees({ providerID: 'opencode-go', id: 'unknown' }), undefined)
+  assert.equal(await sees(undefined), undefined)
+  assert.equal(reads, 1, 'the catalog is read once')
+  assert.equal(await createModelSight(undefined)({ providerID: 'a', id: 'b' }), undefined)
+  const broken = createModelSight(() => Promise.reject(new Error('down')))
+  assert.equal(await broken({ providerID: 'anthropic', id: 'claude-sonnet' }), undefined)
+}
+
+async function pathNames(): Promise<void> {
+  const tool = createV2VisionTool({ model: { list: async () => [] } })
+  const context = { sessionID: 'ses_valid123', directory: '/project' }
+  const missing = (await tool.execute({ prompt: 'x' }, context)) as { output: string }
+  assert.match(missing.output, /`path` is missing/)
+  for (const name of ['path', 'image_path', 'image']) {
+    const png = Buffer.from('89504e470d0a1a0a', 'hex').toString('base64')
+    const answer = (await tool.execute({ [name]: `data:image/png;base64,${png}` }, context)) as {
+      output: string
+    }
+    assert.doesNotMatch(answer.output, /`path` is missing/, name)
+  }
+}
+
+main()
+  .then(modelSight)
+  .then(pathNames)
+  .catch((error: unknown) => {
+    console.error(error)
+    process.exitCode = 1
+  })

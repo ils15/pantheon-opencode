@@ -11,6 +11,9 @@
  * The reviewer gets the diff with its brief, from here, so nobody has to copy it
  * or look for it.
  *
+ * When no rule applies and the user turned decisions on, an advisor is asked once
+ * per request (jev-review-check.ts). It can only add a review.
+ *
  * Without a git repository there is nothing to compare and no notice is sent.
  *
  * @module review-due
@@ -19,7 +22,7 @@
 import { execFile } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { changedPaths, snapshot } from './shell-tree-watch.ts'
+import { changedPaths, fileStamp, snapshot } from './shell-tree-watch.ts'
 
 const GIT_TIMEOUT_MS = 3_000
 const MAX_DIFF_BYTES = 2 * 1024 * 1024
@@ -31,7 +34,12 @@ const MAX_MISSIONS = 128
 /** First notices per request of the user: the change, and the repairs of two refusals. */
 const MAX_NOTICES = 3
 
-export type ReviewReason = 'stored data' | 'API' | 'access or secrets' | 'exported signature'
+export type ReviewReason =
+  | 'stored data'
+  | 'API'
+  | 'access or secrets'
+  | 'exported signature'
+  | 'the decision assistant sees a risk'
 
 export interface ReviewFlag {
   readonly path: string
@@ -180,12 +188,15 @@ async function changedSince(base: Baseline, context = 0): Promise<ChangedFile[]>
   const now = await snapshot(base.rootDir)
   if (now === undefined) return []
   const committed = await git(base.rootDir, ['diff', '--name-only', '-z', base.head, 'HEAD'])
-  const paths = new Set([
-    ...changedPaths(base.files, now),
-    ...(committed ?? '').split('\0').filter(Boolean),
-  ])
+  // Committing what was already seen leaves the file as it was: same content, no news.
+  const paths = [
+    ...new Set([
+      ...changedPaths(base.files, now),
+      ...(committed ?? '').split('\0').filter(Boolean),
+    ]),
+  ].filter((path) => base.files.get(path) !== fileStamp(base.rootDir, path))
   return Promise.all(
-    [...paths].map(async (path) => {
+    paths.map(async (path) => {
       const diff = await git(base.rootDir, [
         'diff',
         '--no-ext-diff',
@@ -195,6 +206,9 @@ async function changedSince(base: Baseline, context = 0): Promise<ChangedFile[]>
         path,
       ])
       if (diff) return { path, diff }
+      // No difference in a file the start already had: it was put back as it was.
+      const known = await git(base.rootDir, ['cat-file', '-e', `${base.head}:${path}`])
+      if (known !== undefined) return { path, diff: '' }
       try {
         const text = readFileSync(join(base.rootDir, path), 'utf8')
         const added = text.slice(0, MAX_FILE_BYTES).split('\n')
@@ -250,7 +264,7 @@ export function formatReviewDue(
       ? 'Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores.'
       : last
         ? 'It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it.'
-        : 'When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.',
+        : 'When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it. Then answer with what was done and where, not with the verdict.',
     ...(reviewer === 'self' && stored
       ? [
           'Stored data: run it forward and back over awkward rows (empty, missing, spaces at the edges, more than one word) and compare every value with the original.',
@@ -269,11 +283,18 @@ interface Mission {
   flags: ReviewFlag[]
   state: 'watching' | 'told' | 'settled'
   notices: number
+  /** The advisor answered for this request. */
+  advised: boolean
 }
+
+/** Whether a change no rule flagged still looks risky. */
+export type RiskAdvisor = (rootID: string, files: readonly ChangedFile[]) => Promise<boolean>
 
 export interface ReviewDue {
   /** With `self`, one notice asks the coordinator to read its own change again. */
   setReviewer(reviewer: Reviewer): void
+  /** Who to ask about a change no rule flags. */
+  setAdvisor(advisor: RiskAdvisor | undefined): void
   /** The user sent a message to this conversation: what came before is settled. */
   newRequest(rootID: string): void
   /** The coordinator is about to start a worker. For the reviewer, answers the diff to read. */
@@ -293,6 +314,7 @@ export const reviewDue: ReviewDue = createReviewDue()
 export function createReviewDue(): ReviewDue {
   const missions = new Map<string, Mission>()
   let reviewer: Reviewer = DEFAULT_REVIEWER
+  let advisor: RiskAdvisor | undefined
 
   /** Starts watching, or goes on after a review. */
   async function watch(rootID: string, rootDir: string): Promise<void> {
@@ -301,7 +323,7 @@ export function createReviewDue(): ReviewDue {
       if (known.state === 'settled') known.state = 'watching'
       return
     }
-    const mission: Mission = { flags: [], state: 'watching', notices: 0 }
+    const mission: Mission = { flags: [], state: 'watching', notices: 0, advised: false }
     missions.set(rootID, mission)
     const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : undefined
     if (oldest !== undefined) missions.delete(oldest)
@@ -309,11 +331,28 @@ export function createReviewDue(): ReviewDue {
     if (base) mission.base = base
   }
 
-  async function firstNotice(mission: Mission): Promise<string | undefined> {
+  /** The files to look at when no rule flagged any, and the advisor sees a risk. */
+  async function advised(
+    rootID: string,
+    mission: Mission,
+    changed: readonly ChangedFile[],
+  ): Promise<ReviewFlag[]> {
+    const files = changed.filter(({ path, diff }) => diff !== '' && !IGNORED_PATH.test(path))
+    if (!advisor || mission.advised || files.length === 0) return []
+    mission.advised = true
+    const risky = await advisor(rootID, files).catch(() => false)
+    return risky
+      ? files.map(({ path }) => ({ path, reason: 'the decision assistant sees a risk' }))
+      : []
+  }
+
+  async function firstNotice(mission: Mission, rootID?: string): Promise<string | undefined> {
     if (!mission.base || mission.state !== 'watching' || mission.notices >= MAX_NOTICES) {
       return undefined
     }
-    const flags = filesDueForReview(await changedSince(mission.base))
+    const changed = await changedSince(mission.base)
+    let flags = filesDueForReview(changed)
+    if (flags.length === 0 && rootID !== undefined) flags = await advised(rootID, mission, changed)
     if (flags.length === 0 || mission.state !== 'watching') return undefined
     mission.flags = flags
     mission.state = 'told'
@@ -329,6 +368,9 @@ export function createReviewDue(): ReviewDue {
   return {
     setReviewer(next) {
       reviewer = next
+    },
+    setAdvisor(next) {
+      advisor = next
     },
     newRequest(rootID) {
       missions.delete(rootID)
@@ -356,7 +398,7 @@ export function createReviewDue(): ReviewDue {
     },
     async rootDone(rootID) {
       const mission = missions.get(rootID)
-      if (mission?.state === 'watching') return firstNotice(mission)
+      if (mission?.state === 'watching') return firstNotice(mission, rootID)
       if (mission?.state !== 'told') return undefined
       mission.state = 'settled'
       return formatReviewDue(mission.flags, true)

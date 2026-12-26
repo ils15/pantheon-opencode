@@ -112,6 +112,7 @@ import {
   touchWorkerSession,
 } from './pantheon/active-workers.ts'
 import { canonicalAgentName, LEGACY_AGENT_NAMES } from './pantheon/agent-names.mjs'
+import { computeActionHash } from './pantheon/approval-checkpoint-store.ts'
 import {
   formatNonInteractiveApprovalError,
   isApprovedFormDecision,
@@ -123,6 +124,7 @@ import {
   childApprovalHandoff,
   configureApprovalCheckpointStore,
   createApprovalCheckpoint,
+  getApprovalCheckpointStore,
   hasApproval,
   resolveApprovalAnswer,
 } from './pantheon/approvals.ts'
@@ -207,7 +209,8 @@ import {
   MIN_SUPPORTED_HOST_VERSION,
 } from './pantheon/install-guard.mjs'
 import type { V2JevDecisionRuntime } from './pantheon/jev-decision-tool.ts'
-import { specialistCallerAllowlist } from './pantheon/jev-decision-tool.ts'
+import { decisionsAreOn, specialistCallerAllowlist } from './pantheon/jev-decision-tool.ts'
+import { createReviewAdvisor } from './pantheon/jev-review-check.ts'
 import {
   ensureLegacyStoresMigratedOnce,
   resolveSafeGlobalConfigDir,
@@ -229,7 +232,12 @@ import {
   readModelConfigurationDetailed,
 } from './pantheon/model-overrides.ts'
 import type { NativeDecisionRequest } from './pantheon/native-decisions.ts'
-import { buildV2VisionPromptContext, type V2VisionRuntime } from './pantheon/native-vision.ts'
+import {
+  buildV2VisionPromptContext,
+  createModelSight,
+  sessionModel,
+  type V2VisionRuntime,
+} from './pantheon/native-vision.ts'
 import { observeShellResult } from './pantheon/observed-commands.ts'
 import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
 import {
@@ -257,8 +265,9 @@ import { CATALOG_NAMESPACES, type CatalogOptions, placeInCatalog } from './panth
 import { resolveSharedPantheonRoot } from './pantheon/tool-context.ts'
 import { createV2ToolDefinitions, type V2ToolResult } from './pantheon/tools.ts'
 import { uncheckedChange } from './pantheon/unchecked-change.ts'
+import { unfinishedTurn } from './pantheon/unfinished-turn.ts'
 import { UNSUPPORTED_FEATURE_SEED } from './pantheon/unsupported.mjs'
-import { modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
+import { hasImageParts, modelAcceptsImages, sanitizeVisionHistory } from './pantheon/vision.ts'
 import { wireWorkerWatchdog } from './pantheon/worker-watchdog.ts'
 import { createPantheonWorktreeDefinition } from './pantheon/worktree-orchestrator.ts'
 import type { HookPayload, HookResult } from './plugins/hook-runner.ts'
@@ -448,6 +457,8 @@ interface V2SessionDomain {
   abort?: (input: { readonly sessionID: string }) => Promise<unknown>
   /** Observed session-domain method carrier; probed but never invoked during setup. */
   messages?: (input: unknown) => Promise<unknown>
+  /** The messages the model has in view, newest last. */
+  context?: (input: { sessionID: string }) => Promise<unknown>
 }
 
 interface V2WorktreeDomain {
@@ -1468,6 +1479,19 @@ function buildV2JevRuntime(host: ReturnType<typeof hostDomains>): V2JevDecisionR
     // Sync-or-async host skill list; absent/throwing falls back to the
     // catalog-only preset inside the tool.
     listSkills: async () => skillList?.call(skillDomain),
+    record: ({ sessionID, label, provider, model, request, answers }) => {
+      if (activeHostWorkspaceDir === undefined) return
+      getApprovalCheckpointStore().appendDecisionReceipt({
+        policyVersion: 1,
+        decision: `Jev, ${label}`,
+        provider,
+        model,
+        inputHash: computeActionHash(request),
+        verdict: answers,
+        effect: answers,
+        sessionID,
+      })
+    },
     ...(permissionAssert === undefined ? {} : { permissionAssert }),
   }
 }
@@ -1711,8 +1735,10 @@ function observeWorkerEvent(event: V2SessionEvent): void {
       for (const failover of modelFailovers) failover.forget(sessionID)
       forgetMission(sessionID)
       reviewDue.forget(sessionID)
+      lastMessageOf.delete(sessionID)
       briefContext.forget(sessionID)
       uncheckedChange.forget(sessionID)
+      unfinishedTurn.forget(sessionID)
       return
     default:
       if (event.type.startsWith('session.')) touchWorkerSession(sessionID)
@@ -1983,6 +2009,15 @@ export function createParentSessionLookup(
 }
 
 /** Tools only the conversation the user is in may use. */
+/** Last message each session acted in, for the questions asked when its turn ends. */
+const lastMessageOf = new Map<string, string>()
+
+/** Told to Zeus only while the user has decisions turned on. */
+const DECISIONS_NOTE =
+  'Decisions are on. For a small choice you would otherwise go back and forth on, ask `pantheon_jev_decide` ' +
+  'one short question (yes or no, a pick or a rating): it answers in about a second. It is advice, and you ' +
+  'decide. Not for what the user must choose or what a command can check. If it refuses, go on without it.'
+
 const ROOT_ONLY_TOOLS = ['subagent', 'question'] as const
 
 /** What a child is told in place of the `question` tool. */
@@ -2119,9 +2154,30 @@ async function registerV2SessionHooks(
   const prunerConfig = resolveContextPrunerConfig(context.options)
   reviewDue.setReviewer(resolveReviewer(context.options))
 
+  const jevRuntime = buildV2JevRuntime(host)
+  const reviewAdvisor =
+    jevRuntime &&
+    createReviewAdvisor({
+      runtime: jevRuntime,
+      messageOf: (sessionID) => lastMessageOf.get(sessionID),
+    })
+  reviewDue.setAdvisor(
+    reviewAdvisor &&
+      (async (sessionID, files) => {
+        loadRuntimeOverrides()
+        return !gateDisabled('gate-jev-review-check') && (await reviewAdvisor(sessionID, files))
+      }),
+  )
+
   let registered = false
 
   await registerModelFailover(context, sessionCtx, lifecycle)
+  const { model: hostModels } = host
+  const sees = createModelSight(
+    typeof hostModels?.list === 'function'
+      ? () => hostModels.list?.() ?? Promise.resolve([])
+      : undefined,
+  )
 
   try {
     // "context" hook — inject routing policy + compaction state
@@ -2147,7 +2203,13 @@ async function registerV2SessionHooks(
         // policy as a part. Junk entries are ignored; a non-array,
         // non-string system is left untouched. Never throws (fail-open).
         const ctx = event as
-          | { system?: unknown; messages?: unknown; sessionID?: unknown }
+          | {
+              system?: unknown
+              messages?: unknown
+              model?: unknown
+              sessionID?: unknown
+              agent?: unknown
+            }
           | null
           | undefined
         if (ctx == null) return
@@ -2159,24 +2221,10 @@ async function registerV2SessionHooks(
           if (!hasPolicyMarker(normalized)) {
             normalized.push({ type: 'text', text: POLICY } satisfies SystemPart)
           }
-        }
-        // Vision history sanitization (V1
-        // `experimental.chat.messages.transform` parity, #266). Image parts are
-        // replaced with their cached description, or with the same placeholder
-        // V1 uses, BEFORE a text-only provider serializer can turn them into
-        // `image_url` content. The host's `context` payload carries the
-        // provider-bound `messages` array and honors mutations per request, so
-        // this is the same seam V1's transform occupies.
-        //
-        // The description map is empty on V2 by construction: descriptions are
-        // cached by the V1 vision handler, which has no V2 counterpart (V2
-        // materializes the image and asks the model to call `vision_describe`).
-        // Every image part therefore becomes the placeholder — the safety
-        // property V1's transform exists for — never a raw image.
-        try {
-          sanitizeVisionHistory({ messages: ctx.messages }, V2_VISION_HISTORY_TEXT)
-        } catch (error) {
-          logPruneFailureOnce(ctx.sessionID, 'context', error)
+          // Only when the user turned it on: a tool that always refuses is worth no words.
+          if (jevRuntime && ctx.agent === 'zeus' && decisionsAreOn()) {
+            normalized.push({ type: 'text', text: DECISIONS_NOTE } satisfies SystemPart)
+          }
         }
         // Opt-in DCP: same engine as the compaction site, but per-request
         // pruning invalidates the prompt cache, so it runs only when
@@ -2192,6 +2240,22 @@ async function registerV2SessionHooks(
           } catch (error) {
             logPruneFailureOnce(ctx.sessionID, 'context', error)
           }
+        }
+        // Pictures stay for a model that sees them. For one that does not, the
+        // host would answer "inform the user"; the text put here says how to
+        // have the picture described instead. A model the host does not list is
+        // the host's to judge.
+        if (hasImageParts(ctx.messages)) {
+          const { messages, model, sessionID } = ctx
+          const hidden = sees(model).then((sight) => {
+            if (sight !== false) return
+            try {
+              sanitizeVisionHistory({ messages }, V2_VISION_HISTORY_TEXT)
+            } catch (error) {
+              logPruneFailureOnce(sessionID, 'context', error)
+            }
+          })
+          return Promise.all([hidden, limited]).then(() => {})
         }
       } catch {
         // Fail-open: never throw to the host.
@@ -2225,7 +2289,14 @@ async function registerV2SessionHooks(
             ? await reviewDue.workerDone(parentID)
             : waiting
               ? undefined
-              : [uncheckedChange.notice(sessionID), await reviewDue.rootDone(sessionID)]
+              : [
+                  uncheckedChange.notice(sessionID),
+                  await unfinishedTurn.notice(
+                    sessionID,
+                    async () => await sessionCtx.context?.({ sessionID }),
+                  ),
+                  await reviewDue.rootDone(sessionID),
+                ]
                   .filter(Boolean)
                   .join('\n\n') || undefined
         if (text === undefined) return
@@ -2263,6 +2334,7 @@ async function registerV2SessionHooks(
         if (typeof admission?.sessionID === 'string') {
           reviewDue.newRequest(admission.sessionID)
           uncheckedChange.newRequest(admission.sessionID)
+          unfinishedTurn.newRequest(admission.sessionID)
           if (typeof admission.prompt?.text === 'string') {
             briefContext.newRequest(admission.sessionID, admission.prompt.text)
           }
@@ -2285,11 +2357,16 @@ async function registerV2SessionHooks(
             try {
               const lookup = sessionCtx.get?.call(sessionCtx, { sessionID })
               const session = lookup instanceof Promise ? await lookup : (lookup as unknown)
-              const model = (session as { model?: unknown } | undefined)?.model as
-                | { providerID?: string; modelID?: string }
-                | undefined
-              if (!model || typeof model.modelID !== 'string') return false
-              return modelAcceptsImages(model as never, model.providerID)
+              const info = session as { model?: unknown; data?: { model?: unknown } } | undefined
+              const model = sessionModel(info?.model ?? info?.data?.model)
+              if (model === undefined) return false
+              return (
+                (await sees(model)) ??
+                modelAcceptsImages(
+                  { providerID: model.providerID, modelID: model.id } as never,
+                  model.providerID,
+                )
+              )
             } catch {
               return false
             }
@@ -2863,11 +2940,14 @@ async function registerV2ToolHooks(
         // Deliberately OUTSIDE the try/catch below: a read-only denial must keep
         // propagating to the host, not be swallowed as a scanner failure.
         await v2EnforcementGuard(input, output)
+        const { messageID } = (event ?? {}) as { messageID?: unknown }
+        if (typeof messageID === 'string') lastMessageOf.set(input.sessionID, messageID)
         if (
           normalizeDelegationAgent(agent) === 'zeus' &&
           (input.tool === 'shell' ||
             input.tool === 'edit' ||
             input.tool === 'write' ||
+            input.tool === 'patch' ||
             input.tool === 'hashline_edit' ||
             input.tool === 'ast_rewrite')
         ) {
@@ -3188,6 +3268,9 @@ async function registerV2ToolHooks(
           input?: { path?: unknown; filePath?: unknown }
         }
         if (typeof afterSession === 'string' && work.status === 'completed') {
+          if (['edit', 'write', 'patch', 'hashline_edit', 'subagent'].includes(String(work.tool))) {
+            unfinishedTurn.edited(afterSession)
+          }
           if (work.tool === 'shell') uncheckedChange.ran(afterSession)
           else if (
             normalizeDelegationAgent(work.agent) === 'zeus' &&

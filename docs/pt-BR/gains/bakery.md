@@ -80,11 +80,13 @@ De quatro vezes cada, com o custo e o tempo médios de uma vez:
 
 Três leitores compararam 13 pares de logos, sites, painéis e apps sem saber de quem eram. Os pares em que o Pantheon não entregou nada ficaram de fora. Eles preferiram o agente sozinho em 9 e o Pantheon em 4. Os leitores eram modelos de IA, não pessoas.
 
-## O que o Pantheon tem que arrumar
+## O que arrumamos depois deste teste
 
-1. **Pôr os arquivos no projeto cedo.** Uma logo simples entregue vale mais que uma perfeita esquecida numa pasta temporária.
-2. **Não parar numa promessa.** Se a resposta termina em "vou fazer" e nenhum arquivo mudou, ela tem que continuar.
-3. **Não esperar um minuto por olhada numa imagem.** Para ver um desenho, `@zeus` pergunta a outro modelo, e 23 de cerca de 130 dessas olhadas desistiram depois de 60 segundos.
+A [2.13.1](../help/whats-new.md) muda o que estas rodadas mostraram. Os números daqui são da 2.13.0, e ainda não repetimos os trabalhos.
+
+1. **Imagens.** O Pantheon escondia do modelo os desenhos que ele tinha acabado de fazer, até de um modelo que enxerga. `@zeus` precisava pedir a outro modelo cada olhada: umas 130, quase meio minuto cada, e 23 desistiram depois de 60 segundos. Agora ele mesmo olha.
+2. **Arquivos no projeto cedo.** A primeira versão completa vai para o lugar final antes de ser melhorada.
+3. **O turno que para numa promessa.** "Vou fazer" sem nenhum arquivo mudado agora continua.
 
 ## Como conferimos
 

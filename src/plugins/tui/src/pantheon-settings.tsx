@@ -42,6 +42,7 @@ import {
   buildDecisionTab,
   DEFAULT_DECISION_CONFIG,
   type DecisionConfigRead,
+  readAuthProviders,
   readDecisionRouterConfig,
   writeDecisionRouterConfig,
 } from './decision-router-state.ts'
@@ -240,34 +241,15 @@ function userOpenCodeConfigPath(): string {
   return join(xdgConfig, 'opencode', 'opencode.json')
 }
 
-function decisionAuthStorePath(): string {
-  const xdgData = process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? '', '.local', 'share')
-  return join(xdgData, 'opencode', 'auth.json')
-}
-
-/** Provider ids registered in the host auth store (existence only — never values). */
-function readAuthProviders(): Set<string> {
-  const names = new Set<string>()
-  try {
-    const parsed = JSON.parse(readFileSync(decisionAuthStorePath(), 'utf8')) as Record<
-      string,
-      unknown
-    >
-    for (const key of Object.keys(parsed)) names.add(key)
-  } catch {
-    /* no auth store — nothing recognized */
-  }
-  return names
-}
-
-/** Provider ids present in opencode.json `providers` (the config copy the host reads). */
+/** Provider ids present in opencode.json, under `providers` or `provider`. */
 function readConfigProviders(): Set<string> {
   const names = new Set<string>()
   try {
     const parsed = JSON.parse(readFileSync(userOpenCodeConfigPath(), 'utf8')) as {
       providers?: Record<string, unknown>
+      provider?: Record<string, unknown>
     }
-    for (const key of Object.keys(parsed?.providers ?? {})) names.add(key)
+    for (const key of Object.keys({ ...parsed?.provider, ...parsed?.providers })) names.add(key)
   } catch {
     /* no config providers */
   }

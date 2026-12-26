@@ -10,7 +10,7 @@ import { isIP, type LookupFunction } from 'node:net'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { resolveActivePreset } from './presets.mjs'
+import { resolveActivePreset, visionBrokenOnGateway } from './presets.mjs'
 import { isValidSessionId } from './session-guard.ts'
 import { type UserLanguage, userLanguage } from './user-language.ts'
 import {
@@ -214,6 +214,47 @@ function acceptsImages(model: V2VisionModel): boolean {
   const input = model.capabilities?.input ?? model.input
   if (Array.isArray(input)) return input.some((modality) => modality.toLowerCase() === 'image')
   return input?.image === true
+}
+
+const SIGHT_REFRESH_MS = 30_000
+
+/** The model that answers a session, as the host's session and hooks name it. */
+export function sessionModel(value: unknown): { providerID: string; id: string } | undefined {
+  const model = asRecord(value)
+  const id = model?.id ?? model?.modelID
+  if (typeof id !== 'string' || typeof model?.providerID !== 'string') return undefined
+  return { providerID: model.providerID, id }
+}
+
+/**
+ * Whether a model sees images, from the host's own catalog: `undefined` when the
+ * host does not list it. The list is read once and again, at most every 30
+ * seconds, for a model it lacks.
+ */
+export function createModelSight(
+  list: (() => Promise<unknown>) | undefined,
+): (model: unknown) => Promise<boolean | undefined> {
+  let known: Promise<V2VisionModel[]> | undefined
+  let readAt = 0
+  const read = (): Promise<V2VisionModel[]> => {
+    readAt = Date.now()
+    known = Promise.resolve()
+      .then(() => list?.())
+      .then(modelList, () => [])
+    return known
+  }
+  return async (value) => {
+    const wanted = sessionModel(value)
+    if (wanted === undefined) return undefined
+    const find = (models: V2VisionModel[]) =>
+      models.find((model) => model.providerID === wanted.providerID && model.id === wanted.id)
+    let found = find(await (known ?? read()))
+    if (found === undefined && Date.now() - readAt > SIGHT_REFRESH_MS) found = find(await read())
+    if (found === undefined || (found.capabilities?.input ?? found.input) === undefined) {
+      return undefined
+    }
+    return acceptsImages(found) && !visionBrokenOnGateway(modelKey(found), found.providerID)
+  }
 }
 
 function supportsZenVision(model: V2VisionModel): boolean {
@@ -584,14 +625,15 @@ export function createV2VisionTool(runtime: V2VisionRuntime): V2VisionToolDefini
     input: {
       type: 'object',
       additionalProperties: false,
-      required: ['path'],
       properties: {
         path: {
           type: 'string',
           minLength: 1,
           description:
-            'Local image path, file URL, public HTTP(S) image URL, or base64 image data URI.',
+            'Required. Local image path, file URL, public HTTP(S) image URL, or base64 image data URI.',
         },
+        image_path: { type: 'string', description: 'Same as path.' },
+        image: { type: 'string', description: 'Same as path.' },
         prompt: { type: 'string', description: 'Optional image-analysis instruction.' },
       },
     },
@@ -609,7 +651,12 @@ export function createV2VisionTool(runtime: V2VisionRuntime): V2VisionToolDefini
             'a valid OpenCode session id is required; retry this tool from an active OpenCode session',
           )
         }
-        const pathValue = typeof input.path === 'string' ? input.path : ''
+        // Agents guess these names before they have read the signature.
+        const pathValue =
+          [input.path, input.image_path, input.image].find(
+            (value): value is string => typeof value === 'string' && value.trim() !== '',
+          ) ?? ''
+        if (pathValue === '') throw new Error('`path` is missing: give the image as `path`')
         const directory = call.directory || process.cwd()
         stage = 'load image'
         const image = await imageAttachment(pathValue, directory, call.signal)

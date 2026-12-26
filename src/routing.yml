@@ -335,3 +335,6 @@ behaviors:
   - id: gate-context-pruner
     kind: runtime
     owner: src/pantheon/context-pruner.ts
+  - id: gate-jev-review-check
+    kind: runtime
+    owner: src/pantheon/jev-review-check.ts

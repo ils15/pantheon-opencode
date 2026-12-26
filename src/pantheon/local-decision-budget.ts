@@ -128,6 +128,12 @@ export interface LocalDecisionBudgetLedger {
   reserve(provider: BudgetProvider, model: BudgetModel): ReservationResult
   /** Accepts only an opaque capability minted by the internal usage verifier. */
   reconcileVerified(reservationId: string, evidence: VerifiedUsageEvidence): ReconciliationResult
+  /**
+   * Give back the money held for one call that surely cost nothing: the
+   * provider answered with an error, or nothing was sent. Archived like the
+   * releases below, so it shows in the audit view.
+   */
+  releaseReservation(reservationId: string, reason: string): ReleaseHoldsResult
   listUncertainReservations(): UncertainReservation[]
   /** Recovery only moves pending rows to uncertain; it never releases budget. */
   recoverPendingReservations(): number
@@ -227,7 +233,9 @@ export function openLocalDecisionBudgetLedger(
   if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.nlink !== 1) {
     throw new Error('Budget ledger path is not a private regular file')
   }
-  if (typeof process.getuid !== 'function' || fileStat.uid !== process.getuid()) {
+  // Windows has no owner id to compare; the profile folder's own access list
+  // keeps other users out, as for the settings of the decision assistant.
+  if (process.platform !== 'win32' && fileStat.uid !== process.getuid?.()) {
     throw new Error('Budget ledger file must be owned by the current user')
   }
   chmodSync(dbPath, 0o600)
@@ -724,6 +732,13 @@ export function openLocalDecisionBudgetLedger(
     })
   }
 
+  function releaseReservation(reservationId: string, reason: string): ReleaseHoldsResult {
+    if (typeof reservationId !== 'string' || !RESERVATION_ID.test(reservationId)) {
+      return { released: 0, freedMicros: 0 }
+    }
+    return archiveAndDeleteHolds('id = ?', [reservationId], reason)
+  }
+
   function releaseHoldsForProvider(provider: string, reason: string): ReleaseHoldsResult {
     if (typeof provider !== 'string' || provider.length < 1 || provider.length > 64) {
       return { released: 0, freedMicros: 0 }
@@ -839,6 +854,7 @@ export function openLocalDecisionBudgetLedger(
     reconcileVerified,
     listUncertainReservations,
     recoverPendingReservations,
+    releaseReservation,
     releaseHoldsForProvider,
     releasePriorPeriodHolds,
     listReleasedHolds,
@@ -1203,11 +1219,19 @@ function safeChangeCount(value: number | bigint): number {
 }
 
 function ensureTrustedDirectoryChain(directoryPath: string): void {
-  if (process.platform === 'win32' || typeof process.getuid !== 'function') {
+  const absolute = resolve(directoryPath)
+  if (process.platform === 'win32') {
+    mkdirSync(absolute, { recursive: true })
+    const stat = lstatSync(absolute)
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new Error('Budget ledger path contains a non-directory or symlink ancestor')
+    }
+    return
+  }
+  if (typeof process.getuid !== 'function') {
     throw new Error('Secure budget-ledger path validation is unavailable on this platform')
   }
   const uid = process.getuid()
-  const absolute = resolve(directoryPath)
   const root = parse(absolute).root
   let current = root
   validateDirectoryTrust(lstatSync(current), uid, current === absolute)
@@ -1232,6 +1256,11 @@ function ensureTrustedDirectoryChain(directoryPath: string): void {
       validateDirectoryTrust(lstatSync(current), uid, true)
     }
   }
+}
+
+/** Ubuntu and others give each user a group of their own, with the same number: nobody else is in it. */
+function isPrivateGroup(stat: Stats, uid: number): boolean {
+  return stat.uid === uid && stat.gid === uid
 }
 
 function isPermittedGroupWritable(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -1269,7 +1298,13 @@ function validateDirectoryTrust(stat: Stats, uid: number, isFinalDirectory: bool
   if (worldWritable && !isSticky) {
     throw new Error('Budget ledger path contains a group/other-writable directory')
   }
-  if (groupWritable && !isSticky && !isFinalDirectory && !isPermittedGroupWritable()) {
+  if (
+    groupWritable &&
+    !isSticky &&
+    !isFinalDirectory &&
+    !isPrivateGroup(stat, uid) &&
+    !isPermittedGroupWritable()
+  ) {
     throw new Error('Budget ledger path contains a group/other-writable directory')
   }
 }

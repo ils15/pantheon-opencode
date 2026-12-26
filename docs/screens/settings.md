@@ -20,7 +20,9 @@
 
 ## Turn on the decision model
 
-It comes turned off. Pick a model in **Decisions** and save. The limit starts at US$ 5 per month and US$ 0.10 per question; change it in **Autonomy**. When the month's limit runs out, the agents stop asking it until the next one and the work goes on.
+It comes turned off. Pick a model in **Decisions** and save. The limit starts at US$ 5 per month and US$ 0.10 per question; change it in **Autonomy**. When the month's limit runs out, the agents stop asking it until the next one and the work goes on. A question the provider refuses costs nothing and does not count.
+
+Once on, it also gives [every change a second look](../guides/review.md#a-second-look-at-every-change) before the answer. If it does not answer, check that OpenCode is 2.2 or newer; the notice in the conversation says what is missing.
 
 ## Change the language
 

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { acquireFileLease, releaseFileLease } from '../../src/pantheon/file-leases.ts'
 import {
@@ -35,6 +36,33 @@ test('extractShellWriteTargets detects PowerShell write cmdlets and nested shell
   assert.deepEqual(extractShellWriteTargets('Add-Content notes.md "line"'), ['notes.md'])
   assert.deepEqual(extractShellWriteTargets('Remove-Item -Path a.txt -Force'), ['a.txt'])
   assert.deepEqual(extractShellWriteTargets('bash -c "echo x > nested.txt"'), ['nested.txt'])
+})
+
+test('the text of a here-document is data, unless a shell runs it', () => {
+  const script = "node <<'EOF'\nconst ids = rows.map((row) => row.id)\nif (a > b) go()\nEOF\n"
+  assert.deepEqual(extractShellWriteTargets(script), [])
+  assert.deepEqual(extractShellWriteTargets(`${script}echo done > out.txt`), ['out.txt'])
+  assert.deepEqual(extractShellWriteTargets('cat > a.ts <<-EOF\n\tx => y\n\tEOF\nrm b.ts'), [
+    'a.ts',
+    'b.ts',
+  ])
+  assert.deepEqual(extractShellWriteTargets("bash <<'EOF'\necho x > src/a.ts\nEOF"), ['src/a.ts'])
+  assert.deepEqual(extractShellWriteTargets("cat <<'EOF' | sh\necho x > src/a.ts\nEOF"), [
+    'src/a.ts',
+  ])
+  assert.deepEqual(extractShellWriteTargets('echo "<<EOF" > a.txt\nrm b.txt'), ['a.txt', 'b.txt'])
+  assert.deepEqual(extractShellWriteTargets('echo $((1<<2))\nrm b.txt'), ['b.txt'])
+  assert.deepEqual(extractShellWriteTargets("grep x <<< 'a => b' > c.txt"), ['c.txt'])
+})
+
+test('a variable set to a temporary folder in the command names a scratch file', () => {
+  assert.deepEqual(extractShellWriteTargets('TMP=$(mktemp -d) && node a.js > "$TMP/log" 2>&1'), [
+    `${tmpdir()}/TMP/log`,
+  ])
+  assert.deepEqual(extractShellWriteTargets('D=/tmp/x; E=$D/y; rm -rf $E'), [`${tmpdir()}/E`])
+  assert.deepEqual(extractShellWriteTargets('D=/tmp/x; D=src; echo > $D/a.ts'), ['$D/a.ts'])
+  assert.deepEqual(extractShellWriteTargets('D=/tmp/../repo; echo > $D/a.ts'), ['$D/a.ts'])
+  assert.deepEqual(extractShellWriteTargets('echo > $D/a.ts'), ['$D/a.ts'])
 })
 
 test('checkShellWriteLease blocks shell writes outside ownedFiles or inside forbiddenFiles', () => {

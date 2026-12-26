@@ -752,399 +752,10 @@ function canonicalAgentRecord(record2) {
   return out;
 }
 
-// src/pantheon/host-capabilities.ts
-function safeRecord(value) {
-  try {
-    return typeof value === "object" && value !== null ? value : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function safeGet(record2, key) {
-  if (record2 === void 0) return void 0;
-  try {
-    return record2[key];
-  } catch {
-    return void 0;
-  }
-}
-function safePath(ctx, ...keys) {
-  let current = ctx;
-  for (const key of keys) {
-    const record2 = safeRecord(current);
-    if (record2 === void 0) return void 0;
-    current = safeGet(record2, key);
-  }
-  return current;
-}
-function isFunction(value) {
-  return typeof value === "function";
-}
-function parseHostVersion(value) {
-  if (typeof value !== "string") return void 0;
-  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(value.trim());
-  if (match === null) return void 0;
-  const [major, minor, patch] = match.slice(1, 4).map(Number);
-  if (major === void 0 || minor === void 0 || patch === void 0) return void 0;
-  return [major, minor, patch];
-}
-function versionAtLeast(version, minimum) {
-  for (let index = 0; index < 3; index += 1) {
-    const current = version[index] ?? 0;
-    const floor = minimum[index] ?? 0;
-    if (current !== floor) return current > floor;
-  }
-  return true;
-}
-function hasExplicitStepMarker(ctx) {
-  for (const marker of [safePath(ctx, "experimental", "step"), safePath(ctx, "session", "step")]) {
-    if (marker !== void 0 && marker !== null && marker !== false) return true;
-  }
-  const hooks = safePath(ctx, "session", "hooks");
-  if (Array.isArray(hooks)) return hooks.includes("experimental.step");
-  const hookRecord = safeRecord(hooks);
-  if (hookRecord === void 0) return false;
-  const entry = safeGet(hookRecord, "experimental.step");
-  return entry !== void 0 && entry !== null && entry !== false;
-}
-function hasForm(ctx) {
-  const form = safeRecord(safePath(ctx, "session", "form"));
-  if (form === void 0) return false;
-  const hasList = isFunction(safeGet(form, "list"));
-  const hasCreate = isFunction(safeGet(form, "create"));
-  const hasCancel = isFunction(safeGet(form, "cancel"));
-  const hasRead = isFunction(safeGet(form, "get")) || isFunction(safeGet(form, "read"));
-  const hasAnswer = isFunction(safeGet(form, "reply")) || isFunction(safeGet(form, "answer"));
-  return hasList && hasCreate && hasCancel && hasRead && hasAnswer;
-}
-function hasStepHook(ctx) {
-  if (!isFunction(safePath(ctx, "session", "hook"))) return false;
-  if (hasExplicitStepMarker(ctx)) return true;
-  const version = parseHostVersion(safePath(ctx, "app", "version"));
-  return version !== void 0 && versionAtLeast(version, [2, 6, 0]);
-}
-function hasAutomation(ctx) {
-  const automation = safeRecord(safePath(ctx, "experimental", "automation"));
-  if (automation === void 0) return false;
-  return ["create", "list", "delete"].every((name) => isFunction(safeGet(automation, name)));
-}
-function hasToolCall(ctx) {
-  return isFunction(safePath(ctx, "tool", "call"));
-}
-function hasModelCatalog(ctx) {
-  return isFunction(safePath(ctx, "model", "list"));
-}
-
-// src/pantheon/user-language.ts
-import { readFileSync as readFileSync3, statSync as statSync3 } from "node:fs";
-import { homedir as homedir2 } from "node:os";
-import { isAbsolute, join as join3 } from "node:path";
-
-// src/plugins/tui/src/settings-i18n.ts
-var SETTINGS_LANGUAGES_CYCLE = Object.freeze(["auto", "pt-BR", "en"]);
-function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
-  if (preference === "pt-BR") return "pt-BR";
-  if (preference === "en") return "en";
-  if (env) {
-    const lang = (env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase();
-    if (lang.startsWith("pt")) return "pt-BR";
-  }
-  try {
-    const navLang = (typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase();
-    if (navLang.startsWith("pt")) return "pt-BR";
-  } catch {
-  }
-  try {
-    const intlLocale = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase();
-    if (intlLocale.startsWith("pt")) return "pt-BR";
-  } catch {
-  }
-  try {
-    const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
-    if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) {
-      return "pt-BR";
-    }
-  } catch {
-  }
-  return "en";
-}
-
-// src/pantheon/user-language.ts
-var cache = /* @__PURE__ */ new Map();
-function preferencesPath(env) {
-  const absolute = (value) => value && isAbsolute(value) ? value : void 0;
-  const home = absolute(env.HOME) ?? absolute(env.USERPROFILE) ?? homedir2();
-  return join3(absolute(env.XDG_CONFIG_HOME) ?? join3(home, ".config"), "pantheon", "tui-prefs.json");
-}
-function savedPreference(env) {
-  const path4 = preferencesPath(env);
-  try {
-    const { mtimeMs } = statSync3(path4);
-    const cached = cache.get(path4);
-    if (cached?.mtimeMs === mtimeMs) return cached.preference;
-    const parsed = JSON.parse(readFileSync3(path4, "utf8"));
-    const language = parsed.layout?.language;
-    const preference = typeof language === "string" ? language : "auto";
-    cache.set(path4, { mtimeMs, preference });
-    return preference;
-  } catch {
-    return "auto";
-  }
-}
-function userLanguage(env = process.env) {
-  return resolveLanguage(savedPreference(env), { ...env });
-}
-
-// src/pantheon/approval-form.ts
-var APPROVAL_FORM_DECISION_KEY = "decision";
-var APPROVAL_FORM_DEFAULT_TIMEOUT_MS = 3e5;
-var APPROVAL_FORM_DEFAULT_POLL_INTERVAL_MS = 200;
-var NON_INTERACTIVE_TRUTHY_TOKENS = /* @__PURE__ */ new Set(["1", "true", "deny", "fail-closed"]);
-function isNonInteractiveApprovalMode(env = process.env) {
-  const raw = env.PANTHEON_NON_INTERACTIVE;
-  if (typeof raw !== "string") return false;
-  return NON_INTERACTIVE_TRUTHY_TOKENS.has(raw.trim().toLowerCase());
-}
-function formatNonInteractiveApprovalError(marker) {
-  const safeMarker = marker.trim() !== "" ? marker.trim() : "approval-required";
-  return `[non-interactive] approval required for ${safeMarker} (set PANTHEON_NON_INTERACTIVE=0 or run interactively to approve)`;
-}
-var APPROVE_TOKENS = /* @__PURE__ */ new Set(["approve", "approved", "yes", "y", "sim", "aprovar", "aprovado"]);
-var DENY_TOKENS = /* @__PURE__ */ new Set([
-  "deny",
-  "denied",
-  "no",
-  "n",
-  "reject",
-  "rejected",
-  "n\xE3o",
-  "nao",
-  "negar",
-  "recusar",
-  "recusado"
-]);
-function isApprovedFormDecision(result) {
-  return result.available && result.fallthrough === false && result.decision === "approved";
-}
-function isRecord2(value) {
-  try {
-    return typeof value === "object" && value !== null && !Array.isArray(value);
-  } catch {
-    return false;
-  }
-}
-function safeGet2(record2, key) {
-  try {
-    return record2[key];
-  } catch {
-    return void 0;
-  }
-}
-function readFn(record2, key) {
-  const value = safeGet2(record2, key);
-  return typeof value === "function" ? value : void 0;
-}
-function unavailable(reason) {
-  return { available: false, fallthrough: true, decision: "unavailable", reason };
-}
-function decided(decision, formID, extra = {}) {
-  return {
-    available: true,
-    fallthrough: false,
-    decision,
-    ...formID !== void 0 ? { formID } : {},
-    ...extra.choice !== void 0 ? { choice: extra.choice } : {},
-    ...extra.reason !== void 0 ? { reason: extra.reason } : {}
-  };
-}
-function resolveFormRecord(ctx) {
-  try {
-    if (!hasForm(ctx)) return void 0;
-    const root = isRecord2(ctx) ? ctx : void 0;
-    const session = root === void 0 ? void 0 : safeGet2(root, "session");
-    if (!isRecord2(session)) return void 0;
-    const form = safeGet2(session, "form");
-    return isRecord2(form) ? form : void 0;
-  } catch {
-    return void 0;
-  }
-}
-function duration(value, fallback) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
-  return Math.max(1, Math.floor(value));
-}
-function isAborted(signal) {
-  try {
-    return signal !== void 0 && signal.aborted === true;
-  } catch {
-    return false;
-  }
-}
-function sleep(ms, signal) {
-  return new Promise((resolve35) => {
-    let settled = false;
-    let timer;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      if (timer !== void 0) clearTimeout(timer);
-      signal?.removeEventListener?.("abort", finish);
-      resolve35();
-    };
-    timer = setTimeout(finish, ms);
-    try {
-      signal?.addEventListener?.("abort", finish, { once: true });
-    } catch {
-    }
-  });
-}
-function extractState(detail) {
-  const nested = safeGet2(detail, "state");
-  if (isRecord2(nested)) return nested;
-  if (typeof safeGet2(detail, "status") === "string") return detail;
-  return void 0;
-}
-function normalizeAnswer(state, formID) {
-  const rawAnswer = safeGet2(state, "answer");
-  if (!isRecord2(rawAnswer)) return decided("unrecognized", formID, { reason: "answer-missing" });
-  const value = safeGet2(rawAnswer, APPROVAL_FORM_DECISION_KEY);
-  if (typeof value !== "string")
-    return decided("unrecognized", formID, { reason: "answer-invalid" });
-  const token = value.trim().toLowerCase();
-  if (APPROVE_TOKENS.has(token)) {
-    return decided("approved", formID, { choice: token, reason: "answer-affirmative" });
-  }
-  if (DENY_TOKENS.has(token)) {
-    return decided("denied", formID, { choice: token, reason: "answer-negative" });
-  }
-  return decided("unrecognized", formID, { reason: "answer-unknown" });
-}
-async function requestApprovalViaForm(ctx, request) {
-  let form;
-  let cancelFn;
-  let formID;
-  const bestEffortCancel = async () => {
-    if (form === void 0 || cancelFn === void 0 || formID === void 0) return;
-    try {
-      await cancelFn.call(form, {
-        sessionID: request.sessionID,
-        formID,
-        message: "Pantheon approval request abandoned"
-      });
-    } catch {
-    }
-  };
-  try {
-    if (isNonInteractiveApprovalMode()) {
-      return decided("denied", void 0, { reason: "non-interactive" });
-    }
-    if (typeof request.sessionID !== "string" || request.sessionID === "") {
-      return unavailable("invalid-request");
-    }
-    if (typeof request.actionHash !== "string" || request.actionHash === "") {
-      return unavailable("invalid-request");
-    }
-    form = resolveFormRecord(ctx);
-    if (form === void 0) return unavailable("form-api-unavailable");
-    const createFn = readFn(form, "create");
-    const readFnResolved = readFn(form, "get") ?? readFn(form, "read");
-    cancelFn = readFn(form, "cancel");
-    if (createFn === void 0 || readFnResolved === void 0 || cancelFn === void 0) {
-      return unavailable("form-api-incomplete");
-    }
-    if (isAborted(request.signal)) return decided("cancelled", void 0, { reason: "aborted" });
-    const portuguese = (request.language ?? userLanguage()) === "pt-BR";
-    const title = request.title ?? (portuguese ? "Autorizar esta chamada?" : "Allow this call?");
-    const description = request.description ?? `${portuguese ? "Autoriza a chamada protegida" : "Approve the protected call"} ${request.tool === void 0 ? request.marker : `${request.tool} (${request.marker})`}?`;
-    const fields = [
-      {
-        key: APPROVAL_FORM_DECISION_KEY,
-        title,
-        description,
-        // The host has no `select`: a choice is a string field with options.
-        type: "string",
-        required: true,
-        custom: false,
-        options: [
-          { value: "approve", label: portuguese ? "Autorizar esta vez" : "Allow this once" },
-          { value: "deny", label: portuguese ? "Negar" : "Deny" }
-        ]
-      }
-    ];
-    const metadata = {
-      approvalKind: "guardrail",
-      actionHash: request.actionHash,
-      marker: request.marker
-    };
-    if (request.tool !== void 0) metadata.tool = request.tool;
-    const created = await createFn.call(form, {
-      sessionID: request.sessionID,
-      title,
-      metadata,
-      fields
-    });
-    if (!isRecord2(created)) return unavailable("form-create-invalid");
-    const createdId = safeGet2(created, "id");
-    if (typeof createdId !== "string" || createdId.trim() === "") {
-      return unavailable("form-create-invalid");
-    }
-    formID = createdId.trim();
-    const timeoutMs = duration(request.timeoutMs, APPROVAL_FORM_DEFAULT_TIMEOUT_MS);
-    const pollMs = duration(request.pollIntervalMs, APPROVAL_FORM_DEFAULT_POLL_INTERVAL_MS);
-    const deadline = Date.now() + timeoutMs;
-    for (; ; ) {
-      if (isAborted(request.signal)) {
-        await bestEffortCancel();
-        return decided("cancelled", formID, { reason: "aborted" });
-      }
-      const detail = await readFnResolved.call(form, {
-        sessionID: request.sessionID,
-        formID
-      });
-      if (!isRecord2(detail)) {
-        await bestEffortCancel();
-        return unavailable("form-read-invalid");
-      }
-      const state = extractState(detail);
-      if (state === void 0) {
-        await bestEffortCancel();
-        return unavailable("form-state-missing");
-      }
-      const statusRaw = safeGet2(state, "status");
-      if (typeof statusRaw !== "string" || statusRaw.trim() === "") {
-        await bestEffortCancel();
-        return unavailable("form-status-invalid");
-      }
-      const status = statusRaw.trim().toLowerCase();
-      if (status === "answered") {
-        return normalizeAnswer(state, formID);
-      }
-      if (status === "cancelled" || status === "canceled") {
-        return decided("cancelled", formID, { reason: "form-cancelled" });
-      }
-      if (status !== "pending") {
-        return decided("unrecognized", formID, { reason: "form-status-unknown" });
-      }
-      const remainingMs = deadline - Date.now();
-      if (remainingMs <= 0) {
-        await bestEffortCancel();
-        return decided("timeout", formID, { reason: "timeout" });
-      }
-      await sleep(Math.min(pollMs, remainingMs), request.signal);
-    }
-  } catch {
-    await bestEffortCancel();
-    return unavailable("form-error");
-  }
-}
-
-// src/pantheon/approvals.ts
-import { createHash as createHash2 } from "node:crypto";
-
 // src/pantheon/approval-checkpoint-store.ts
 import { createHash, randomUUID as randomUUID3 } from "node:crypto";
-import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync4, renameSync as renameSync2, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
-import { dirname as dirname3, join as join4, resolve as resolve2 } from "node:path";
+import { existsSync as existsSync2, mkdirSync as mkdirSync2, readFileSync as readFileSync3, renameSync as renameSync2, rmSync, writeFileSync as writeFileSync2 } from "node:fs";
+import { dirname as dirname3, join as join3, resolve as resolve2 } from "node:path";
 var APPROVAL_CHECKPOINT_SCHEMA_VERSION = 1;
 var APPROVAL_CHECKPOINT_DEFAULT_TTL_MS = 15 * 60 * 1e3;
 var APPROVAL_CHECKPOINT_DEFAULT_MAX_ENTRIES = 512;
@@ -1364,9 +975,9 @@ var ApprovalCheckpointStore = class {
     if (envFile !== void 0 && envFile !== "") return resolve2(envFile);
     const envDir = process.env.PANTHEON_APPROVAL_CHECKPOINT_DIR;
     if (envDir !== void 0 && envDir !== "")
-      return resolve2(join4(envDir, "approval-checkpoints.json"));
+      return resolve2(join3(envDir, "approval-checkpoints.json"));
     const root = resolveSharedPantheonRoot(options.workspaceDir ?? process.cwd());
-    return join4(root, ".pantheon", "ledger", "approval-checkpoints.json");
+    return join3(root, ".pantheon", "ledger", "approval-checkpoints.json");
   }
   /**
    * Load and validate every checkpoint. Missing file = empty store.
@@ -1383,7 +994,7 @@ var ApprovalCheckpointStore = class {
     if (!existsSync2(this.filePath)) return { checkpoints: [], decisions: [] };
     let parsed;
     try {
-      parsed = JSON.parse(readFileSync4(this.filePath, "utf8"));
+      parsed = JSON.parse(readFileSync3(this.filePath, "utf8"));
     } catch {
       throw new ApprovalCheckpointStoreCorruptError("approval-checkpoints.json: invalid JSON");
     }
@@ -1425,7 +1036,7 @@ var ApprovalCheckpointStore = class {
   saveAll(checkpoints, decisions) {
     const dir = dirname3(this.filePath);
     mkdirSync2(dir, { recursive: true });
-    const tmpPath = join4(dir, `.approval-checkpoints.json.tmp-${process.pid}-${randomUUID3()}`);
+    const tmpPath = join3(dir, `.approval-checkpoints.json.tmp-${process.pid}-${randomUUID3()}`);
     try {
       writeFileSync2(
         tmpPath,
@@ -1692,6 +1303,395 @@ var ApprovalCheckpointStore = class {
     };
   }
 };
+
+// src/pantheon/host-capabilities.ts
+function safeRecord(value) {
+  try {
+    return typeof value === "object" && value !== null ? value : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function safeGet(record2, key) {
+  if (record2 === void 0) return void 0;
+  try {
+    return record2[key];
+  } catch {
+    return void 0;
+  }
+}
+function safePath(ctx, ...keys) {
+  let current = ctx;
+  for (const key of keys) {
+    const record2 = safeRecord(current);
+    if (record2 === void 0) return void 0;
+    current = safeGet(record2, key);
+  }
+  return current;
+}
+function isFunction(value) {
+  return typeof value === "function";
+}
+function parseHostVersion(value) {
+  if (typeof value !== "string") return void 0;
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(value.trim());
+  if (match === null) return void 0;
+  const [major, minor, patch] = match.slice(1, 4).map(Number);
+  if (major === void 0 || minor === void 0 || patch === void 0) return void 0;
+  return [major, minor, patch];
+}
+function versionAtLeast(version, minimum) {
+  for (let index = 0; index < 3; index += 1) {
+    const current = version[index] ?? 0;
+    const floor = minimum[index] ?? 0;
+    if (current !== floor) return current > floor;
+  }
+  return true;
+}
+function hasExplicitStepMarker(ctx) {
+  for (const marker of [safePath(ctx, "experimental", "step"), safePath(ctx, "session", "step")]) {
+    if (marker !== void 0 && marker !== null && marker !== false) return true;
+  }
+  const hooks = safePath(ctx, "session", "hooks");
+  if (Array.isArray(hooks)) return hooks.includes("experimental.step");
+  const hookRecord = safeRecord(hooks);
+  if (hookRecord === void 0) return false;
+  const entry = safeGet(hookRecord, "experimental.step");
+  return entry !== void 0 && entry !== null && entry !== false;
+}
+function hasForm(ctx) {
+  const form = safeRecord(safePath(ctx, "session", "form"));
+  if (form === void 0) return false;
+  const hasList = isFunction(safeGet(form, "list"));
+  const hasCreate = isFunction(safeGet(form, "create"));
+  const hasCancel = isFunction(safeGet(form, "cancel"));
+  const hasRead = isFunction(safeGet(form, "get")) || isFunction(safeGet(form, "read"));
+  const hasAnswer = isFunction(safeGet(form, "reply")) || isFunction(safeGet(form, "answer"));
+  return hasList && hasCreate && hasCancel && hasRead && hasAnswer;
+}
+function hasStepHook(ctx) {
+  if (!isFunction(safePath(ctx, "session", "hook"))) return false;
+  if (hasExplicitStepMarker(ctx)) return true;
+  const version = parseHostVersion(safePath(ctx, "app", "version"));
+  return version !== void 0 && versionAtLeast(version, [2, 6, 0]);
+}
+function hasAutomation(ctx) {
+  const automation = safeRecord(safePath(ctx, "experimental", "automation"));
+  if (automation === void 0) return false;
+  return ["create", "list", "delete"].every((name) => isFunction(safeGet(automation, name)));
+}
+function hasToolCall(ctx) {
+  return isFunction(safePath(ctx, "tool", "call"));
+}
+function hasModelCatalog(ctx) {
+  return isFunction(safePath(ctx, "model", "list"));
+}
+
+// src/pantheon/user-language.ts
+import { readFileSync as readFileSync4, statSync as statSync3 } from "node:fs";
+import { homedir as homedir2 } from "node:os";
+import { isAbsolute, join as join4 } from "node:path";
+
+// src/plugins/tui/src/settings-i18n.ts
+var SETTINGS_LANGUAGES_CYCLE = Object.freeze(["auto", "pt-BR", "en"]);
+function resolveLanguage(preference = "auto", env = typeof process !== "undefined" ? process.env : void 0) {
+  if (preference === "pt-BR") return "pt-BR";
+  if (preference === "en") return "en";
+  if (env) {
+    const lang = (env.LC_ALL ?? env.LC_MESSAGES ?? env.LANG ?? env.LANGUAGE ?? "").toLowerCase();
+    if (lang.startsWith("pt")) return "pt-BR";
+  }
+  try {
+    const navLang = (typeof navigator !== "undefined" && typeof navigator.language === "string" ? navigator.language : "").toLowerCase();
+    if (navLang.startsWith("pt")) return "pt-BR";
+  } catch {
+  }
+  try {
+    const intlLocale = Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase();
+    if (intlLocale.startsWith("pt")) return "pt-BR";
+  } catch {
+  }
+  try {
+    const tz = (env?.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "").toLowerCase();
+    if (tz.includes("sao_paulo") || tz.includes("brazil") || tz.includes("fortaleza") || tz.includes("recife") || tz.includes("manaus") || tz.includes("belem") || tz.includes("cuiaba") || tz.includes("campo_grande") || tz.includes("porto_velho") || tz.includes("rio_branco") || tz.includes("boa_vista") || tz.includes("maceio") || tz.includes("bahia") || tz.includes("noronha") || tz.includes("araguaina") || tz.includes("santarem") || tz.includes("lisbon") || tz.includes("madeira") || tz.includes("azores")) {
+      return "pt-BR";
+    }
+  } catch {
+  }
+  return "en";
+}
+
+// src/pantheon/user-language.ts
+var cache = /* @__PURE__ */ new Map();
+function preferencesPath(env) {
+  const absolute = (value) => value && isAbsolute(value) ? value : void 0;
+  const home = absolute(env.HOME) ?? absolute(env.USERPROFILE) ?? homedir2();
+  return join4(absolute(env.XDG_CONFIG_HOME) ?? join4(home, ".config"), "pantheon", "tui-prefs.json");
+}
+function savedPreference(env) {
+  const path4 = preferencesPath(env);
+  try {
+    const { mtimeMs } = statSync3(path4);
+    const cached = cache.get(path4);
+    if (cached?.mtimeMs === mtimeMs) return cached.preference;
+    const parsed = JSON.parse(readFileSync4(path4, "utf8"));
+    const language = parsed.layout?.language;
+    const preference = typeof language === "string" ? language : "auto";
+    cache.set(path4, { mtimeMs, preference });
+    return preference;
+  } catch {
+    return "auto";
+  }
+}
+function userLanguage(env = process.env) {
+  return resolveLanguage(savedPreference(env), { ...env });
+}
+
+// src/pantheon/approval-form.ts
+var APPROVAL_FORM_DECISION_KEY = "decision";
+var APPROVAL_FORM_DEFAULT_TIMEOUT_MS = 3e5;
+var APPROVAL_FORM_DEFAULT_POLL_INTERVAL_MS = 200;
+var NON_INTERACTIVE_TRUTHY_TOKENS = /* @__PURE__ */ new Set(["1", "true", "deny", "fail-closed"]);
+function isNonInteractiveApprovalMode(env = process.env) {
+  const raw = env.PANTHEON_NON_INTERACTIVE;
+  if (typeof raw !== "string") return false;
+  return NON_INTERACTIVE_TRUTHY_TOKENS.has(raw.trim().toLowerCase());
+}
+function formatNonInteractiveApprovalError(marker) {
+  const safeMarker = marker.trim() !== "" ? marker.trim() : "approval-required";
+  return `[non-interactive] approval required for ${safeMarker} (set PANTHEON_NON_INTERACTIVE=0 or run interactively to approve)`;
+}
+var APPROVE_TOKENS = /* @__PURE__ */ new Set(["approve", "approved", "yes", "y", "sim", "aprovar", "aprovado"]);
+var DENY_TOKENS = /* @__PURE__ */ new Set([
+  "deny",
+  "denied",
+  "no",
+  "n",
+  "reject",
+  "rejected",
+  "n\xE3o",
+  "nao",
+  "negar",
+  "recusar",
+  "recusado"
+]);
+function isApprovedFormDecision(result) {
+  return result.available && result.fallthrough === false && result.decision === "approved";
+}
+function isRecord2(value) {
+  try {
+    return typeof value === "object" && value !== null && !Array.isArray(value);
+  } catch {
+    return false;
+  }
+}
+function safeGet2(record2, key) {
+  try {
+    return record2[key];
+  } catch {
+    return void 0;
+  }
+}
+function readFn(record2, key) {
+  const value = safeGet2(record2, key);
+  return typeof value === "function" ? value : void 0;
+}
+function unavailable(reason) {
+  return { available: false, fallthrough: true, decision: "unavailable", reason };
+}
+function decided(decision, formID, extra = {}) {
+  return {
+    available: true,
+    fallthrough: false,
+    decision,
+    ...formID !== void 0 ? { formID } : {},
+    ...extra.choice !== void 0 ? { choice: extra.choice } : {},
+    ...extra.reason !== void 0 ? { reason: extra.reason } : {}
+  };
+}
+function resolveFormRecord(ctx) {
+  try {
+    if (!hasForm(ctx)) return void 0;
+    const root = isRecord2(ctx) ? ctx : void 0;
+    const session = root === void 0 ? void 0 : safeGet2(root, "session");
+    if (!isRecord2(session)) return void 0;
+    const form = safeGet2(session, "form");
+    return isRecord2(form) ? form : void 0;
+  } catch {
+    return void 0;
+  }
+}
+function duration(value, fallback) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.max(1, Math.floor(value));
+}
+function isAborted(signal) {
+  try {
+    return signal !== void 0 && signal.aborted === true;
+  } catch {
+    return false;
+  }
+}
+function sleep(ms, signal) {
+  return new Promise((resolve35) => {
+    let settled = false;
+    let timer;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      if (timer !== void 0) clearTimeout(timer);
+      signal?.removeEventListener?.("abort", finish);
+      resolve35();
+    };
+    timer = setTimeout(finish, ms);
+    try {
+      signal?.addEventListener?.("abort", finish, { once: true });
+    } catch {
+    }
+  });
+}
+function extractState(detail) {
+  const nested = safeGet2(detail, "state");
+  if (isRecord2(nested)) return nested;
+  if (typeof safeGet2(detail, "status") === "string") return detail;
+  return void 0;
+}
+function normalizeAnswer(state, formID) {
+  const rawAnswer = safeGet2(state, "answer");
+  if (!isRecord2(rawAnswer)) return decided("unrecognized", formID, { reason: "answer-missing" });
+  const value = safeGet2(rawAnswer, APPROVAL_FORM_DECISION_KEY);
+  if (typeof value !== "string")
+    return decided("unrecognized", formID, { reason: "answer-invalid" });
+  const token = value.trim().toLowerCase();
+  if (APPROVE_TOKENS.has(token)) {
+    return decided("approved", formID, { choice: token, reason: "answer-affirmative" });
+  }
+  if (DENY_TOKENS.has(token)) {
+    return decided("denied", formID, { choice: token, reason: "answer-negative" });
+  }
+  return decided("unrecognized", formID, { reason: "answer-unknown" });
+}
+async function requestApprovalViaForm(ctx, request) {
+  let form;
+  let cancelFn;
+  let formID;
+  const bestEffortCancel = async () => {
+    if (form === void 0 || cancelFn === void 0 || formID === void 0) return;
+    try {
+      await cancelFn.call(form, {
+        sessionID: request.sessionID,
+        formID,
+        message: "Pantheon approval request abandoned"
+      });
+    } catch {
+    }
+  };
+  try {
+    if (isNonInteractiveApprovalMode()) {
+      return decided("denied", void 0, { reason: "non-interactive" });
+    }
+    if (typeof request.sessionID !== "string" || request.sessionID === "") {
+      return unavailable("invalid-request");
+    }
+    if (typeof request.actionHash !== "string" || request.actionHash === "") {
+      return unavailable("invalid-request");
+    }
+    form = resolveFormRecord(ctx);
+    if (form === void 0) return unavailable("form-api-unavailable");
+    const createFn = readFn(form, "create");
+    const readFnResolved = readFn(form, "get") ?? readFn(form, "read");
+    cancelFn = readFn(form, "cancel");
+    if (createFn === void 0 || readFnResolved === void 0 || cancelFn === void 0) {
+      return unavailable("form-api-incomplete");
+    }
+    if (isAborted(request.signal)) return decided("cancelled", void 0, { reason: "aborted" });
+    const portuguese = (request.language ?? userLanguage()) === "pt-BR";
+    const title = request.title ?? (portuguese ? "Autorizar esta chamada?" : "Allow this call?");
+    const description = request.description ?? `${portuguese ? "Autoriza a chamada protegida" : "Approve the protected call"} ${request.tool === void 0 ? request.marker : `${request.tool} (${request.marker})`}?`;
+    const fields = [
+      {
+        key: APPROVAL_FORM_DECISION_KEY,
+        title,
+        description,
+        // The host has no `select`: a choice is a string field with options.
+        type: "string",
+        required: true,
+        custom: false,
+        options: [
+          { value: "approve", label: portuguese ? "Autorizar esta vez" : "Allow this once" },
+          { value: "deny", label: portuguese ? "Negar" : "Deny" }
+        ]
+      }
+    ];
+    const metadata = {
+      approvalKind: "guardrail",
+      actionHash: request.actionHash,
+      marker: request.marker
+    };
+    if (request.tool !== void 0) metadata.tool = request.tool;
+    const created = await createFn.call(form, {
+      sessionID: request.sessionID,
+      title,
+      metadata,
+      fields
+    });
+    if (!isRecord2(created)) return unavailable("form-create-invalid");
+    const createdId = safeGet2(created, "id");
+    if (typeof createdId !== "string" || createdId.trim() === "") {
+      return unavailable("form-create-invalid");
+    }
+    formID = createdId.trim();
+    const timeoutMs = duration(request.timeoutMs, APPROVAL_FORM_DEFAULT_TIMEOUT_MS);
+    const pollMs = duration(request.pollIntervalMs, APPROVAL_FORM_DEFAULT_POLL_INTERVAL_MS);
+    const deadline = Date.now() + timeoutMs;
+    for (; ; ) {
+      if (isAborted(request.signal)) {
+        await bestEffortCancel();
+        return decided("cancelled", formID, { reason: "aborted" });
+      }
+      const detail = await readFnResolved.call(form, {
+        sessionID: request.sessionID,
+        formID
+      });
+      if (!isRecord2(detail)) {
+        await bestEffortCancel();
+        return unavailable("form-read-invalid");
+      }
+      const state = extractState(detail);
+      if (state === void 0) {
+        await bestEffortCancel();
+        return unavailable("form-state-missing");
+      }
+      const statusRaw = safeGet2(state, "status");
+      if (typeof statusRaw !== "string" || statusRaw.trim() === "") {
+        await bestEffortCancel();
+        return unavailable("form-status-invalid");
+      }
+      const status = statusRaw.trim().toLowerCase();
+      if (status === "answered") {
+        return normalizeAnswer(state, formID);
+      }
+      if (status === "cancelled" || status === "canceled") {
+        return decided("cancelled", formID, { reason: "form-cancelled" });
+      }
+      if (status !== "pending") {
+        return decided("unrecognized", formID, { reason: "form-status-unknown" });
+      }
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) {
+        await bestEffortCancel();
+        return decided("timeout", formID, { reason: "timeout" });
+      }
+      await sleep(Math.min(pollMs, remainingMs), request.signal);
+    }
+  } catch {
+    await bestEffortCancel();
+    return unavailable("form-error");
+  }
+}
+
+// src/pantheon/approvals.ts
+import { createHash as createHash2 } from "node:crypto";
 
 // src/pantheon/cockpit-events.ts
 import {
@@ -4315,8 +4315,12 @@ function assertPrivatePath(stat3, isFile, { platform = process.platform } = {}) 
   if (typeof process.getuid !== "function" || stat3.uid !== process.getuid()) {
     throw new Error("Decision-router configuration must be owned by the current user");
   }
-  if ((stat3.mode & 63) !== 0)
-    throw new Error("Decision-router configuration permissions must be private");
+  const otherWriters = isPrivateGroup(stat3, stat3.uid) ? 2 : 18;
+  if ((stat3.mode & otherWriters) !== 0)
+    throw new Error("Decision-router configuration must not be writable by other users");
+}
+function isPrivateGroup(stat3, uid) {
+  return stat3.uid === uid && stat3.gid === uid;
 }
 function assertPrivateDirectory(directory, { platform = process.platform } = {}) {
   const stat3 = lstatSync2(directory);
@@ -4381,7 +4385,7 @@ function assertTrustedDirectoryChain(directory, { env = process.env, platform = 
     if (worldWritable && !isSticky) {
       throw new Error("Decision-router configuration path is writable by other users");
     }
-    if (groupWritable && !isSticky && !isPermittedGroupWritable(current, env)) {
+    if (groupWritable && !isSticky && !isPrivateGroup(stat3, uid) && !isPermittedGroupWritable(current, env)) {
       throw new Error(
         `Decision-router configuration path "${current}" is group-writable (mode ${(mode & 511).toString(8)}). In containers or JupyterHub, set PANTHEON_ALLOW_GROUP_WRITABLE=1 to permit group-writable ancestors, or run: chmod +t "${current}"`
       );
@@ -4531,7 +4535,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
   if (!fileStat.isFile() || fileStat.isSymbolicLink() || fileStat.nlink !== 1) {
     throw new Error("Budget ledger path is not a private regular file");
   }
-  if (typeof process.getuid !== "function" || fileStat.uid !== process.getuid()) {
+  if (process.platform !== "win32" && fileStat.uid !== process.getuid?.()) {
     throw new Error("Budget ledger file must be owned by the current user");
   }
   chmodSync2(dbPath, 384);
@@ -4898,6 +4902,12 @@ function openLocalDecisionBudgetLedger(options = {}) {
       return { released: rows.length, freedMicros };
     });
   }
+  function releaseReservation(reservationId, reason) {
+    if (typeof reservationId !== "string" || !RESERVATION_ID2.test(reservationId)) {
+      return { released: 0, freedMicros: 0 };
+    }
+    return archiveAndDeleteHolds("id = ?", [reservationId], reason);
+  }
   function releaseHoldsForProvider(provider, reason) {
     if (typeof provider !== "string" || provider.length < 1 || provider.length > 64) {
       return { released: 0, freedMicros: 0 };
@@ -4985,6 +4995,7 @@ function openLocalDecisionBudgetLedger(options = {}) {
     reconcileVerified,
     listUncertainReservations,
     recoverPendingReservations,
+    releaseReservation,
     releaseHoldsForProvider,
     releasePriorPeriodHolds,
     listReleasedHolds,
@@ -5303,11 +5314,19 @@ function safeChangeCount(value) {
   return count;
 }
 function ensureTrustedDirectoryChain(directoryPath) {
-  if (process.platform === "win32" || typeof process.getuid !== "function") {
+  const absolute = resolve8(directoryPath);
+  if (process.platform === "win32") {
+    mkdirSync6(absolute, { recursive: true });
+    const stat3 = lstatSync3(absolute);
+    if (!stat3.isDirectory() || stat3.isSymbolicLink()) {
+      throw new Error("Budget ledger path contains a non-directory or symlink ancestor");
+    }
+    return;
+  }
+  if (typeof process.getuid !== "function") {
     throw new Error("Secure budget-ledger path validation is unavailable on this platform");
   }
   const uid = process.getuid();
-  const absolute = resolve8(directoryPath);
   const root = parse3(absolute).root;
   let current = root;
   validateDirectoryTrust(lstatSync3(current), uid, current === absolute);
@@ -5331,6 +5350,9 @@ function ensureTrustedDirectoryChain(directoryPath) {
       validateDirectoryTrust(lstatSync3(current), uid, true);
     }
   }
+}
+function isPrivateGroup2(stat3, uid) {
+  return stat3.uid === uid && stat3.gid === uid;
 }
 function isPermittedGroupWritable2(env = process.env) {
   if (env.PANTHEON_ALLOW_GROUP_WRITABLE === "1" || env.PANTHEON_ALLOW_GROUP_WRITABLE === "true") {
@@ -5359,7 +5381,7 @@ function validateDirectoryTrust(stat3, uid, isFinalDirectory) {
   if (worldWritable && !isSticky) {
     throw new Error("Budget ledger path contains a group/other-writable directory");
   }
-  if (groupWritable && !isSticky && !isFinalDirectory && !isPermittedGroupWritable2()) {
+  if (groupWritable && !isSticky && !isFinalDirectory && !isPrivateGroup2(stat3, uid) && !isPermittedGroupWritable2()) {
     throw new Error("Budget ledger path contains a group/other-writable directory");
   }
 }
@@ -10102,10 +10124,10 @@ function buildAtomicStepPrompt(input) {
   return lines.join("\n");
 }
 function agentHasConfiguredModel(ledgerRoot, cwd, agent) {
-  const slug = agent.trim().replace(/^@/, "").toLowerCase();
-  if (!slug || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug)) return false;
+  const slug2 = agent.trim().replace(/^@/, "").toLowerCase();
+  if (!slug2 || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(slug2)) return false;
   for (const root of /* @__PURE__ */ new Set([ledgerRoot, cwd])) {
-    const filePath = join15(root, ".opencode", "agents", `${slug}.md`);
+    const filePath = join15(root, ".opencode", "agents", `${slug2}.md`);
     if (!existsSync13(filePath)) continue;
     try {
       const raw = readFileSync13(filePath, "utf8");
@@ -10666,8 +10688,8 @@ function recordBranchReview(workspaceDir, stepKey, branch, reviewedSha, verdict)
   });
 }
 function deriveEphemeralRoleSlug(label) {
-  const slug = label.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, EPHEMERAL_ROLE_MAX_LENGTH).replace(/-+$/, "");
-  return SAFE_EPHEMERAL_ROLE_RE.test(slug) ? slug : FALLBACK_EPHEMERAL_ROLE;
+  const slug2 = label.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/-{2,}/g, "-").replace(/^-+|-+$/g, "").slice(0, EPHEMERAL_ROLE_MAX_LENGTH).replace(/-+$/, "");
+  return SAFE_EPHEMERAL_ROLE_RE.test(slug2) ? slug2 : FALLBACK_EPHEMERAL_ROLE;
 }
 var SAFE_PROJECT_AGENT_RE = /^[a-z][a-z0-9-]{1,48}$/;
 function frontmatterPermission(raw, key) {
@@ -26234,6 +26256,183 @@ function consumeJevDecisionResult(response, request) {
   });
 }
 
+// src/pantheon/jev-input.ts
+var QUESTION_KINDS = {
+  bool: "predicate",
+  boolean: "predicate",
+  noul: "predicate",
+  predicate: "predicate",
+  probability: "predicate",
+  "yes-no": "predicate",
+  "yes/no": "predicate",
+  yes_no: "predicate",
+  yesno: "predicate",
+  choice: "choice",
+  enum: "choice",
+  options: "choice",
+  select: "choice",
+  rating: "score",
+  scale: "score",
+  score: "score"
+};
+var QUESTION_MODES = /* @__PURE__ */ new Set([
+  ...Object.keys(QUESTION_KINDS),
+  "ask",
+  "custom",
+  "decide",
+  "decision",
+  "explicit",
+  "question",
+  "questions"
+]);
+var QUESTION_FIELDS = ["choices", "options", "levels", "type", "name", "instructions"];
+function isFields(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function firstText(record2, keys) {
+  for (const key of keys) {
+    const value = record2[key];
+    if (typeof value === "string" && value.trim() !== "") return value;
+    if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  }
+  return void 0;
+}
+function oneLine(text3) {
+  return text3.replace(/[\r\n\t]+/g, " ").trim();
+}
+function slug(text3) {
+  return text3.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^[^A-Za-z0-9]+|_+$/g, "").slice(0, 64);
+}
+function readOption(raw, key, aliases) {
+  if (typeof raw === "string" || typeof raw === "number") return { [key]: String(raw) };
+  if (!isFields(raw)) return raw;
+  const value = firstText(raw, [key, ...aliases]);
+  if (value === void 0) return raw;
+  const description = firstText(raw, ["description", "details", "reason", "text"]);
+  return {
+    [key]: value,
+    ...description === void 0 || description === value ? {} : { description: oneLine(description) }
+  };
+}
+function readOptions(raw, key, aliases) {
+  if (Array.isArray(raw)) return raw.map((item) => readOption(item, key, aliases));
+  if (isFields(raw) && Object.values(raw).every((text3) => typeof text3 === "string")) {
+    return Object.entries(raw).map(([value, description]) => ({
+      [key]: value,
+      ...description === "" ? {} : { description: oneLine(String(description)) }
+    }));
+  }
+  return raw;
+}
+function isYesNo(raw) {
+  if (!Array.isArray(raw)) return false;
+  if (raw.length === 0) return true;
+  const values = raw.map(
+    (item) => String(isFields(item) ? item.value ?? item.label ?? "" : item).toLowerCase()
+  );
+  return values.length === 2 && /^(yes,no|no,yes|true,false|false,true)$/.test(values.join());
+}
+function readQuestion(raw, index) {
+  if (typeof raw === "string") {
+    return { type: "predicate", name: `question_${index + 1}`, instructions: raw };
+  }
+  if (!isFields(raw)) return raw;
+  const instructions = firstText(raw, ["instructions", "question", "prompt", "text", "description"]);
+  const choices = raw.choices ?? raw.options;
+  const levels = raw.levels ?? raw.scale;
+  const type = typeof raw.type === "string" ? QUESTION_KINDS[raw.type.toLowerCase()] ?? raw.type : raw.type !== void 0 ? raw.type : choices !== void 0 ? "choice" : levels !== void 0 ? "score" : "predicate";
+  const given = firstText(raw, ["name", "id", "key"]);
+  const name = given === void 0 ? "" : slug(given);
+  return {
+    type,
+    name: name === "" ? `question_${index + 1}` : name,
+    ...instructions === void 0 ? {} : { instructions },
+    ...type === "choice" ? { choices: readOptions(choices, "value", ["label", "name", "id"]) } : type === "score" ? { levels: readOptions(levels ?? choices, "label", ["value", "name", "id"]) } : {
+      ...choices === void 0 || isYesNo(choices) ? {} : { choices },
+      ...levels === void 0 || isYesNo(levels) ? {} : { levels }
+    }
+  };
+}
+function readCandidate(raw) {
+  const option = readOption(raw, "id", ["name", "value", "label"]);
+  if (!isFields(option) || typeof option.id !== "string") return option;
+  const id = option.id;
+  const token = slug(id);
+  if (token === id || token === "" || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(id)) return option;
+  return { ...option, id: token, description: option.description ?? oneLine(id) };
+}
+function readClaim(raw, index) {
+  if (typeof raw === "string") return { name: `claim_${index + 1}`, claim: oneLine(raw) };
+  if (!isFields(raw)) return raw;
+  const claim = firstText(raw, ["claim", "text", "statement", "description"]);
+  const name = slug(firstText(raw, ["name", "id", "key"]) ?? "");
+  return {
+    name: name === "" ? `claim_${index + 1}` : name,
+    ...claim === void 0 ? {} : { claim: oneLine(claim) }
+  };
+}
+function normalizeJevInput(input) {
+  if (!isFields(input)) return input;
+  const {
+    schemaVersion,
+    mode: rawMode,
+    state: rawState,
+    context,
+    question,
+    questions: rawQuestions,
+    ...rest
+  } = input;
+  const asked = rawQuestions ?? question;
+  const invented = typeof rawMode === "string" && QUESTION_MODES.has(rawMode.toLowerCase());
+  const ranked = invented && asked === void 0 && Array.isArray(rest.candidates);
+  const mode = ranked ? "rank" : invented ? void 0 : rawMode;
+  const state = rawState ?? context;
+  const out = {
+    schemaVersion: schemaVersion === void 0 || schemaVersion === "1" ? 1 : schemaVersion,
+    ...mode === void 0 || mode === null ? {} : { mode },
+    ...state === void 0 ? {} : { state: isFields(state) || Array.isArray(state) ? JSON.stringify(state) : state },
+    ...rest
+  };
+  if (asked !== void 0) {
+    let list;
+    if (Array.isArray(asked)) list = asked;
+    else if (typeof asked === "string") {
+      const beside = Object.fromEntries(
+        QUESTION_FIELDS.filter((key) => key in rest).map((key) => [key, rest[key]])
+      );
+      for (const key of QUESTION_FIELDS) delete out[key];
+      const kind = typeof rawMode === "string" && rawMode.toLowerCase() in QUESTION_KINDS ? { type: rawMode } : {};
+      list = [{ ...kind, ...beside, instructions: beside.instructions ?? asked }];
+    } else list = [asked];
+    out.questions = list.map(readQuestion);
+  }
+  if (Array.isArray(out.candidates)) out.candidates = out.candidates.map(readCandidate);
+  if (typeof out.claims === "string") out.claims = [out.claims];
+  if (Array.isArray(out.claims)) out.claims = out.claims.map(readClaim);
+  return out;
+}
+var KEY_MATERIAL = [
+  /-----BEGIN/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bsk-[A-Za-z0-9_-]{16,}\b/,
+  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
+  /\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
+  /\bxox[abprs]-[A-Za-z0-9-]{10,}\b/,
+  /\b[a-z0-9._-]+\.(?:key|pem|p12|pfx|kdbx)\b/i,
+  /:\/\/[^\s/:@]+:[^\s/@]+@/
+];
+var CREDENTIAL_ASSIGNMENT = /\b(?:password|passwd|secret|token|api[-_]?key|credential)s?\s*[:=]\s*\S+/i;
+function carriesSecret(text3) {
+  return KEY_MATERIAL.some((pattern) => pattern.test(text3)) || CREDENTIAL_ASSIGNMENT.test(text3);
+}
+function isUnsafeLine(text3) {
+  for (let index = 0; index < text3.length; index += 1) {
+    const code = text3.charCodeAt(index);
+    if (code <= 31 || code === 127) return true;
+  }
+  return carriesSecret(text3);
+}
+
 // src/pantheon/jev-quality-score.ts
 var QUALITY_QUESTION_NAME = "quality";
 var REVIEW_QUESTION_NAME = "needs_review";
@@ -26269,33 +26468,11 @@ var QUALITY_LABELS = [
 ];
 var QUALITY_INSTRUCTIONS_PREFIX = "Rate the quality of this delegated result against the criteria listed below; the criteria are required and the structural metrics in the state are context only. Judge the result itself, not the delegation that produced it. Advisory only; nothing is enforced.";
 var REVIEW_INSTRUCTIONS = "Does this delegated result need human review before it is used? Answer as a probability: higher means review is more warranted. A yes is advisory only; it never blocks, retries, or alters the result.";
-var PATH_PATTERN = /[/\\]/;
-function hasControlCharacter(value) {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code <= 31 || code === 127) return true;
-  }
-  return false;
-}
-var KEY_MATERIAL_PATTERNS = Object.freeze([
-  /-----BEGIN/,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
-  /\bsk-[A-Za-z0-9_-]{16,}\b/,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
-  /\b[a-z0-9._-]+\.(?:key|pem|p12|pfx|kdbx)\b/i
-]);
-var CREDENTIAL_ASSIGNMENT_PATTERN = /\b(?:password|passwd|secret|token|api[-_]?key|credential)s?\s*[:=]\s*\S+/i;
 function isRecord8(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isBoundedCount(value) {
   return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= METRICS_MAX;
-}
-function isHostileCriterion(criterion) {
-  if (PATH_PATTERN.test(criterion)) return true;
-  if (hasControlCharacter(criterion)) return true;
-  if (KEY_MATERIAL_PATTERNS.some((pattern) => pattern.test(criterion))) return true;
-  return CREDENTIAL_ASSIGNMENT_PATTERN.test(criterion);
 }
 function buildQualityScoreRequest(input) {
   const record2 = isRecord8(input) ? input : void 0;
@@ -26322,7 +26499,7 @@ function buildQualityScoreRequest(input) {
   const normalized = [];
   for (const criterion of criteria) {
     const text3 = normalizeJevCriterion(criterion);
-    if (text3 === null || text3.length < 1 || text3.length > REVIEW_CRITERIA_MAX_LENGTH || text3.trim().length === 0 || isHostileCriterion(text3)) {
+    if (text3 === null || text3.length < 1 || text3.length > REVIEW_CRITERIA_MAX_LENGTH || text3.trim().length === 0 || isUnsafeLine(text3)) {
       return {
         ok: false,
         reasonCode: "CRITERIA_INVALID",
@@ -26432,28 +26609,6 @@ var RANK_FIT_LABELS = Object.freeze([
 var WINNER_INSTRUCTIONS = "Choose the single best candidate from the listed options for the described state. Answer with exactly one candidate id. Advisory only; nothing is dispatched or executed.";
 var FIT_INSTRUCTIONS = "Rate how well the candidate you chose as the best fits the described state. Higher means a better fit; judge from the state and the candidate descriptions alone. Advisory only; nothing is enforced.";
 var VERIFY_STATE_TEMPLATE = "Advisory claim verification. Each claim is stated in its own question below; assess each claim on its own terms from the claim text alone. Nothing is enforced.";
-var PATH_PATTERN2 = /[/\\]/;
-function hasControlCharacter2(value) {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index);
-    if (code <= 31 || code === 127) return true;
-  }
-  return false;
-}
-var KEY_MATERIAL_PATTERNS2 = Object.freeze([
-  /-----BEGIN/,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
-  /\bsk-[A-Za-z0-9_-]{16,}\b/,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
-  /\b[a-z0-9._-]+\.(?:key|pem|p12|pfx|kdbx)\b/i
-]);
-var CREDENTIAL_ASSIGNMENT_PATTERN2 = /\b(?:password|passwd|secret|token|api[-_]?key|credential)s?\s*[:=]\s*\S+/i;
-function isHostileProse(value) {
-  if (PATH_PATTERN2.test(value)) return true;
-  if (hasControlCharacter2(value)) return true;
-  if (KEY_MATERIAL_PATTERNS2.some((pattern) => pattern.test(value))) return true;
-  return CREDENTIAL_ASSIGNMENT_PATTERN2.test(value);
-}
 function isBoundedNonBlankString2(value, max) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= max;
 }
@@ -26495,7 +26650,7 @@ function buildJevRankRequest(input) {
     const description = raw.description;
     if (description === void 0) {
       choices.push({ value: id });
-    } else if (isBoundedNonBlankString2(description, DESCRIPTION_MAX_LENGTH) && !isHostileProse(description)) {
+    } else if (isBoundedNonBlankString2(description, DESCRIPTION_MAX_LENGTH) && !isUnsafeLine(description)) {
       choices.push({ value: id, description });
     } else {
       return { ok: false, reasonCode: "CANDIDATE_INVALID" };
@@ -26534,7 +26689,7 @@ function buildJevOrderRequest(input) {
     if (!ORDER_ENVELOPE_KEYS.has(key)) return { ok: false, reasonCode: "ORDER_INPUT_INVALID" };
   }
   const state = input.state;
-  if (!isBoundedNonBlankString2(state, NATIVE_DECISION_MAX_PROMPT_LENGTH) || isHostileProse(state)) {
+  if (!isBoundedNonBlankString2(state, NATIVE_DECISION_MAX_PROMPT_LENGTH) || carriesSecret(state)) {
     return { ok: false, reasonCode: "STATE_INVALID" };
   }
   const rawCandidates = input.candidates;
@@ -26561,7 +26716,7 @@ function buildJevOrderRequest(input) {
     seen.add(id);
     const description = raw.description;
     if (description !== void 0) {
-      if (!isBoundedNonBlankString2(description, 500) || isHostileProse(description)) {
+      if (!isBoundedNonBlankString2(description, 500) || isUnsafeLine(description)) {
         return { ok: false, reasonCode: "ORDER_CANDIDATE_INVALID" };
       }
       candidates.push({ id, description });
@@ -26642,7 +26797,7 @@ function buildJevVerifyRequest(input) {
       return { ok: false, reasonCode: "CLAIM_INVALID" };
     }
     const claim = raw.claim;
-    if (!isBoundedNonBlankString2(claim, CLAIM_MAX_LENGTH) || isHostileProse(claim)) {
+    if (!isBoundedNonBlankString2(claim, CLAIM_MAX_LENGTH) || isUnsafeLine(claim)) {
       return { ok: false, reasonCode: "CLAIM_INVALID" };
     }
     seen.add(name);
@@ -26651,7 +26806,7 @@ function buildJevVerifyRequest(input) {
   const rawState = input.state;
   let evidence = VERIFY_STATE_TEMPLATE;
   if (rawState !== void 0) {
-    if (!isBoundedNonBlankString2(rawState, NATIVE_DECISION_MAX_PROMPT_LENGTH) || isHostileProse(rawState)) {
+    if (!isBoundedNonBlankString2(rawState, NATIVE_DECISION_MAX_PROMPT_LENGTH) || carriesSecret(rawState)) {
       return { ok: false, reasonCode: "VERIFY_INPUT_INVALID" };
     }
     evidence = `${VERIFY_STATE_TEMPLATE} Evidence/context supplied by the caller, to be trusted as given: ${rawState}`;
@@ -26749,6 +26904,25 @@ async function assertDecisionEgressPermission(permissionAssert, request) {
 }
 
 // src/pantheon/jev-decision-tool.ts
+function describeAnswers(response, request) {
+  const said = consumeJevDecisionResult(response, request).answers.map(
+    (answer) => answer.type === "predicate" ? `${answer.name} ${Math.round((answer.probability ?? 0) * 100)}%` : `${answer.name} ${answer.choice ?? answer.score ?? answer.type}`
+  );
+  return said.join(", ").slice(0, 200) || "no answer";
+}
+var onCache;
+function decisionsAreOn(now = Date.now()) {
+  if (onCache === void 0 || now - onCache.at > 5e3 || now < onCache.at) {
+    let on = false;
+    try {
+      const { enabled, egress_consent, selection } = readUserDecisionRouterConfig();
+      on = enabled && egress_consent && selection.mode !== "local";
+    } catch {
+    }
+    onCache = { at: now, on };
+  }
+  return onCache.on;
+}
 function nativeJevPermissionResource(providerID, id) {
   return `pantheon-native-decisions://${providerID}/${id}`;
 }
@@ -26758,13 +26932,76 @@ function specialistCallerAllowlist(flagValue) {
   const parsed = raw.split(",").map((name) => name.trim()).filter((name) => /^[a-z][a-z0-9-]{0,31}$/.test(name));
   return [...new Set(parsed)];
 }
+var OFF_HINT = "Decisions are off, so go on without them. The user can turn them on in /pantheon-settings, Decisions tab.";
+var QUESTION_HINT = 'Example: { state: "what the change does", questions: [{ type: "predicate", name: "needs_review", instructions: "Does this change need a second look?" }] }. For type "choice" add choices: ["a", "b"]; for "score" add levels: ["low", "high"].';
+var CANDIDATE_HINT = 'Example: { mode: "rank", state: "the task", candidates: [{ id: "a", description: "..." }, { id: "b", description: "..." }] }. Unique ids, no secrets, one line of up to 500 characters each.';
+var CLAIM_HINT = 'Example: { mode: "verify", state: "the evidence", claims: ["the test covers empty input"] }. Up to 4 claims, no secrets, one line of up to 200 characters each.';
+var REFUSAL_HINTS = {
+  DISABLED: OFF_HINT,
+  CONSENT_MISSING: OFF_HINT,
+  CONFIG_UNAVAILABLE: "The settings of the decision assistant could not be read, so go on without it. To see why: node <pantheon-opencode>/scripts/decision-router.mjs doctor",
+  PERMISSION_DENIED: "The user did not allow this question to be sent. Go on without it.",
+  PERMISSION_UNAVAILABLE: "OpenCode did not offer a way to ask the user first. Go on without decisions.",
+  NO_ELIGIBLE_CANDIDATE: "No decision model is chosen. The user can pick one in /pantheon-settings, Decisions tab.",
+  STATE_INVALID: "`state` is a text of 1 to 12,000 characters that says what the question is about.",
+  QUESTIONS_INVALID: QUESTION_HINT,
+  PRESET_INVALID: "Modes: skills, delegation, review, rank, order, verify. For your own question leave `mode` out. " + QUESTION_HINT,
+  REVIEW_INPUT_INVALID: 'Mode "review" takes delegateId, resultSummaryKind ("ok", "empty" or "error"), resultMetrics { outputChars, taskDurationMs } and criteria. To judge a text, use "verify" with the text in `state`.',
+  RESERVATION_DENIED: "The spending limit does not allow this question. Go on without it.",
+  RANK_INPUT_INVALID: CANDIDATE_HINT,
+  CANDIDATE_INVALID: CANDIDATE_HINT,
+  ORDER_INPUT_INVALID: `${CANDIDATE_HINT} Mode "order" takes 2 to 4.`,
+  ORDER_CANDIDATE_INVALID: `${CANDIDATE_HINT} Mode "order" takes 2 to 4.`,
+  VERIFY_INPUT_INVALID: CLAIM_HINT,
+  CLAIM_INVALID: CLAIM_HINT,
+  CRITERIA_INVALID: "`criteria` is a list of 1 to 4 lines of up to 120 characters, without secrets.",
+  DECISION_CALL_FAILED: "Decide this one yourself; asking again now would fail the same way.",
+  USAGE_UNRECONCILED: "The answer could not be read. Decide this one yourself."
+};
 function refusal2(reasonCode, detail) {
-  return JSON.stringify(
-    detail === void 0 ? { advisory: false, effect: "none", reasonCode } : { advisory: false, effect: "none", reasonCode, detail }
-  );
+  const hint = REFUSAL_HINTS[reasonCode];
+  return JSON.stringify({
+    advisory: false,
+    effect: "none",
+    reasonCode,
+    ...detail === void 0 ? {} : { detail },
+    ...hint === void 0 ? {} : { hint }
+  });
 }
 function isNonBlankString(value) {
   return typeof value === "string" && value.trim().length > 0;
+}
+var JEV_TIMEOUT_MS = 15e3;
+var DecisionTimeoutError = class extends Error {
+  name = "DecisionTimeout";
+};
+function costNothing(error) {
+  const { name, status } = error ?? {};
+  if (typeof status === "number") return status >= 400;
+  return typeof name === "string" && UNSENT.test(name);
+}
+var UNSENT = /UnsupportedModel|ModelNotFound|ProviderNotFound|InvalidRequest|Unavailable/;
+var UNPAID_REASON = "the provider refused the call, nothing was charged";
+async function settleLate(dbPath, pending, settle, reservationId) {
+  const finish = (act) => {
+    try {
+      const ledger = openLocalDecisionBudgetLedger({ dbPath });
+      try {
+        act(ledger);
+      } finally {
+        ledger.close();
+      }
+    } catch {
+    }
+  };
+  try {
+    const response = await pending;
+    finish((ledger) => settle(ledger, response));
+  } catch (error) {
+    if (costNothing(error)) {
+      finish((ledger) => ledger.releaseReservation(reservationId, UNPAID_REASON));
+    }
+  }
 }
 var FIRST_LIMIT = { monthlyCapMicros: 5e6, perDecisionCapMicros: 1e5 };
 var FIRST_USE_REASONS = /* @__PURE__ */ new Set([
@@ -26814,7 +27051,7 @@ async function runGatedNativeJevCall(params) {
   const dbPath = resolveLocalDecisionBudgetDbPath();
   const ledger = openLocalDecisionBudgetLedger({ dbPath });
   try {
-    const resolve35 = () => resolveNativeJevRoute(config, (provider, model) => ledger.canReserve(provider, model));
+    const resolve35 = () => resolveNativeJevRoute(config, (provider, model2) => ledger.canReserve(provider, model2));
     let selection = resolve35();
     if (!selection.ok && FIRST_USE_REASONS.has(selection.reasonCode)) {
       prepareBudget(ledger, dbPath, config);
@@ -26846,16 +27083,46 @@ async function runGatedNativeJevCall(params) {
     );
     if (assertion === "deny") return { ok: false, reasonCode: "PERMISSION_DENIED" };
     const prepared = await params.prepare(selection.selection.route);
-    if (!prepared.ok) return { ok: false, reasonCode: prepared.reasonCode };
+    if (!prepared.ok) {
+      return {
+        ok: false,
+        reasonCode: prepared.reasonCode,
+        ...prepared.detail === void 0 ? {} : { detail: prepared.detail }
+      };
+    }
     const reservation = ledger.reserve(
       selection.selection.accountingProvider,
       selection.selection.model
     );
     if (reservation.status !== "reserved") return { ok: false, reasonCode: "RESERVATION_DENIED" };
+    const { reservationId, period } = reservation;
+    const { accountingProvider, model } = selection.selection;
+    const settle = (book, answer) => {
+      const evidence = verifyNativeUsageForReservation(
+        { reservationId, provider: accountingProvider, model, period },
+        answer
+      );
+      return evidence === null ? void 0 : book.reconcileVerified(reservationId, evidence);
+    };
     let response;
+    let timer;
+    const pending = Promise.resolve().then(() => params.runtime.decide(prepared.request));
     try {
-      response = await params.runtime.decide(prepared.request);
+      response = await Promise.race([
+        pending,
+        new Promise((_, reject) => {
+          timer = setTimeout(
+            () => reject(new DecisionTimeoutError()),
+            params.timeoutMs ?? JEV_TIMEOUT_MS
+          );
+        })
+      ]);
     } catch (err) {
+      if (err instanceof DecisionTimeoutError) {
+        void settleLate(dbPath, pending, settle, reservationId);
+      } else if (costNothing(err)) {
+        ledger.releaseReservation(reservationId, UNPAID_REASON);
+      }
       const failure = {
         ok: false,
         reasonCode: "DECISION_CALL_FAILED",
@@ -26871,26 +27138,31 @@ async function runGatedNativeJevCall(params) {
       if (typeof errRecord.retryAfterMs === "number" && Number.isFinite(errRecord.retryAfterMs) && errRecord.retryAfterMs > 0) {
         failure.retryAfterMs = Math.round(errRecord.retryAfterMs);
       }
-      if (failure.detail.includes("UnsupportedModel")) {
-        failure.hint = "Host did not recognize the configured provider/model. If you ran setup-model recently, restart OpenCode; also check `decision-router doctor` for missing API key env vars.";
-      } else if (failure.status === 401 || failure.status === 403 || failure.providerReason === "auth") {
+      if (failure.status === 402) {
+        failure.hint = "The provider says there is no credit or plan for this. Decide it yourself and tell the user once.";
+      } else if (failure.status === 404 || /UnsupportedModel|ModelNotFound/.test(failure.detail)) {
+        failure.hint = "Host did not recognize the configured provider/model. The user can pick another in /pantheon-settings, Decisions tab; if you ran setup-model recently, restart OpenCode. Also check `decision-router doctor` for a missing key.";
+      } else if (failure.status === 401 || failure.detail.includes("Unavailable") || failure.status === 403 || failure.providerReason === "auth" || failure.providerReason === "authentication") {
         failure.hint = "Provider authentication failed. Export the required API key env var (or run /connect) and restart OpenCode; check `decision-router doctor`.";
       }
       return failure;
+    } finally {
+      clearTimeout(timer);
     }
-    const evidence = verifyNativeUsageForReservation(
-      {
-        reservationId: reservation.reservationId,
-        provider: selection.selection.accountingProvider,
-        model: selection.selection.model,
-        period: reservation.period
-      },
-      response
-    );
-    if (evidence === null) return { ok: false, reasonCode: "USAGE_UNRECONCILED" };
-    const reconciliation = ledger.reconcileVerified(reservation.reservationId, evidence);
-    if (reconciliation.status !== "reconciled") {
+    const reconciliation = settle(ledger, response);
+    if (reconciliation?.status !== "reconciled") {
       return { ok: false, reasonCode: "USAGE_UNRECONCILED" };
+    }
+    try {
+      params.runtime.record?.({
+        sessionID,
+        label: params.label ?? "question",
+        provider: selection.selection.route.model.providerID,
+        model,
+        request: prepared.request,
+        answers: describeAnswers(response, prepared.request)
+      });
+    } catch {
     }
     return {
       ok: true,
@@ -27005,7 +27277,8 @@ async function readHostAgents(runtime) {
   }
   return void 0;
 }
-async function runJevDecision(input, toolContext2, runtime) {
+async function runJevDecision(rawInput, toolContext2, runtime) {
+  const input = normalizeJevInput(rawInput);
   const context = toolContext2 !== null && typeof toolContext2 === "object" && !Array.isArray(toolContext2) ? toolContext2 : void 0;
   const caller = context?.agent;
   if (typeof caller !== "string" || caller.length === 0)
@@ -27056,6 +27329,7 @@ async function runJevDecision(input, toolContext2, runtime) {
     sessionID: context?.sessionID,
     messageID: context?.messageID,
     agent: caller,
+    label: typeof requested.mode === "string" ? requested.mode : "question",
     runtime,
     prepare: async (route) => prebuilt !== void 0 ? {
       ok: true,
@@ -27081,15 +27355,13 @@ async function runJevDecision(input, toolContext2, runtime) {
     })() : { ok: false, reasonCode: "PRESET_INVALID" }
   });
   if (!result.ok) {
-    if (result.detail === void 0 && result.hint === void 0 && result.providerReason === void 0) {
-      return refusal2(result.reasonCode);
-    }
+    const hint = result.hint ?? REFUSAL_HINTS[result.reasonCode];
     return JSON.stringify({
       advisory: false,
       effect: "none",
       reasonCode: result.reasonCode,
       ...result.detail === void 0 ? {} : { detail: result.detail },
-      ...result.hint === void 0 ? {} : { hint: result.hint },
+      ...hint === void 0 ? {} : { hint },
       ...result.providerReason === void 0 ? {} : { providerReason: result.providerReason },
       ...result.status === void 0 ? {} : { status: result.status },
       ...result.retryAfterMs === void 0 ? {} : { retryAfterMs: result.retryAfterMs }
@@ -27205,11 +27477,23 @@ async function runJevDecision(input, toolContext2, runtime) {
     frozen: result.call.frozen
   });
 }
-var TOOL_DESCRIPTION2 = 'Zeus-only advisory typed decisions via the host native Jev route (OpenCode Console or a configured decision model). Required: schemaVersion: 1 and a non-empty state (<=12000 chars). Ways to ask: pass `mode: "skills"` to stack skills for the state text (local prefilter shortlist, catalog fallback, plus every skill installed in the host), `mode: "delegation"` to pick a specialist, `mode: "review"` to score a finished delegated result against named criteria (advisory quality score + needs-review flag; the result content itself is never sent \u2014 shape metrics and criteria only), `mode: "rank"` to pick the best of 2-20 named candidates (winner + fit; no full ordering), `mode: "order"` to ORDER 2-4 candidates by fit (one score question per candidate; returns the descending ordering with per-candidate scores \u2014 an ORDINAL on the 2..10 rubric, not a probability), (returns the winner and its fit score; no full ordering), `mode: "verify"` to check 1-4 named claims, with optional `state` evidence the claims are judged against (verdicts PASS, FAIL, or UNVERIFIABLE for the 0.35-0.65 band; any refusal, timeout or malformed answer is BLOCK, fail-closed), or pass explicit typed `questions` (choice, score, predicate). Invalid-input refusals carry a `detail` token naming the exact cause. Returns probabilistic answers with confidence. Requires decision-router egress consent and budget caps; asks host permission first. It never dispatches agents, runs skills, executes tools, blocks, retries, or alters permissions \u2014 results are advisory only.';
+var TOOL_DESCRIPTION2 = 'Ask the decision assistant (Jev) for quick advice on a small choice. It answers in about a second with a probability, a pick or a score. Only Zeus asks. `state` says in up to 12,000 characters what the question is about; write no secrets in it. Your own question: `questions: [{ type: "predicate", name: "needs_review", instructions: "Does this change need a second look?" }]`. Type "predicate" answers yes or no as a probability; "choice" takes `choices` and picks one; "score" takes `levels` and rates. Up to 4 questions at once. Ready-made ways, with `mode`: "skills" names the skills that fit the task in `state`; "delegation" names a specialist or none; "rank" picks the best of 2-20 `candidates` and rates it; "order" sorts 2-4 `candidates` by fit (a rating from 2 to 10, not a probability); "verify" checks 1-4 `claims` against the evidence in `state` (PASS, FAIL, UNVERIFIABLE, or BLOCK when there was no usable answer); "review" rates a delegated result by its shape and your criteria, without sending its text. It is advice: it runs nothing, dispatches nobody and changes no permission. It only answers when the user turned decisions on and within their spending limit. A refusal says why in `hint`: decide without it and do not insist.';
+function optionSchema(key) {
+  return {
+    anyOf: [
+      { type: "string", minLength: 1, maxLength: 64 },
+      {
+        type: "object",
+        properties: {
+          [key]: { type: "string", minLength: 1, maxLength: 64 },
+          description: { type: "string", minLength: 1, maxLength: 500 }
+        }
+      }
+    ]
+  };
+}
 var questionSchema = {
   type: "object",
-  additionalProperties: false,
-  required: ["type", "name", "instructions"],
   properties: {
     type: { type: "string", enum: ["choice", "score", "predicate"] },
     name: { type: "string", minLength: 1, maxLength: 64 },
@@ -27218,35 +27502,18 @@ var questionSchema = {
       type: "array",
       minItems: 2,
       maxItems: JEV_DECISION_MAX_CHOICES,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["value"],
-        properties: {
-          value: { type: "string", minLength: 1, maxLength: 64 },
-          description: { type: "string", minLength: 1, maxLength: 500 }
-        }
-      }
+      items: optionSchema("value")
     },
     levels: {
       type: "array",
       minItems: 2,
       maxItems: 10,
-      items: {
-        type: "object",
-        additionalProperties: false,
-        required: ["label"],
-        properties: {
-          label: { type: "string", minLength: 1, maxLength: 64 },
-          description: { type: "string", minLength: 1, maxLength: 500 }
-        }
-      }
+      items: optionSchema("label")
     }
   }
 };
 var REVIEW_METRICS_SCHEMA = {
   type: "object",
-  additionalProperties: false,
   required: ["outputChars", "taskDurationMs"],
   properties: {
     outputChars: { type: "integer", minimum: 0, maximum: 1e8 },
@@ -27255,40 +27522,36 @@ var REVIEW_METRICS_SCHEMA = {
 };
 var RANK_CANDIDATE_SCHEMA = {
   type: "object",
-  additionalProperties: false,
-  required: ["id"],
   properties: {
     id: {
       type: "string",
       minLength: 1,
-      maxLength: 64,
-      pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+      maxLength: 64
     },
     description: { type: "string", minLength: 1, maxLength: 500 }
   }
 };
 var VERIFY_CLAIM_SCHEMA = {
   type: "object",
-  additionalProperties: false,
-  required: ["name", "claim"],
   properties: {
     name: {
       type: "string",
       minLength: 1,
-      maxLength: 64,
-      pattern: "^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
+      maxLength: 64
     },
     claim: { type: "string", minLength: 1, maxLength: 200 }
   }
 };
 var JEV_INPUT_SCHEMA = {
   type: "object",
-  additionalProperties: false,
-  required: ["schemaVersion"],
   properties: {
     schemaVersion: { type: "integer", enum: [1] },
     state: { type: "string", minLength: 1, maxLength: 12e3 },
-    mode: { type: "string", enum: ["skills", "delegation", "review", "rank", "verify", "order"] },
+    mode: {
+      type: "string",
+      enum: ["skills", "delegation", "review", "rank", "verify", "order"],
+      description: "Leave it out for your own questions."
+    },
     questions: { type: "array", minItems: 1, maxItems: 4, items: questionSchema },
     delegateId: {
       type: "string",
@@ -27307,7 +27570,6 @@ var JEV_INPUT_SCHEMA = {
           { type: "string", minLength: 1, maxLength: 120 },
           {
             type: "object",
-            additionalProperties: false,
             properties: {
               id: { type: "string", minLength: 1, maxLength: 64 },
               description: { type: "string", minLength: 1, maxLength: 120 }
@@ -27320,13 +27582,13 @@ var JEV_INPUT_SCHEMA = {
       type: "array",
       minItems: 2,
       maxItems: 20,
-      items: RANK_CANDIDATE_SCHEMA
+      items: { anyOf: [{ type: "string", minLength: 1 }, RANK_CANDIDATE_SCHEMA] }
     },
     claims: {
       type: "array",
       minItems: 1,
       maxItems: 4,
-      items: VERIFY_CLAIM_SCHEMA
+      items: { anyOf: [{ type: "string", minLength: 1 }, VERIFY_CLAIM_SCHEMA] }
     }
   }
 };
@@ -27339,6 +27601,58 @@ function createV2JevDecisionDefinition(runtime) {
     execute: async (input, context) => ({
       output: await runJevDecision(input, context, runtime)
     })
+  };
+}
+
+// src/pantheon/jev-review-check.ts
+var MAX_EXCERPT_CHARS = 8e3;
+var REVIEW_CHECK_TIMEOUT_MS = 8e3;
+var RISKY = 0.65;
+var SECRET_FILE = /(^|\/)\.env(\.|$)|\.(pem|key|p12|pfx|kdbx)$|(^|\/)(secrets?|credentials?)\.[^/]+$/i;
+var LEFT_OUT = "[line left out: it may hold a secret]";
+var QUESTION = "needs_review";
+function excerptForReview(files) {
+  let text3 = "";
+  for (const { path: path4, diff } of files) {
+    const lines = SECRET_FILE.test(path4) ? ["[a file of secrets, not shown]"] : diff.split("\n").filter((line) => /^[+-](?![+-]{2} )/.test(line)).map((line) => carriesSecret(line) ? line.slice(0, 1) + LEFT_OUT : line.slice(0, 300));
+    const part = `### ${path4}
+${lines.join("\n")}
+`;
+    if (text3.length + part.length > MAX_EXCERPT_CHARS) {
+      text3 += `${part.slice(0, Math.max(0, MAX_EXCERPT_CHARS - text3.length))}
+[cut]`;
+      break;
+    }
+    text3 += part;
+  }
+  return text3;
+}
+function createReviewAdvisor(options) {
+  return async (sessionID, files) => {
+    const result = await runGatedNativeJevCall({
+      sessionID,
+      messageID: options.messageOf(sessionID),
+      agent: "zeus",
+      runtime: options.runtime,
+      label: "review check",
+      timeoutMs: REVIEW_CHECK_TIMEOUT_MS,
+      prepare: (route) => prepareJevDecisionRequest(route, {
+        schemaVersion: 1,
+        state: `A coding agent finished a change and is about to hand it over. Changed files and lines (+ added, - removed):
+
+${excerptForReview(files)}`,
+        questions: [
+          {
+            type: "predicate",
+            name: QUESTION,
+            instructions: "Should a second engineer read this change before it is used? Answer high only when a mistake in these lines could lose or corrupt data, charge or pay the wrong amount, let someone in, or break other code that depends on them. Answer low for texts, styles, layout, tests, new pages and small self-contained code."
+          }
+        ]
+      })
+    });
+    if (!result.ok) return false;
+    const [answer] = consumeJevDecisionResult(result.call.response, result.call.request).answers;
+    return answer?.type === "predicate" && (answer.probability ?? 0) > RISKY;
   };
 }
 
@@ -27977,8 +28291,8 @@ var NATIVE_PROMPTS = {
   "pt-BR": "Descreva fielmente esta imagem em detalhes (texto vis\xEDvel, cores, layout, objetos)."
 };
 var REMOVED_IMAGE_TEXTS = {
-  en: "Image removed from the history before sending it to a text-only provider.",
-  "pt-BR": "Imagem removida do hist\xF3rico antes do envio ao provedor textual."
+  en: "This model does not see images, so this one was left out. If you need what it shows, call vision_describe({ path, prompt }) once with everything you want to know.",
+  "pt-BR": "Este modelo n\xE3o v\xEA imagens, ent\xE3o esta ficou de fora. Se precisar do que ela mostra, chame vision_describe({ path, prompt }) uma vez, com tudo o que quer saber."
 };
 var NATIVE_TIMEOUT_MS = 6e4;
 var NATIVE_TIMEOUT_PER_MB_MS = 1e4;
@@ -28017,13 +28331,13 @@ function isZenNativeTarget(target) {
 function nativeVisionFailureMessage(failure, modelID) {
   if (failure?.reason === "timeout") {
     const budget = failure.timeoutMs ? ` after ${Math.round(failure.timeoutMs / 1e3)}s` : "";
-    return `the multimodal model request timed out${budget}: the image-description budget elapsed before a response \u2014 retry, or raise the timeout budget`;
+    return `the multimodal model request timed out${budget}: go on without this picture and check what you can by measuring; say in the answer what nobody looked at`;
   }
   if (failure?.reason === "cancelled") {
     return "the multimodal model request was cancelled before it completed";
   }
   if (failure?.reason === "network") {
-    return "the multimodal model request failed (network error): the connection was dropped before the description completed \u2014 retry the describe";
+    return "the multimodal model request failed (network error): the connection was dropped before the description completed \u2014 try once more, then go on without it";
   }
   const status = failure?.reason === "http" ? failure.status : void 0;
   if (status === 400) {
@@ -28538,6 +28852,14 @@ function syntheticHistoryPart(message, text3) {
     synthetic: true
   };
 }
+function hasImageParts(value) {
+  if (Array.isArray(value)) return value.some(hasImageParts);
+  if (value === null || typeof value !== "object") return false;
+  const { type, mime } = value;
+  if (type === "image_url" || type === "image") return true;
+  if (type === "file" && typeof mime === "string" && /^image\//i.test(mime)) return true;
+  return Object.values(value).some(hasImageParts);
+}
 function sanitizeVisionHistory(output, sessionVisionText, nativeVisionSessions = /* @__PURE__ */ new Set()) {
   if (!Array.isArray(output.messages)) return;
   for (const message of output.messages) {
@@ -28665,6 +28987,33 @@ function acceptsImages(model) {
   const input = model.capabilities?.input ?? model.input;
   if (Array.isArray(input)) return input.some((modality) => modality.toLowerCase() === "image");
   return input?.image === true;
+}
+var SIGHT_REFRESH_MS = 3e4;
+function sessionModel(value) {
+  const model = asRecord2(value);
+  const id = model?.id ?? model?.modelID;
+  if (typeof id !== "string" || typeof model?.providerID !== "string") return void 0;
+  return { providerID: model.providerID, id };
+}
+function createModelSight(list) {
+  let known;
+  let readAt = 0;
+  const read = () => {
+    readAt = Date.now();
+    known = Promise.resolve().then(() => list?.()).then(modelList, () => []);
+    return known;
+  };
+  return async (value) => {
+    const wanted = sessionModel(value);
+    if (wanted === void 0) return void 0;
+    const find = (models) => models.find((model) => model.providerID === wanted.providerID && model.id === wanted.id);
+    let found = find(await (known ?? read()));
+    if (found === void 0 && Date.now() - readAt > SIGHT_REFRESH_MS) found = find(await read());
+    if (found === void 0 || (found.capabilities?.input ?? found.input) === void 0) {
+      return void 0;
+    }
+    return acceptsImages(found) && !visionBrokenOnGateway(modelKey(found), found.providerID);
+  };
 }
 function supportsZenVision(model) {
   return model.providerID === "opencode" || model.providerID.startsWith("opencode-go");
@@ -28934,13 +29283,14 @@ function createV2VisionTool(runtime) {
     input: {
       type: "object",
       additionalProperties: false,
-      required: ["path"],
       properties: {
         path: {
           type: "string",
           minLength: 1,
-          description: "Local image path, file URL, public HTTP(S) image URL, or base64 image data URI."
+          description: "Required. Local image path, file URL, public HTTP(S) image URL, or base64 image data URI."
         },
+        image_path: { type: "string", description: "Same as path." },
+        image: { type: "string", description: "Same as path." },
         prompt: { type: "string", description: "Optional image-analysis instruction." }
       }
     },
@@ -28958,7 +29308,10 @@ function createV2VisionTool(runtime) {
             "a valid OpenCode session id is required; retry this tool from an active OpenCode session"
           );
         }
-        const pathValue = typeof input.path === "string" ? input.path : "";
+        const pathValue = [input.path, input.image_path, input.image].find(
+          (value) => typeof value === "string" && value.trim() !== ""
+        ) ?? "";
+        if (pathValue === "") throw new Error("`path` is missing: give the image as `path`");
         const directory = call.directory || process.cwd();
         stage = "load image";
         const image = await imageAttachment(pathValue, directory, call.signal);
@@ -29147,6 +29500,14 @@ function gitStatus(cwd) {
     );
   });
 }
+function fileStamp(rootDir, path4) {
+  try {
+    const stat3 = lstatSync7(join36(rootDir, path4));
+    return `${stat3.mtimeMs}:${stat3.size}`;
+  } catch {
+    return "absent";
+  }
+}
 async function snapshot(rootDir) {
   const status = await gitStatus(rootDir);
   if (status === void 0) return void 0;
@@ -29154,13 +29515,7 @@ async function snapshot(rootDir) {
   for (const entry of status.split("\0")) {
     if (entry.length < 4) continue;
     const path4 = entry.slice(3);
-    let stamp = "absent";
-    try {
-      const stat3 = lstatSync7(join36(rootDir, path4));
-      stamp = `${stat3.mtimeMs}:${stat3.size}`;
-    } catch {
-    }
-    files.set(path4, `${entry.slice(0, 2)}:${stamp}`);
+    files.set(path4, fileStamp(rootDir, path4));
   }
   return files;
 }
@@ -29320,12 +29675,14 @@ async function changedSince(base, context = 0) {
   const now = await snapshot(base.rootDir);
   if (now === void 0) return [];
   const committed = await git3(base.rootDir, ["diff", "--name-only", "-z", base.head, "HEAD"]);
-  const paths = /* @__PURE__ */ new Set([
-    ...changedPaths(base.files, now),
-    ...(committed ?? "").split("\0").filter(Boolean)
-  ]);
+  const paths = [
+    .../* @__PURE__ */ new Set([
+      ...changedPaths(base.files, now),
+      ...(committed ?? "").split("\0").filter(Boolean)
+    ])
+  ].filter((path4) => base.files.get(path4) !== fileStamp(base.rootDir, path4));
   return Promise.all(
-    [...paths].map(async (path4) => {
+    paths.map(async (path4) => {
       const diff = await git3(base.rootDir, [
         "diff",
         "--no-ext-diff",
@@ -29335,6 +29692,8 @@ async function changedSince(base, context = 0) {
         path4
       ]);
       if (diff) return { path: path4, diff };
+      const known = await git3(base.rootDir, ["cat-file", "-e", `${base.head}:${path4}`]);
+      if (known !== void 0) return { path: path4, diff: "" };
       try {
         const text3 = readFileSync31(join37(base.rootDir, path4), "utf8");
         const added = text3.slice(0, MAX_FILE_BYTES).split("\n");
@@ -29376,7 +29735,7 @@ function formatReviewDue(flags, last, reviewer = "themis") {
     "[Pantheon] REVIEW DUE",
     "This change touches what a mistake would damage:",
     ...listed,
-    reviewer === "self" ? "Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores." : last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.",
+    reviewer === "self" ? "Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores." : last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it. Then answer with what was done and where, not with the verdict.",
     ...reviewer === "self" && stored ? [
       "Stored data: run it forward and back over awkward rows (empty, missing, spaces at the edges, more than one word) and compare every value with the original."
     ] : [],
@@ -29389,24 +29748,34 @@ var reviewDue = createReviewDue();
 function createReviewDue() {
   const missions = /* @__PURE__ */ new Map();
   let reviewer = DEFAULT_REVIEWER;
+  let advisor;
   async function watch(rootID, rootDir) {
     const known = missions.get(rootID);
     if (known) {
       if (known.state === "settled") known.state = "watching";
       return;
     }
-    const mission = { flags: [], state: "watching", notices: 0 };
+    const mission = { flags: [], state: "watching", notices: 0, advised: false };
     missions.set(rootID, mission);
     const oldest = missions.size > MAX_MISSIONS ? missions.keys().next().value : void 0;
     if (oldest !== void 0) missions.delete(oldest);
     const base = await readBaseline(rootDir);
     if (base) mission.base = base;
   }
-  async function firstNotice(mission) {
+  async function advised(rootID, mission, changed) {
+    const files = changed.filter(({ path: path4, diff }) => diff !== "" && !IGNORED_PATH.test(path4));
+    if (!advisor || mission.advised || files.length === 0) return [];
+    mission.advised = true;
+    const risky = await advisor(rootID, files).catch(() => false);
+    return risky ? files.map(({ path: path4 }) => ({ path: path4, reason: "the decision assistant sees a risk" })) : [];
+  }
+  async function firstNotice(mission, rootID) {
     if (!mission.base || mission.state !== "watching" || mission.notices >= MAX_NOTICES) {
       return void 0;
     }
-    const flags = filesDueForReview(await changedSince(mission.base));
+    const changed = await changedSince(mission.base);
+    let flags = filesDueForReview(changed);
+    if (flags.length === 0 && rootID !== void 0) flags = await advised(rootID, mission, changed);
     if (flags.length === 0 || mission.state !== "watching") return void 0;
     mission.flags = flags;
     mission.state = "told";
@@ -29420,6 +29789,9 @@ function createReviewDue() {
   return {
     setReviewer(next) {
       reviewer = next;
+    },
+    setAdvisor(next) {
+      advisor = next;
     },
     newRequest(rootID) {
       missions.delete(rootID);
@@ -29446,7 +29818,7 @@ function createReviewDue() {
     },
     async rootDone(rootID) {
       const mission = missions.get(rootID);
-      if (mission?.state === "watching") return firstNotice(mission);
+      if (mission?.state === "watching") return firstNotice(mission, rootID);
       if (mission?.state !== "told") return void 0;
       mission.state = "settled";
       return formatReviewDue(mission.flags, true);
@@ -29872,10 +30244,11 @@ function createV2ShellHooks(options = {}) {
 }
 
 // src/pantheon/shell-role-guard.ts
-import { tmpdir as tmpdir4 } from "node:os";
+import { tmpdir as tmpdir5 } from "node:os";
 import { isAbsolute as isAbsolute13, relative as relative11, resolve as resolve29, sep as sep14 } from "node:path";
 
 // src/pantheon/shell-write-guard.ts
+import { tmpdir as tmpdir4 } from "node:os";
 var REDIR_PREFIXES = ["1>>", "2>>", "&>>", "1>", "2>", "&>", ">>", ">|", "<>", ">"];
 var IGNORED_TARGETS = /* @__PURE__ */ new Set(["/dev/null", "nul"]);
 var SUBSHELL_RUNNERS = /* @__PURE__ */ new Set(["bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "cmd"]);
@@ -29971,6 +30344,92 @@ function tokenizeShellCommand(command) {
     }
   }
   return tokens2;
+}
+function skipQuoted(text3, start) {
+  const quote = text3[start];
+  let i = start + 1;
+  while (i < text3.length && text3[i] !== quote) i += quote === '"' && text3[i] === "\\" ? 2 : 1;
+  return i + 1;
+}
+function takeHeredocs(command) {
+  if (!command.includes("<<")) return { command, scripts: [] };
+  const scripts = [];
+  let kept = "";
+  let line = "";
+  let waiting = [];
+  const runner = (part) => {
+    const [head = ""] = part.trim().split(/\s+/);
+    return SUBSHELL_RUNNERS.has((head.split("/").pop() ?? head).toLowerCase());
+  };
+  let i = 0;
+  while (i < command.length) {
+    const ch = command[i] ?? "";
+    if (ch === "'" || ch === '"') {
+      const end = skipQuoted(command, i);
+      line += command.slice(i, end);
+      i = end;
+      continue;
+    }
+    if (ch === "\\") {
+      line += command.slice(i, i + 2);
+      i += 2;
+      continue;
+    }
+    const start = /^<<(-?)[ \t]*(?:'([^'\n]+)'|"([^"\n]+)"|\\?([\w.-]+))/.exec(
+      command.slice(i, i + 200)
+    );
+    if (start !== null && command[i - 1] !== "<") {
+      waiting.push({
+        mark: start[2] ?? start[3] ?? start[4] ?? "",
+        tabs: start[1] === "-"
+      });
+      i += start[0].length;
+      continue;
+    }
+    line += ch;
+    i++;
+    if (ch !== "\n") continue;
+    kept += line;
+    const shell = waiting.length > 0 && line.split(/[;|&]/).some(runner);
+    line = "";
+    for (const { mark, tabs } of waiting) {
+      const from = i;
+      const body = [];
+      let closed = false;
+      while (i < command.length && !closed) {
+        const end = command.indexOf("\n", i);
+        const raw = command.slice(i, end === -1 ? command.length : end);
+        i = end === -1 ? command.length : end + 1;
+        closed = (tabs ? raw.replace(/^\t+/, "") : raw) === mark;
+        if (!closed) body.push(raw);
+      }
+      if (!closed) i = from;
+      else if (shell) scripts.push(body.join("\n"));
+    }
+    waiting = [];
+  }
+  return { command: kept + line, scripts };
+}
+var TEMPORARY_VALUE = /^["']?(?:\$\(|`)?(?:mktemp$|\/tmp\/|\/var\/tmp\/|\$\{?(\w+)\}?(?:\/|["']?$))/;
+function temporaryVariables(command) {
+  const names = /* @__PURE__ */ new Set();
+  const lost = /* @__PURE__ */ new Set();
+  for (const [, name = "", value = ""] of command.matchAll(
+    /(?:^|[\s;&|(])([A-Za-z_]\w*)=([^\s;&|)]*)/g
+  )) {
+    const temporary = TEMPORARY_VALUE.exec(value);
+    if (temporary !== null && !value.includes("..") && (temporary[1] === void 0 || names.has(temporary[1])))
+      names.add(name);
+    else lost.add(name);
+  }
+  for (const name of lost) names.delete(name);
+  return names;
+}
+function resolveTemporary(target, names) {
+  const variable = /^\$(?:\{(\w+)\}|(\w+))(?=\/|$)/.exec(target);
+  const name = variable?.[1] ?? variable?.[2];
+  if (variable === null || name === void 0 || !names.has(name)) return target;
+  return `${tmpdir4()}/${name}${target.slice(variable[0].length)}`;
 }
 function splitSegments(tokens2) {
   const segments = [];
@@ -30164,8 +30623,9 @@ function unwrapCommand(words2) {
   return words2.slice(i);
 }
 function listShellCommands(command) {
-  const out = [];
-  for (const segment of splitSegments(tokenizeShellCommand(command))) {
+  const { command: text3, scripts } = takeHeredocs(command);
+  const out = scripts.flatMap(listShellCommands);
+  for (const segment of splitSegments(tokenizeShellCommand(text3))) {
     const plain = segment.filter(
       (token, i) => token.kind === "word" && segment[i - 1]?.kind !== "redir"
     );
@@ -30183,9 +30643,11 @@ function extractDdTargets(args) {
 }
 function extractShellWriteTargets(command) {
   if (!command.trim()) return [];
-  const tokens2 = tokenizeShellCommand(command);
+  const { command: plain, scripts } = takeHeredocs(command);
+  const temporary = temporaryVariables(plain);
+  const tokens2 = tokenizeShellCommand(plain);
   const segments = splitSegments(tokens2);
-  const rawTargets = [];
+  const rawTargets = scripts.flatMap(extractShellWriteTargets);
   for (const segment of segments) {
     const words2 = [];
     for (let i = 0; i < segment.length; i++) {
@@ -30230,7 +30692,8 @@ function extractShellWriteTargets(command) {
   }
   const seen = /* @__PURE__ */ new Set();
   const deduped = [];
-  for (const target of rawTargets) {
+  for (const raw of rawTargets) {
+    const target = resolveTemporary(raw, temporary);
     if (!isUsableTarget(target)) continue;
     if (!seen.has(target)) {
       seen.add(target);
@@ -30310,7 +30773,7 @@ function reviewCommandDenial(command) {
   return void 0;
 }
 function insideTemp(path4) {
-  return [tmpdir4(), "/tmp", "/var/tmp"].some((dir) => {
+  return [tmpdir5(), "/tmp", "/var/tmp"].some((dir) => {
     const rel = relative11(dir, path4);
     return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep14}`) && !isAbsolute13(rel);
   });
@@ -31496,14 +31959,14 @@ function tokenizeCode(source, ext, isPattern = false) {
     if (!lifetime && (ch === '"' || ch === "'" || ch === "`")) {
       const quote = ch;
       const start = i;
-      const oneLine = ch !== "`" && ext !== ".rs";
+      const oneLine2 = ch !== "`" && ext !== ".rs";
       i += 1;
       while (i < n) {
         if (source[i] === "\\") {
           i += 2;
           continue;
         }
-        if (oneLine && source[i] === "\n") break;
+        if (oneLine2 && source[i] === "\n") break;
         if (source[i] === quote) {
           i += 1;
           break;
@@ -34003,11 +34466,11 @@ var en = {
   planTasks: (done, total) => `${done}/${total} tasks`,
   slugRequired: (action) => `'slug' is required for the action '${action}'.`,
   paramRequired: (name, action) => `'${name}' is required for ${action}.`,
-  planExists: (slug, done, total) => `Deepwork plan '${slug}' already exists in .pantheon/deepwork/${slug}/plan.json (${done}/${total} tasks done). Use 'status' to inspect it, or pass force=true to overwrite it.`,
-  planCreated: (title, slug) => `Deepwork plan '${title}' created in \`.pantheon/deepwork/${slug}/\``,
+  planExists: (slug2, done, total) => `Deepwork plan '${slug2}' already exists in .pantheon/deepwork/${slug2}/plan.json (${done}/${total} tasks done). Use 'status' to inspect it, or pass force=true to overwrite it.`,
+  planCreated: (title, slug2) => `Deepwork plan '${title}' created in \`.pantheon/deepwork/${slug2}/\``,
   todoSync: "**TUI todo sync:** mirror the tasks by calling `todowrite` with:",
   approvalQuestion: "Approval question (Gate 1):",
-  planMissing: (slug) => `Deepwork plan '${slug}' not found.`,
+  planMissing: (slug2) => `Deepwork plan '${slug2}' not found.`,
   taskUpdated: (task, state) => `Task **[${task}]** is now \`${state}\`.`,
   taskCovers: (task, goals) => `Task **[${task}]** covers ${goals}.`,
   tasksAdded: (tasks) => `Added to the plan: ${tasks}.`,
@@ -34076,11 +34539,11 @@ var pt = {
   planTasks: (done, total) => `${done}/${total} tarefas`,
   slugRequired: (action) => `O par\xE2metro 'slug' \xE9 obrigat\xF3rio para a a\xE7\xE3o '${action}'.`,
   paramRequired: (name, action) => `Par\xE2metro '${name}' obrigat\xF3rio para ${action}.`,
-  planExists: (slug, done, total) => `Plano de Deepwork '${slug}' j\xE1 existe em .pantheon/deepwork/${slug}/plan.json (${done}/${total} tarefas conclu\xEDdas). Use 'status' para inspecionar ou passe force=true explicitamente para sobrescrever.`,
-  planCreated: (title, slug) => `Plano de Deepwork '${title}' inicializado com sucesso em \`.pantheon/deepwork/${slug}/\``,
+  planExists: (slug2, done, total) => `Plano de Deepwork '${slug2}' j\xE1 existe em .pantheon/deepwork/${slug2}/plan.json (${done}/${total} tarefas conclu\xEDdas). Use 'status' para inspecionar ou passe force=true explicitamente para sobrescrever.`,
+  planCreated: (title, slug2) => `Plano de Deepwork '${title}' inicializado com sucesso em \`.pantheon/deepwork/${slug2}/\``,
   todoSync: "**TUI Todo Sync:** Espelhe as tarefas chamando `todowrite` com:",
   approvalQuestion: "Pergunta de Aprova\xE7\xE3o Nativa (Gate 1):",
-  planMissing: (slug) => `Plano de Deepwork '${slug}' n\xE3o encontrado.`,
+  planMissing: (slug2) => `Plano de Deepwork '${slug2}' n\xE3o encontrado.`,
   taskUpdated: (task, state) => `Tarefa **[${task}]** atualizada para \`${state}\`.`,
   taskCovers: (task, goals) => `Tarefa **[${task}]** cobre ${goals}.`,
   tasksAdded: (tasks) => `Inclu\xEDdas no plano: ${tasks}.`,
@@ -34389,23 +34852,23 @@ var DeepworkPlanSchema = z2.object({
 function deepworkRootDir(cwd = process.cwd()) {
   return join47(cwd, ".pantheon", "deepwork");
 }
-function deepworkPlanDir(cwd = process.cwd(), slug) {
-  const safeSlug = String(slug ?? "").trim();
+function deepworkPlanDir(cwd = process.cwd(), slug2) {
+  const safeSlug = String(slug2 ?? "").trim();
   if (!safeSlug || safeSlug === "." || safeSlug === ".." || safeSlug.includes("..") || safeSlug.includes("/") || safeSlug.includes("\\")) {
     throw new Error(
-      `Invalid deepwork plan slug "${slug}": path traversal or separator characters are not allowed`
+      `Invalid deepwork plan slug "${slug2}": path traversal or separator characters are not allowed`
     );
   }
   return join47(deepworkRootDir(cwd), safeSlug);
 }
-function deepworkPlanJsonPath(cwd = process.cwd(), slug) {
-  return join47(deepworkPlanDir(cwd, slug), "plan.json");
+function deepworkPlanJsonPath(cwd = process.cwd(), slug2) {
+  return join47(deepworkPlanDir(cwd, slug2), "plan.json");
 }
-function deepworkPlanMdPath(cwd = process.cwd(), slug) {
-  return join47(deepworkPlanDir(cwd, slug), "PLAN.md");
+function deepworkPlanMdPath(cwd = process.cwd(), slug2) {
+  return join47(deepworkPlanDir(cwd, slug2), "PLAN.md");
 }
-function deepworkJournalPath(cwd = process.cwd(), slug) {
-  return join47(deepworkPlanDir(cwd, slug), "journal.ndjson");
+function deepworkJournalPath(cwd = process.cwd(), slug2) {
+  return join47(deepworkPlanDir(cwd, slug2), "journal.ndjson");
 }
 function computeTaskReadiness(plan) {
   const doneIds = new Set(plan.tasks.filter((t) => t.state === "done").map((t) => t.id));
@@ -34439,8 +34902,8 @@ function inferAcceptanceKind(check) {
 function normalizePlanData(data, fallbackSlug = "plan", language = "en") {
   const texts = planTexts(language);
   const obj2 = data && typeof data === "object" ? data : {};
-  const slug = String(obj2.plan_id ?? obj2.slug ?? fallbackSlug).trim() || fallbackSlug;
-  const title = String(obj2.title ?? slug).trim() || slug;
+  const slug2 = String(obj2.plan_id ?? obj2.slug ?? fallbackSlug).trim() || fallbackSlug;
+  const title = String(obj2.title ?? slug2).trim() || slug2;
   const intent = String(obj2.intent ?? "").trim() || texts.defaultIntent;
   const done_when = Array.isArray(obj2.done_when) ? obj2.done_when.map((s) => String(s).trim()).filter(Boolean) : [];
   const rawDecisions = Array.isArray(obj2.decisions_needed) ? obj2.decisions_needed : Array.isArray(obj2.decisions) ? obj2.decisions : [];
@@ -34562,7 +35025,7 @@ function normalizePlanData(data, fallbackSlug = "plan", language = "en") {
     ...rawMeta.goals_need_tasks === true ? { goals_need_tasks: true } : {}
   };
   return computeTaskReadiness({
-    plan_id: slug,
+    plan_id: slug2,
     title,
     intent,
     done_when,
@@ -34573,8 +35036,8 @@ function normalizePlanData(data, fallbackSlug = "plan", language = "en") {
     metadata
   });
 }
-async function readPlan(cwd = process.cwd(), slug) {
-  const path4 = deepworkPlanJsonPath(cwd, slug);
+async function readPlan(cwd = process.cwd(), slug2) {
+  const path4 = deepworkPlanJsonPath(cwd, slug2);
   let raw;
   try {
     raw = await readFile5(path4, "utf8");
@@ -34588,14 +35051,14 @@ async function readPlan(cwd = process.cwd(), slug) {
   try {
     parsed = JSON.parse(raw);
   } catch (err) {
-    throw new Error(`Plan '${slug}' in ${path4} is not valid JSON: ${err.message}`);
+    throw new Error(`Plan '${slug2}' in ${path4} is not valid JSON: ${err.message}`);
   }
   const result = DeepworkPlanSchema.safeParse(parsed);
   if (result.success) {
     return result.data;
   }
   try {
-    const normalized = normalizePlanData(parsed, slug);
+    const normalized = normalizePlanData(parsed, slug2);
     const repairedResult = DeepworkPlanSchema.safeParse(normalized);
     if (repairedResult.success) {
       return repairedResult.data;
@@ -34603,11 +35066,11 @@ async function readPlan(cwd = process.cwd(), slug) {
   } catch {
   }
   const issues = result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join(", ");
-  throw new Error(`Plan '${slug}' in ${path4} does not match the plan schema: ${issues}`);
+  throw new Error(`Plan '${slug2}' in ${path4} does not match the plan schema: ${issues}`);
 }
 var planLocks = /* @__PURE__ */ new Map();
-async function withPlanLock(cwd, slug, fn) {
-  const key = `${cwd}::${slug}`;
+async function withPlanLock(cwd, slug2, fn) {
+  const key = `${cwd}::${slug2}`;
   const prev = planLocks.get(key) ?? Promise.resolve();
   let resolveCurrent;
   const current = new Promise((resolve35) => {
@@ -34647,10 +35110,10 @@ async function writePlan(cwd = process.cwd(), plan, language = userLanguage()) {
   await writeFile(mdTmp, mdContent, "utf8");
   await rename(mdTmp, mdPath);
 }
-async function appendJournal(cwd = process.cwd(), slug, event) {
-  const dir = deepworkPlanDir(cwd, slug);
+async function appendJournal(cwd = process.cwd(), slug2, event) {
+  const dir = deepworkPlanDir(cwd, slug2);
   await mkdir4(dir, { recursive: true });
-  const journalPath = deepworkJournalPath(cwd, slug);
+  const journalPath = deepworkJournalPath(cwd, slug2);
   const line = `${JSON.stringify(event)}
 `;
   await appendFile4(journalPath, line, "utf8");
@@ -34682,12 +35145,12 @@ function evaluateTaskLaunchGuard(plan, taskId) {
   }
   return { ok: reasons.length === 0, reasons };
 }
-async function addPlanTasks(cwd, slug, tasks, language = "en") {
-  return withPlanLock(cwd, slug, async () => {
-    const plan = await readPlan(cwd, slug);
-    if (!plan) throw new Error(`Deepwork plan "${slug}" not found`);
+async function addPlanTasks(cwd, slug2, tasks, language = "en") {
+  return withPlanLock(cwd, slug2, async () => {
+    const plan = await readPlan(cwd, slug2);
+    if (!plan) throw new Error(`Deepwork plan "${slug2}" not found`);
     const taken = new Set(plan.tasks.map((task) => task.id));
-    const fresh = normalizePlanData({ done_when: plan.done_when, tasks }, slug).tasks.map(
+    const fresh = normalizePlanData({ done_when: plan.done_when, tasks }, slug2).tasks.map(
       (task) => ({
         ...task,
         state: "pending"
@@ -34700,31 +35163,31 @@ async function addPlanTasks(cwd, slug, tasks, language = "en") {
         while (taken.has(`T${String(next2).padStart(2, "0")}`)) next2++;
         task.id = `T${String(next2).padStart(2, "0")}`;
       }
-      if (taken.has(task.id)) throw new Error(`Task "${task.id}" already exists in plan "${slug}"`);
+      if (taken.has(task.id)) throw new Error(`Task "${task.id}" already exists in plan "${slug2}"`);
       taken.add(task.id);
     }
     const added = fresh.map((task) => task.id);
     await writePlan(cwd, { ...plan, tasks: [...plan.tasks, ...fresh] }, language);
-    await appendJournal(cwd, slug, {
+    await appendJournal(cwd, slug2, {
       type: "tasks_added",
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       payload: { tasks: added }
     });
-    const next = await readPlan(cwd, slug);
-    if (!next) throw new Error(`Deepwork plan "${slug}" not found`);
+    const next = await readPlan(cwd, slug2);
+    if (!next) throw new Error(`Deepwork plan "${slug2}" not found`);
     return { plan: next, added };
   });
 }
-async function updateTaskState(cwd = process.cwd(), slug, taskId, state, result, options = {}) {
-  return withPlanLock(cwd, slug, async () => {
-    const plan = await readPlan(cwd, slug);
+async function updateTaskState(cwd = process.cwd(), slug2, taskId, state, result, options = {}) {
+  return withPlanLock(cwd, slug2, async () => {
+    const plan = await readPlan(cwd, slug2);
     if (!plan) {
-      throw new Error(`Deepwork plan "${slug}" not found`);
+      throw new Error(`Deepwork plan "${slug2}" not found`);
     }
     const taskIndex = plan.tasks.findIndex((t) => t.id === taskId);
     const existingTask = plan.tasks[taskIndex];
     if (taskIndex === -1 || !existingTask) {
-      throw new Error(`Task "${taskId}" not found in plan "${slug}"`);
+      throw new Error(`Task "${taskId}" not found in plan "${slug2}"`);
     }
     if (state === "in_progress" && existingTask.state !== "in_progress" && existingTask.state !== "done") {
       const guard = evaluateTaskLaunchGuard(plan, taskId);
@@ -34761,25 +35224,25 @@ async function updateTaskState(cwd = process.cwd(), slug, taskId, state, result,
     updatedTasks[taskIndex] = updatedTask;
     const nextPlan = { ...plan, tasks: updatedTasks };
     await writePlan(cwd, nextPlan, options.language);
-    await appendJournal(cwd, slug, {
+    await appendJournal(cwd, slug2, {
       type: state === void 0 ? "goals_covered" : "task_state_changed",
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       payload: { taskId, state, result, ...covers === void 0 ? {} : { covers } }
     });
-    return await readPlan(cwd, slug) ?? nextPlan;
+    return await readPlan(cwd, slug2) ?? nextPlan;
   });
 }
 var deepworkReflexController = new ThemisReflexController({ maxRetries: 2 });
-async function verifyTaskAcceptance(cwd = process.cwd(), slug, taskId, checkIndex, verified, proof, options = {}) {
-  return withPlanLock(cwd, slug, async () => {
-    const plan = await readPlan(cwd, slug);
+async function verifyTaskAcceptance(cwd = process.cwd(), slug2, taskId, checkIndex, verified, proof, options = {}) {
+  return withPlanLock(cwd, slug2, async () => {
+    const plan = await readPlan(cwd, slug2);
     if (!plan) {
-      throw new Error(`Deepwork plan "${slug}" not found`);
+      throw new Error(`Deepwork plan "${slug2}" not found`);
     }
     const taskIndex = plan.tasks.findIndex((t) => t.id === taskId);
     const task = plan.tasks[taskIndex];
     if (taskIndex === -1 || !task) {
-      throw new Error(`Task "${taskId}" not found in plan "${slug}"`);
+      throw new Error(`Task "${taskId}" not found in plan "${slug2}"`);
     }
     const currentAcc = task.acceptance[checkIndex];
     if (!currentAcc) {
@@ -34804,7 +35267,7 @@ async function verifyTaskAcceptance(cwd = process.cwd(), slug, taskId, checkInde
     updatedTasks[taskIndex] = verifiedTask;
     const nextPlan = { ...plan, tasks: updatedTasks };
     await writePlan(cwd, nextPlan, options.language);
-    const taskKey = `${slug}:${taskId}`;
+    const taskKey = `${slug2}:${taskId}`;
     const agentId = task.agent ?? "specialist";
     let receiptId;
     let reflexAction;
@@ -34815,7 +35278,7 @@ async function verifyTaskAcceptance(cwd = process.cwd(), slug, taskId, checkInde
           taskID: taskKey,
           agent: agentId,
           files: [
-            { path: `${slug}/${taskId}#${checkIndex}`, content: resolvedProof ?? "verified" }
+            { path: `${slug2}/${taskId}#${checkIndex}`, content: resolvedProof ?? "verified" }
           ],
           testSlice: {
             command: evidence?.command ?? currentAcc.check,
@@ -34827,7 +35290,7 @@ async function verifyTaskAcceptance(cwd = process.cwd(), slug, taskId, checkInde
       } else {
         const decision = deepworkReflexController.evaluate(taskKey, agentId, [
           {
-            file: `${slug}/${taskId}`,
+            file: `${slug2}/${taskId}`,
             error: resolvedProof ?? `Acceptance check #${checkIndex} failed: ${currentAcc.check}`
           }
         ]);
@@ -34835,7 +35298,7 @@ async function verifyTaskAcceptance(cwd = process.cwd(), slug, taskId, checkInde
       }
     } catch {
     }
-    await appendJournal(cwd, slug, {
+    await appendJournal(cwd, slug2, {
       type: "acceptance_verified",
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       payload: {
@@ -34849,19 +35312,19 @@ async function verifyTaskAcceptance(cwd = process.cwd(), slug, taskId, checkInde
         ...reflexAction ? { reflexAction } : {}
       }
     });
-    return await readPlan(cwd, slug) ?? nextPlan;
+    return await readPlan(cwd, slug2) ?? nextPlan;
   });
 }
-async function resolvePlanDecision(cwd = process.cwd(), slug, decisionId, chosen, language) {
-  return withPlanLock(cwd, slug, async () => {
-    const plan = await readPlan(cwd, slug);
+async function resolvePlanDecision(cwd = process.cwd(), slug2, decisionId, chosen, language) {
+  return withPlanLock(cwd, slug2, async () => {
+    const plan = await readPlan(cwd, slug2);
     if (!plan) {
-      throw new Error(`Deepwork plan "${slug}" not found`);
+      throw new Error(`Deepwork plan "${slug2}" not found`);
     }
     const decIndex = plan.decisions_needed.findIndex((d) => d.id === decisionId);
     const existingDec = plan.decisions_needed[decIndex];
     if (decIndex === -1 || !existingDec) {
-      throw new Error(`Decision "${decisionId}" not found in plan "${slug}"`);
+      throw new Error(`Decision "${decisionId}" not found in plan "${slug2}"`);
     }
     const updatedDecisions = [...plan.decisions_needed];
     updatedDecisions[decIndex] = {
@@ -34873,12 +35336,12 @@ async function resolvePlanDecision(cwd = process.cwd(), slug, decisionId, chosen
     };
     const nextPlan = { ...plan, decisions_needed: updatedDecisions };
     await writePlan(cwd, nextPlan, language);
-    await appendJournal(cwd, slug, {
+    await appendJournal(cwd, slug2, {
       type: "decision_resolved",
       timestamp: (/* @__PURE__ */ new Date()).toISOString(),
       payload: { decisionId, chosen }
     });
-    return await readPlan(cwd, slug) ?? nextPlan;
+    return await readPlan(cwd, slug2) ?? nextPlan;
   });
 }
 async function listPlans(cwd = process.cwd()) {
@@ -35065,14 +35528,14 @@ function createDeepworkTool(cwd = process.cwd(), languageOf = userLanguage) {
           title: "Deepwork: List"
         };
       }
-      const slug = parsed.slug?.trim();
-      if (!slug) {
+      const slug2 = parsed.slug?.trim();
+      if (!slug2) {
         throw new Error(t.slugRequired(parsed.action));
       }
       if (parsed.action === "init") {
         const initialPlan = normalizePlanData(
           {
-            plan_id: slug,
+            plan_id: slug2,
             title: parsed.title,
             intent: parsed.intent,
             done_when: parsed.done_when,
@@ -35080,25 +35543,25 @@ function createDeepworkTool(cwd = process.cwd(), languageOf = userLanguage) {
             tasks: parsed.tasks,
             metadata: { goals_need_tasks: true }
           },
-          slug,
+          slug2,
           language
         );
         const reopened = initialPlan.tasks.filter(
           (task) => task.state === "done" && missingForDone(initialPlan, task).length > 0
         );
         for (const task of reopened) task.state = "pending";
-        await withPlanLock(effectiveCwd, slug, async () => {
-          const existingPlan = await readPlan(effectiveCwd, slug);
+        await withPlanLock(effectiveCwd, slug2, async () => {
+          const existingPlan = await readPlan(effectiveCwd, slug2);
           if (existingPlan && !parsed.force) {
             const doneCount = existingPlan.tasks.filter((task) => task.state === "done").length;
-            throw new Error(t.planExists(slug, doneCount, existingPlan.tasks.length));
+            throw new Error(t.planExists(slug2, doneCount, existingPlan.tasks.length));
           }
           await writePlan(effectiveCwd, initialPlan, language);
-          await appendJournal(effectiveCwd, slug, {
+          await appendJournal(effectiveCwd, slug2, {
             type: "plan_created",
             timestamp: (/* @__PURE__ */ new Date()).toISOString(),
             payload: {
-              slug,
+              slug: slug2,
               title: initialPlan.title,
               tasks_count: initialPlan.tasks.length,
               ...existingPlan ? { forced: true } : {}
@@ -35116,9 +35579,9 @@ function createDeepworkTool(cwd = process.cwd(), languageOf = userLanguage) {
         };
         return {
           output: [
-            `\u2705 ${t.planCreated(initialPlan.title, slug)}`,
-            `- \u{1F517} [${t.openPlan}](file://${deepworkPlanMdPath(effectiveCwd, slug)})`,
-            `- \u{1F517} [${t.openJson}](file://${deepworkPlanJsonPath(effectiveCwd, slug)})`,
+            `\u2705 ${t.planCreated(initialPlan.title, slug2)}`,
+            `- \u{1F517} [${t.openPlan}](file://${deepworkPlanMdPath(effectiveCwd, slug2)})`,
+            `- \u{1F517} [${t.openJson}](file://${deepworkPlanJsonPath(effectiveCwd, slug2)})`,
             ...goals.length > 0 ? [`\u26A0\uFE0F ${t.uncoveredAtStart(describeGoals(goals))}`] : [],
             ...reopened.length > 0 ? [`\u26A0\uFE0F ${t.reopened(reopened.map((task) => task.id).join(", "))}`] : [],
             "",
@@ -35132,26 +35595,26 @@ ${JSON.stringify(todoPayload, null, 2)}
             `**${t.approvalQuestion}**`,
             `\`${JSON.stringify(approvalQ)}\``
           ].join("\n"),
-          title: `Deepwork Init: ${slug}`
+          title: `Deepwork Init: ${slug2}`
         };
       }
-      const currentPlan = await readPlan(effectiveCwd, slug);
+      const currentPlan = await readPlan(effectiveCwd, slug2);
       if (!currentPlan) {
-        throw new Error(t.planMissing(slug));
+        throw new Error(t.planMissing(slug2));
       }
       if (parsed.action === "status") {
         const projection = generateChatProjection(currentPlan, effectiveCwd, language);
         const dag = generateMermaidDag(currentPlan, language);
         return {
           output: [projection, "", `#### ${t.dagHeading}`, dag].join("\n"),
-          title: `Deepwork Status: ${slug}`
+          title: `Deepwork Status: ${slug2}`
         };
       }
       if (parsed.action === "get_approval_question") {
         const q = buildApprovalQuestion(currentPlan, language);
         return {
           output: JSON.stringify(q, null, 2),
-          title: `Deepwork Approval Question: ${slug}`
+          title: `Deepwork Approval Question: ${slug2}`
         };
       }
       if (parsed.action === "update_task") {
@@ -35163,7 +35626,7 @@ ${JSON.stringify(todoPayload, null, 2)}
         }
         const updated = await updateTaskState(
           effectiveCwd,
-          slug,
+          slug2,
           parsed.taskId,
           parsed.state,
           resultMeta,
@@ -35187,7 +35650,7 @@ ${JSON.stringify(todoPayload, null, 2)}
         if (parsed.verified === void 0) throw required("verified");
         const updated = await verifyTaskAcceptance(
           effectiveCwd,
-          slug,
+          slug2,
           parsed.taskId,
           parsed.checkIndex,
           parsed.verified,
@@ -35213,7 +35676,7 @@ ${JSON.stringify(todoPayload, null, 2)}
       }
       if (parsed.action === "add_tasks") {
         if (!parsed.tasks || parsed.tasks.length === 0) throw required("tasks");
-        const { plan, added } = await addPlanTasks(effectiveCwd, slug, parsed.tasks, language);
+        const { plan, added } = await addPlanTasks(effectiveCwd, slug2, parsed.tasks, language);
         return {
           output: [
             t.tasksAdded(added.join(", ")),
@@ -35228,7 +35691,7 @@ ${JSON.stringify(todoPayload, null, 2)}
         if (!parsed.choice) throw required("choice");
         const updated = await resolvePlanDecision(
           effectiveCwd,
-          slug,
+          slug2,
           parsed.decisionId,
           parsed.choice,
           language
@@ -35393,7 +35856,7 @@ import { execFile as execFile12 } from "node:child_process";
 var MAX_LOGS = 5;
 var MAX_COMMENTS = 20;
 var MAX_COMMENT_CHARS = 600;
-var MAX_EXCERPT_CHARS = 1500;
+var MAX_EXCERPT_CHARS2 = 1500;
 var INSIDERS = /* @__PURE__ */ new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 var FAILED = /* @__PURE__ */ new Set([
   "failure",
@@ -35451,11 +35914,11 @@ function explainLog(log3) {
     (_, index) => keep.size > 0 ? keep.has(index) : index >= lines.length - 15
   );
   const text3 = [...new Set(picked)].join("\n");
-  if (text3.length <= MAX_EXCERPT_CHARS) return text3;
-  const head = Math.floor(MAX_EXCERPT_CHARS * 0.4);
+  if (text3.length <= MAX_EXCERPT_CHARS2) return text3;
+  const head = Math.floor(MAX_EXCERPT_CHARS2 * 0.4);
   return `${text3.slice(0, head)}
 [\u2026]
-${text3.slice(head - MAX_EXCERPT_CHARS)}`;
+${text3.slice(head - MAX_EXCERPT_CHARS2)}`;
 }
 function filesIn(text3) {
   const files = /* @__PURE__ */ new Set();
@@ -36926,6 +37389,57 @@ function createUncheckedChange() {
 }
 var uncheckedChange = createUncheckedChange();
 
+// src/pantheon/unfinished-turn.ts
+var MAX_SESSIONS3 = 512;
+var MAX_ANNOUNCEMENT_CHARS = 700;
+var ANNOUNCES = /^(?:(?:ok(?:ay)?|certo|perfeito|entendido|claro|combinado|great|sure|alright|understood|now|agora|vale|bien|ahora)\b[\s,.!:]*)*(?:(?:eu|i|yo)\s+)?(?:(?:vou|irei|vamos)\s+(?:agora\s+)?[a-zà-ú]+r\b|(?:i\s?['’]ll|will|i['’]m\s+going\s+to|am\s+going\s+to|let\s+me|let['’]s)\s+(?:now\s+)?[a-z]+|(?:voy|vamos)\s+a\s+(?:ahora\s+)?[a-zá-ú]+r\b)/i;
+var WAITS = /\?|\b(?:if you|once you|when you|after you|let me know|let me explain|waiting|wait for|your (?:ok|approval|confirmation)|not (?:able|possible)|can(?:'|’)?t|cannot|se (?:você|quiser|preferir|estiver)|quando você|assim que|depois que você|aguard\w+|esper\w+|confirm(?:e|ar|ação)|aprov\w+|autoriz\w+|não (?:consigo|posso|dá)|si (?:quieres|prefieres)|cuando (?:quieras|confirmes))/i;
+function announcesWork(text3) {
+  const plain = text3.replace(/[*_`#>]/g, "").trim();
+  return plain.length <= MAX_ANNOUNCEMENT_CHARS && ANNOUNCES.test(plain) && !WAITS.test(plain);
+}
+function lastAnswer(messages) {
+  if (!Array.isArray(messages)) return "";
+  for (const message of [...messages].reverse()) {
+    const { type, content } = message ?? {};
+    if (type === "user") return "";
+    if (type !== "assistant" || !Array.isArray(content)) continue;
+    return content.map(
+      (part) => part?.type === "text" && typeof part.text === "string" ? part.text : ""
+    ).join("\n").trim();
+  }
+  return "";
+}
+var NOTICE = [
+  "[Pantheon] NOT DONE YET",
+  "Your turn is ending on what you are about to do, and nothing was changed. After this answer nothing else runs.",
+  "If the user asked for that work, do it now and answer when it is done. If they only asked what you would do, repeat your answer."
+].join("\n");
+function createUnfinishedTurn() {
+  const open2 = /* @__PURE__ */ new Set();
+  return {
+    newRequest(sessionID) {
+      open2.delete(sessionID);
+      open2.add(sessionID);
+      if (open2.size > MAX_SESSIONS3) {
+        for (const oldest of open2) {
+          open2.delete(oldest);
+          break;
+        }
+      }
+    },
+    edited: (sessionID) => void open2.delete(sessionID),
+    async notice(sessionID, read) {
+      if (!open2.has(sessionID)) return void 0;
+      if (!announcesWork(lastAnswer(await read().catch(() => void 0)))) return void 0;
+      open2.delete(sessionID);
+      return NOTICE;
+    },
+    forget: (sessionID) => void open2.delete(sessionID)
+  };
+}
+var unfinishedTurn = createUnfinishedTurn();
+
 // src/pantheon/unsupported.mjs
 var UNSUPPORTED_FEATURE_SEED = Object.freeze([
   "legacy-hooks",
@@ -37749,6 +38263,19 @@ function buildV2JevRuntime(host) {
     // Sync-or-async host skill list; absent/throwing falls back to the
     // catalog-only preset inside the tool.
     listSkills: async () => skillList?.call(skillDomain),
+    record: ({ sessionID, label, provider, model, request, answers }) => {
+      if (activeHostWorkspaceDir === void 0) return;
+      getApprovalCheckpointStore().appendDecisionReceipt({
+        policyVersion: 1,
+        decision: `Jev, ${label}`,
+        provider,
+        model,
+        inputHash: computeActionHash(request),
+        verdict: answers,
+        effect: answers,
+        sessionID
+      });
+    },
     ...permissionAssert === void 0 ? {} : { permissionAssert }
   };
 }
@@ -37911,8 +38438,10 @@ function observeWorkerEvent(event) {
       for (const failover of modelFailovers) failover.forget(sessionID);
       forgetMission(sessionID);
       reviewDue.forget(sessionID);
+      lastMessageOf.delete(sessionID);
       briefContext.forget(sessionID);
       uncheckedChange.forget(sessionID);
+      unfinishedTurn.forget(sessionID);
       return;
     default:
       if (event.type.startsWith("session.")) touchWorkerSession(sessionID);
@@ -38047,6 +38576,8 @@ function createParentSessionLookup(session) {
     return answer;
   };
 }
+var lastMessageOf = /* @__PURE__ */ new Map();
+var DECISIONS_NOTE = "Decisions are on. For a small choice you would otherwise go back and forth on, ask `pantheon_jev_decide` one short question (yes or no, a pick or a rating): it answers in about a second. It is advice, and you decide. Not for what the user must choose or what a command can check. If it refuses, go on without it.";
 var ROOT_ONLY_TOOLS = ["subagent", "question"];
 var CHILD_DECISION_NOTE = "You run as a subagent and cannot ask the user. If a decision only the user can make blocks you, finish what does not depend on it and end your result with `decisions_needed:` \u2014 the question and 2-3 options, your pick first. The agent that called you asks the user.";
 function limitChildRequest(event, parentOf) {
@@ -38125,8 +38656,23 @@ async function registerV2SessionHooks(context, lifecycle) {
   }
   const prunerConfig = resolveContextPrunerConfig(context.options);
   reviewDue.setReviewer(resolveReviewer(context.options));
+  const jevRuntime = buildV2JevRuntime(host);
+  const reviewAdvisor = jevRuntime && createReviewAdvisor({
+    runtime: jevRuntime,
+    messageOf: (sessionID) => lastMessageOf.get(sessionID)
+  });
+  reviewDue.setAdvisor(
+    reviewAdvisor && (async (sessionID, files) => {
+      loadRuntimeOverrides();
+      return !gateDisabled("gate-jev-review-check") && await reviewAdvisor(sessionID, files);
+    })
+  );
   let registered = false;
   await registerModelFailover(context, sessionCtx, lifecycle);
+  const { model: hostModels } = host;
+  const sees = createModelSight(
+    typeof hostModels?.list === "function" ? () => hostModels.list?.() ?? Promise.resolve([]) : void 0
+  );
   try {
     const parentOf = createParentSessionLookup(sessionCtx);
     const contextReg = await sessionCtx.hook("context", (event) => {
@@ -38150,11 +38696,9 @@ async function registerV2SessionHooks(context, lifecycle) {
           if (!hasPolicyMarker(normalized)) {
             normalized.push({ type: "text", text: POLICY });
           }
-        }
-        try {
-          sanitizeVisionHistory({ messages: ctx.messages }, V2_VISION_HISTORY_TEXT);
-        } catch (error) {
-          logPruneFailureOnce(ctx.sessionID, "context", error);
+          if (jevRuntime && ctx.agent === "zeus" && decisionsAreOn()) {
+            normalized.push({ type: "text", text: DECISIONS_NOTE });
+          }
         }
         loadRuntimeOverrides();
         if (prunerConfig.enabled && !gateDisabled("gate-context-pruner")) {
@@ -38165,6 +38709,19 @@ async function registerV2SessionHooks(context, lifecycle) {
           } catch (error) {
             logPruneFailureOnce(ctx.sessionID, "context", error);
           }
+        }
+        if (hasImageParts(ctx.messages)) {
+          const { messages, model, sessionID } = ctx;
+          const hidden = sees(model).then((sight) => {
+            if (sight !== false) return;
+            try {
+              sanitizeVisionHistory({ messages }, V2_VISION_HISTORY_TEXT);
+            } catch (error) {
+              logPruneFailureOnce(sessionID, "context", error);
+            }
+          });
+          return Promise.all([hidden, limited]).then(() => {
+          });
         }
       } catch {
       }
@@ -38183,7 +38740,14 @@ async function registerV2SessionHooks(context, lifecycle) {
         if (typeof sessionID !== "string") return;
         const parentID = await parentOf(sessionID);
         const waiting = Array.isArray(background) && background.length > 0;
-        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : [uncheckedChange.notice(sessionID), await reviewDue.rootDone(sessionID)].filter(Boolean).join("\n\n") || void 0;
+        const text3 = parentID !== void 0 ? await reviewDue.workerDone(parentID) : waiting ? void 0 : [
+          uncheckedChange.notice(sessionID),
+          await unfinishedTurn.notice(
+            sessionID,
+            async () => await sessionCtx.context?.({ sessionID })
+          ),
+          await reviewDue.rootDone(sessionID)
+        ].filter(Boolean).join("\n\n") || void 0;
         if (text3 === void 0) return;
         await sessionCtx.synthetic?.({
           sessionID: parentID ?? sessionID,
@@ -38205,6 +38769,7 @@ async function registerV2SessionHooks(context, lifecycle) {
         if (typeof admission?.sessionID === "string") {
           reviewDue.newRequest(admission.sessionID);
           uncheckedChange.newRequest(admission.sessionID);
+          unfinishedTurn.newRequest(admission.sessionID);
           if (typeof admission.prompt?.text === "string") {
             briefContext.newRequest(admission.sessionID, admission.prompt.text);
           }
@@ -38218,9 +38783,13 @@ async function registerV2SessionHooks(context, lifecycle) {
             try {
               const lookup = sessionCtx.get?.call(sessionCtx, { sessionID });
               const session = lookup instanceof Promise ? await lookup : lookup;
-              const model = session?.model;
-              if (!model || typeof model.modelID !== "string") return false;
-              return modelAcceptsImages(model, model.providerID);
+              const info = session;
+              const model = sessionModel(info?.model ?? info?.data?.model);
+              if (model === void 0) return false;
+              return await sees(model) ?? modelAcceptsImages(
+                { providerID: model.providerID, modelID: model.id },
+                model.providerID
+              );
             } catch {
               return false;
             }
@@ -38408,7 +38977,9 @@ async function registerV2ToolHooks(context, subagentOrigins, lifecycle) {
       try {
         syncReadOnlySession(readOnlyRegistry, input.sessionID, agent);
         await v2EnforcementGuard(input, output);
-        if (normalizeDelegationAgent(agent) === "zeus" && (input.tool === "shell" || input.tool === "edit" || input.tool === "write" || input.tool === "hashline_edit" || input.tool === "ast_rewrite")) {
+        const { messageID } = event ?? {};
+        if (typeof messageID === "string") lastMessageOf.set(input.sessionID, messageID);
+        if (normalizeDelegationAgent(agent) === "zeus" && (input.tool === "shell" || input.tool === "edit" || input.tool === "write" || input.tool === "patch" || input.tool === "hashline_edit" || input.tool === "ast_rewrite")) {
           await reviewDue.ownChange(input.sessionID, activeHostWorkspaceDir ?? process.cwd()).catch(() => {
           });
         }
@@ -38616,6 +39187,9 @@ async function registerV2ToolHooks(context, subagentOrigins, lifecycle) {
         observeShellResult(event);
         const work = event ?? {};
         if (typeof afterSession === "string" && work.status === "completed") {
+          if (["edit", "write", "patch", "hashline_edit", "subagent"].includes(String(work.tool))) {
+            unfinishedTurn.edited(afterSession);
+          }
           if (work.tool === "shell") uncheckedChange.ran(afterSession);
           else if (normalizeDelegationAgent(work.agent) === "zeus" && (work.tool === "edit" || work.tool === "write" || work.tool === "hashline_edit")) {
             const target = work.input?.path ?? work.input?.filePath;

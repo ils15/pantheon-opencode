@@ -55,6 +55,12 @@ This change touches what a mistake would damage:
 Toda mudança em src/auth/ precisa de revisão da @themis antes de ser dada como pronta.
 ```
 
+## Um segundo olhar em toda mudança
+
+Essas regras olham nomes e palavras. Um preço errado ou uma nova tentativa descuidada passa por elas. Se você ligar o [modelo de decisão](../screens/settings.md#ligar-o-modelo-de-decisão), o Pantheon faz a ele uma pergunta antes de cada resposta: esta mudança precisa de revisão? Um sim claro traz o mesmo aviso.
+
+Vão para o provedor que você escolheu os nomes dos arquivos mudados e as linhas mudadas, sem o que parece segredo. O custo sai do seu limite de gasto. Para ficar com o modelo e desligar só isto, use **Checagem de revisão do Jev** em `/pantheon-settings`.
+
 ## Escolha quem revisa
 
 Quem revisa é `@themis`. Para gastar um pouco menos, `@zeus` pode reler ele mesmo a mudança de risco, com uma lista do que procurar. No `opencode.jsonc`:

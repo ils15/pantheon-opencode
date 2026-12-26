@@ -66,8 +66,9 @@ const NATIVE_PROMPTS = {
   'pt-BR': 'Descreva fielmente esta imagem em detalhes (texto visível, cores, layout, objetos).',
 } as const
 const REMOVED_IMAGE_TEXTS = {
-  en: 'Image removed from the history before sending it to a text-only provider.',
-  'pt-BR': 'Imagem removida do histórico antes do envio ao provedor textual.',
+  en: 'This model does not see images, so this one was left out. If you need what it shows, call vision_describe({ path, prompt }) once with everything you want to know.',
+  'pt-BR':
+    'Este modelo não vê imagens, então esta ficou de fora. Se precisar do que ela mostra, chame vision_describe({ path, prompt }) uma vez, com tudo o que quer saber.',
 } as const
 /**
  * Base timeout for the native vision gateway call (small/unknown payloads).
@@ -247,13 +248,13 @@ export function nativeVisionFailureMessage(
 ): string {
   if (failure?.reason === 'timeout') {
     const budget = failure.timeoutMs ? ` after ${Math.round(failure.timeoutMs / 1000)}s` : ''
-    return `the multimodal model request timed out${budget}: the image-description budget elapsed before a response — retry, or raise the timeout budget`
+    return `the multimodal model request timed out${budget}: go on without this picture and check what you can by measuring; say in the answer what nobody looked at`
   }
   if (failure?.reason === 'cancelled') {
     return 'the multimodal model request was cancelled before it completed'
   }
   if (failure?.reason === 'network') {
-    return 'the multimodal model request failed (network error): the connection was dropped before the description completed — retry the describe'
+    return 'the multimodal model request failed (network error): the connection was dropped before the description completed — try once more, then go on without it'
   }
   const status = failure?.reason === 'http' ? failure.status : undefined
   if (status === 400) {
@@ -1219,6 +1220,16 @@ function syntheticHistoryPart(message: VisionHistoryMessage, text: string): Text
  * host when it later calls methods on what should still be its own objects.
  */
 type SanitizeResult = { value: unknown; changed: boolean }
+
+/** Whether a request carries a picture, looked for as deep as {@link sanitizeVisionHistory} does. */
+export function hasImageParts(value: unknown): boolean {
+  if (Array.isArray(value)) return value.some(hasImageParts)
+  if (value === null || typeof value !== 'object') return false
+  const { type, mime } = value as { type?: unknown; mime?: unknown }
+  if (type === 'image_url' || type === 'image') return true
+  if (type === 'file' && typeof mime === 'string' && /^image\//i.test(mime)) return true
+  return Object.values(value).some(hasImageParts)
+}
 
 /**
  * Remove image-bearing parts before a provider serializer can turn them into

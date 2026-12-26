@@ -13,20 +13,45 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.13.1] - 2026-12-26
+
+### 🆕 What's New
+- **Pictures reach the model** — a model that sees now looks at images itself; before, every picture was hidden from it
+- **Jev works by itself** — with decisions on, it looks at each finished change and asks for a review when it sees a risk
+- **Jev understands you** — plain questions are accepted, every refusal says what to do, and a failed call costs nothing
+- **A promise is not an answer** — a turn that stops at "I will do it" is told once to do it
+- **Fewer false alarms** — harmless commands of `@themis` run, and a commit no longer asks for a second review
+
 ### Added
+- **decisions** — a change that no fixed rule flags gets one question before the answer; a yes above 65% brings `REVIEW DUE`
+- **decisions** — for that question, the names of the changed files and the changed lines go to the provider you picked, without what looks like a secret
+- **config** — `gate-jev-review-check` in the settings and in `overrides.json` turns only that check off
+- **agents** — `@zeus` is told when decisions are on, and the cockpit lists each answer of the decision model
 - **docs** — four wiki pages: real jobs and what came out, notices and refusals, what leaves your computer, and frequent questions
 - **docs** — a gallery of six everyday jobs made from zero by Pantheon and by one agent alone, with what failed
 - **bench** — `--set everyday` runs those six jobs and checks each result by using it
 
 ### Changed
+- **agents** — a page, a logo or a picture is saved in its final place first and improved after, with at most two rounds of looking
+- **decisions** — a question waits at most 15 seconds for its answer
+- **docs** — the bakery page says what the test led us to fix
 - **docs** — the wiki's home page shows one request from start to end, the test with a real model and what the review missed
 - **docs** — the first guides show what each command answers, and the example program speaks English
 
 ### Fixed
+- **vision** — images were removed from the conversation for every model; now only for one the catalog says cannot see them, with a line on how to have them described
+- **vision** — `vision_describe` accepts `image_path` and `image`, the names agents try first
+- **agents** — a turn that only announces the work, with no file changed, no longer ends there
+- **review** — staging, unstaging or committing reviewed work asked for a second review
+- **permissions** — text inside a here-document (`=>`) and files in a `mktemp` folder were taken for writes to the project and denied to `@themis` and to workers with owned files
+- **decisions** — a call the provider refused held US$ 0.10 until the end of the month; about 50 of them blocked the model
+- **decisions** — a question without `schemaVersion`, with options as plain text or with a file path was refused, and the reason did not reach the agent
+- **decisions** — the settings were refused on a default Ubuntu home (group-writable) and when the file was readable by others
+- **decisions** — the spending record could not open on Windows; not tested on a real Windows yet
+- **settings** — keys saved by OpenCode 2.x showed as `MISSING`
 - **docs** — the wiki's home page lists its pages again, says what `@zeus` does in 2.13, and an empty page now stops the build
 - **docs** — the last check of the first guide passed even without the change; it now fails before and passes after
 - **docs** — the link check accepts headings with accents
-
 ## [v2.13.0] - 2026-12-26
 
 ### 🆕 What's New

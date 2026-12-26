@@ -701,6 +701,14 @@ const SETTINGS_BEHAVIORS = Object.freeze([
 		description: "Prunes repeated tool output before summarization.",
 		titlePt: "Poda de contexto",
 		descriptionPt: "Remove saídas repetidas de ferramentas antes da sumarização."
+	},
+	{
+		id: "gate-jev-review-check",
+		kind: "runtime",
+		title: "Jev review check",
+		description: "With decisions on, Jev reads the changed lines and may ask for a review.",
+		titlePt: "Checagem de revisão do Jev",
+		descriptionPt: "Com as decisões ligadas, o Jev lê as linhas mudadas e pode pedir revisão."
 	}
 ]);
 new Set(SETTINGS_BEHAVIORS.map((b) => b.id));
@@ -11003,6 +11011,35 @@ const DECISION_SERVICE_NAMES = Object.freeze({
 	"opencode-go-jev": "OpenCode Go",
 	"opencode-console-jev": "OpenCode"
 });
+/** The host's provider auth store (`opencode auth login` writes here). */
+function decisionAuthStorePath(env = process.env) {
+	const xdgData = env.XDG_DATA_HOME;
+	const home = env.HOME ?? "";
+	const root = xdgData ?? join(home, ".local", "share");
+	return join(root, "opencode", "auth.json");
+}
+/**
+* Provider ids the user signed in to, by existence only: the keys themselves
+* are never read. OpenCode 2.x keeps them in a table of `opencode.db`; older
+* versions and other tools leave them in `auth.json`.
+*/
+function readAuthProviders(env = process.env) {
+	const names = /* @__PURE__ */ new Set();
+	const file = decisionAuthStorePath(env);
+	try {
+		for (const key of Object.keys(JSON.parse(readFileSync(file, "utf8")))) names.add(key);
+	} catch {}
+	let db;
+	try {
+		const { DatabaseSync } = (typeof __require === "function" ? __require : createRequire(import.meta.url))("node:sqlite");
+		db = new DatabaseSync(join(dirname(file), "opencode.db"), { readOnly: true });
+		const rows = db.prepare("SELECT DISTINCT integration_id AS id FROM credential WHERE active = 1").all();
+		for (const { id } of rows) if (typeof id === "string") names.add(id);
+	} catch {} finally {
+		db?.close();
+	}
+	return names;
+}
 /** Provider ids as they appear in the host auth store / config providers. */
 const PROVIDER_AUTH_NAMES = Object.freeze({
 	"openrouter-jev": Object.freeze(["openrouter"]),
@@ -11030,7 +11067,7 @@ function buildDecisionTab(read, env = process.env, authProviders = /* @__PURE__ 
 	const service = DECISION_SERVICE_NAMES[value.slice(0, Math.max(0, value.indexOf("/")))];
 	const cycle = ["off", ...DECISION_TARGET_CYCLE];
 	if (!cycle.includes(value)) cycle.splice(1, 0, value);
-	const note = corrupt ? isPt ? "arquivo inválido, por isso está desligado · escolha um modelo para refazer" : "invalid file, so it stays off · pick a model to write it again" : value === "off" ? isPt ? "escolha um modelo para ligar · o limite de gasto fica em Autonomia" : "pick a model to turn it on · the spending limit is in Autonomy" : isPt ? `envia a pergunta para ${service ?? "o serviço escolhido"} · respeita o limite de gasto` : `sends the question to ${service ?? "the chosen service"} · stays within your spending limit`;
+	const note = corrupt ? isPt ? "arquivo inválido, por isso está desligado · escolha um modelo para refazer" : "invalid file, so it stays off · pick a model to write it again" : value === "off" ? isPt ? "escolha um modelo para ligar · o limite de gasto fica em Autonomia" : "pick a model to turn it on · the spending limit is in Autonomy" : isPt ? `envia a pergunta, ou as linhas mudadas, para ${service ?? "o serviço escolhido"} · respeita o limite de gasto` : `sends the question, or the changed lines, to ${service ?? "the chosen service"} · stays within your spending limit`;
 	return {
 		id: "decision",
 		title: isPt ? "Decisão" : "Decision",
@@ -13212,7 +13249,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.13.0";
+	return "2.13.1";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -13342,25 +13379,15 @@ function userOpenCodeConfigPath() {
 	const xdgConfig = process.env.XDG_CONFIG_HOME ?? join(process.env.HOME ?? "", ".config");
 	return join(xdgConfig, "opencode", "opencode.json");
 }
-function decisionAuthStorePath() {
-	const xdgData = process.env.XDG_DATA_HOME ?? join(process.env.HOME ?? "", ".local", "share");
-	return join(xdgData, "opencode", "auth.json");
-}
-/** Provider ids registered in the host auth store (existence only — never values). */
-function readAuthProviders() {
-	const names = /* @__PURE__ */ new Set();
-	try {
-		const parsed = JSON.parse(readFileSync(decisionAuthStorePath(), "utf8"));
-		for (const key of Object.keys(parsed)) names.add(key);
-	} catch {}
-	return names;
-}
-/** Provider ids present in opencode.json `providers` (the config copy the host reads). */
+/** Provider ids present in opencode.json, under `providers` or `provider`. */
 function readConfigProviders() {
 	const names = /* @__PURE__ */ new Set();
 	try {
 		const parsed = JSON.parse(readFileSync(userOpenCodeConfigPath(), "utf8"));
-		for (const key of Object.keys(parsed?.providers ?? {})) names.add(key);
+		for (const key of Object.keys({
+			...parsed?.provider,
+			...parsed?.providers
+		})) names.add(key);
 	} catch {}
 	return names;
 }
@@ -13395,7 +13422,7 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.13.0";
+	return "2.13.1";
 }
 const NAME_WIDTH = 24;
 const VALUE_WIDTH = 32;
@@ -19634,7 +19661,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.13.0";
+	const currentVersion = "2.13.1";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -20388,7 +20415,7 @@ function Sidebar(props) {
 			setProp(_el$, "paddingLeft", 1);
 			setProp(_el$, "paddingRight", 1);
 			setProp(_el$2, "attributes", 1);
-			insert(_el$2, `Pantheon v2.13.0`);
+			insert(_el$2, `Pantheon v2.13.1`);
 			insert(_el$3, (() => {
 				var _c$ = memo(() => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR");
 				return () => _c$() ? `Erro no painel: ${err?.message ?? "desconhecido"}` : `Panel error: ${err?.message ?? "unknown"}`;
@@ -20456,7 +20483,7 @@ function SidebarInner(props) {
 	const ui = createCockpitPalette(context);
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const has = (key) => model.blocks().some((entry) => entry.key === key);
-	const availableUpdate = useAvailableUpdate("2.13.0");
+	const availableUpdate = useAvailableUpdate("2.13.1");
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const compact = createCompactAction(context, model.activeSessionID, isPt);
@@ -20509,9 +20536,9 @@ function SidebarInner(props) {
 	return createComponent(SidebarView, {
 		ui,
 		isPt,
-		version: () => tuiPrefs().sidebar.header.version ? "2.13.0" : null,
+		version: () => tuiPrefs().sidebar.header.version ? "2.13.1" : null,
 		preset: () => tuiPrefs().sidebar.header.preset ? presetHeaderLine(model.preset().name ?? "", model.provider()).replace(`▸ `, "") : null,
-		update: () => formatSidebarUpdateBadge("2.13.0", availableUpdate(), isPt(), 28, ui.noColor()),
+		update: () => formatSidebarUpdateBadge("2.13.1", availableUpdate(), isPt(), 28, ui.noColor()),
 		placeholder: () => sidebarPlaceholder(props.sessionID ?? model.activeSessionID()) === null ? null : isPt() ? "Esperando a conversa…" : SIDEBAR_WAITING_LABEL,
 		get pinned() {
 			return model.isPinned;
@@ -20900,7 +20927,7 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.13.0");
+	const availableUpdate = useAvailableUpdate("2.13.1");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -20920,7 +20947,7 @@ function HomeStatus(props) {
 		return olympus();
 	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.13.0", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.13.1", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -20947,7 +20974,7 @@ function HomeStatus(props) {
 			}));
 			setProp(_el$24, "attributes", 1);
 			insert(_el$24, () => formatStatusGlyph("◈ ", noColor));
-			insert(_el$25, () => `Pantheon v2.13.0${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
+			insert(_el$25, () => `Pantheon v2.13.1${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
 			insert(_el$22, createComponent(Show, {
 				get when() {
 					return updateBadge();
@@ -21112,7 +21139,7 @@ function PromptFooter(props) {
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.13.0";
+		const currentVer = "2.13.1";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {
