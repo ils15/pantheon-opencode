@@ -18,7 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### 🆕 What's New
 - **Pictures reach the model** — a model that sees now looks at images itself; before, every picture was hidden from it
 - **The decision model works by itself** — turned on, it looks at each finished change and asks for a review when it sees a risk
-- **Any decision model** — Jev, Gemini Decision or GPT-6 Luna: same questions, same limits; plain questions are accepted and a failed call costs nothing
+- **Any decision model** — Jev, Gemini Decision or GPT-6 Luna work the same way; plain questions are accepted and a failed call costs nothing
 - **A promise is not an answer** — a turn that stops at "I will do it" is told once to do it
 - **Fewer false alarms** — harmless commands of `@themis` run, and a commit no longer asks for a second review
 

@@ -4,6 +4,7 @@
 
 - **Pictures reach the model.** A model that sees images now looks at them itself. Before, Pantheon hid them, and drawings and pages took far longer or never came.
 - **The decision model works for you.** Turned on, it looks at [every finished change](../guides/review.md#a-second-look-at-every-change) and asks for a review when it sees a risk. Before, nothing called it.
+- **Any decision model.** Jev, Gemini Decision and GPT-6 Luna work the same way, and [we compared five](../reference/native-decisions.md#what-we-measured). The screens say "decision assistant".
 - **It understands plain questions.** And when it cannot answer, it says why and does not use up your limit.
 - **A promise is not an answer.** An agent that stops at "I will build it now" is [told to do it](../reference/messages.md#the-work-was-announced-not-done).
 - **Fewer false alarms.** `@themis` is not blocked by harmless commands, and a commit does not ask for a second review.

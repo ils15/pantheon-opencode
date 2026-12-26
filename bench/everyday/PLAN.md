@@ -51,3 +51,8 @@ Of the three changes, only one touches how `@themis` judges a first look. Are th
 
 - **Runs:** API four times and change three times, on 2.13.1 with these two only, against the seven runs of 2.13.1 above. Same model and limits.
 - **They go in** by the same rule as before: every run usable, no API fails `old-account`, at least 15% less time and no more cost. Otherwise all three stay out.
+
+### What came out
+
+- **They stay out too.** We stopped after three finished runs, because the rule was already broken: in one API a customer became staff, in another the answer to a customer who tried the team's screen was the wrong one.
+- **What we learned:** a lighter review costs less and lets more through. The review of 2.13.1 stays as it is until something catches this hole every time.
