@@ -10,6 +10,10 @@ Paste a picture in the chat and say what you want. It works even if the agent's 
 @aphrodite The menu covers the title on small screens, as in this picture. Fix it for widths under 400 pixels.
 ```
 
+## If the model sees images
+
+It looks at the picture itself, and also at the screenshots it takes while it works. Nothing to set up.
+
 ## If the model does not see images
 
 Pantheon asks another model, one that does, to describe the picture: layout, texts, colors. The agent works from that description. It is good for texts and structure, and weak for fine details such as spacing.

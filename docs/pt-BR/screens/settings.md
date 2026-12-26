@@ -20,7 +20,9 @@
 
 ## Ligar o modelo de decisão
 
-Ele vem desligado. Escolha um modelo em **Decisões** e salve. O limite começa em US$ 5 por mês e US$ 0,10 por consulta; mude em **Autonomia**. Quando o limite do mês acaba, os agentes deixam de consultá-lo até o mês seguinte, e o trabalho continua.
+Ele vem desligado. Escolha um modelo em **Decisões** e salve. O limite começa em US$ 5 por mês e US$ 0,10 por consulta; mude em **Autonomia**. Quando o limite do mês acaba, os agentes deixam de consultá-lo até o mês seguinte, e o trabalho continua. Pergunta que o provedor recusa não custa nada e não conta.
+
+Ligado, ele também dá [um segundo olhar em toda mudança](../guides/review.md#um-segundo-olhar-em-toda-mudança) antes da resposta. Se não responder, confira se o OpenCode é 2.2 ou mais novo; o aviso na conversa diz o que falta.
 
 ## Trocar o idioma
 

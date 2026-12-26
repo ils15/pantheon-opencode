@@ -1,6 +1,8 @@
 # Native Decisions (Jev)
 
-**Status: one explicit production call site — the `pantheon_jev_decide` tool.**
+**Status: two call sites — the review check that Pantheon runs by itself, and the
+`pantheon_jev_decide` tool that `@zeus` may call.** Both are off until you pick a
+model in `/pantheon-settings`, Decisions tab.
 This targets the OpenCode host native Decisions API,
 `ctx.experimental.generate.decisions({ model, input, questions })`, available
 from OpenCode 2.2.0 and exercised on 2.2.5. Pantheon targets current OpenCode
@@ -11,9 +13,32 @@ legacy plugin line to consider.
 The **per-turn prompt hook** remains local-only: no native call, no fetch, no
 provider request, no credential read, no prompt-content change, no permission
 narrowing, no agent dispatch, and no review/approval gate change. The local
-per-turn advisory recommendation is unchanged. The **explicit Zeus-only tool**
-below is the one consented production call site, running entirely through the
-host's own provider layer.
+per-turn advisory recommendation is unchanged. Both call sites run entirely
+through the host's own provider layer.
+
+## The review check (2.13.1)
+
+Fixed rules already ask for a review when a change touches stored data, an API,
+access or secrets. A change outside those rules can still be risky: a price, a
+retry, a file that gets deleted. With decisions on, Pantheon asks the decision
+model one yes or no question about it, once per message of yours, just before
+`@zeus` answers.
+
+- **What is sent:** the names of the changed files and the changed lines, up to
+  8,000 characters. A line that looks like a secret is left out, and a file made
+  for secrets (`.env`, keys) goes by name only. Tests, docs, styles and images
+  are not sent.
+- **What a yes does:** above 65%, `@zeus` gets the same `REVIEW DUE` notice as for
+  the fixed rules, with the reason "the decision assistant sees a risk".
+- **What it can never do:** skip a review, block or change anything. Off,
+  refused, over the limit, slower than 8 seconds or unsure all mean the same: the
+  change goes on as it would without it.
+- **Turning only this off:** `/pantheon-settings`, **Jev review check**, or
+  `{ "gate-jev-review-check": { "action": "disable" } }` in
+  `.pantheon/overrides.json`.
+
+Each answer is listed in the cockpit, page of diagnostics, under the decision
+receipts.
 
 ## Setup and decision models
 
@@ -186,8 +211,10 @@ order — every failure is a bounded refusal JSON, never a retry:
    (`PERIOD_MISMATCH`, `PERIOD_UNCONFIRMED`, `NO_CAP`, `PER_DECISION_CAP_EXCEEDED`,
    `MONTHLY_CAP_EXCEEDED`, `BUDGET_FROZEN`) with `detail` and a CLI `hint`,
    instead of a generic `NO_ELIGIBLE_CANDIDATE`. The reservation is taken before
-   the call and held (pending, fail-closed) if the call fails or the result
-   cannot be reconciled.
+   the call. When the provider refuses the call (an error status, an unknown
+   model) nothing was charged and the reservation is released. It stays held only
+   when the call may have been charged: no answer in 15 seconds, or an answer
+   that cannot be read. An answer that arrives late still settles it.
 4. **Permission kill-switch** — `ctx.permission.assert` on `decision.egress`
    with the logical resource `pantheon-native-decisions://<providerID>/<id>`;
    a throw or explicit denial stops the call.
@@ -199,12 +226,17 @@ order — every failure is a bounded refusal JSON, never a retry:
      metrics and named criteria in, a quality score and a needs-review flag
      out, advisory only; detailed below);
    - the **rank mode**: `mode: "rank"` (v3.1 primitive — pick the best of
-     2–8 named candidates for the state; detailed below);
+     2–20 named candidates for the state; detailed below);
    - the **verify mode**: `mode: "verify"` (v3.1 primitive — check 1–4 named
      claims; detailed below); or
-   - **explicit questions**: 1–4 typed questions (`choice` with 2–24 unique
+   - **explicit questions**: 1–4 typed questions (`choice` with 2–32 unique
      options, `score` with 2–10 unique levels, `predicate`), with bounded
      names, instructions, and descriptions.
+
+   The forms a model writes by itself are read as the documented one:
+   `schemaVersion` left out, options as plain text or under `options`, `label` or
+   `name`, a `boolean` type, one `question` at the top level. What has two
+   readings is refused, and every refusal carries a `hint` that says what to do.
 
    The request carries only the `state` text (≤ 12,000 chars) as one text
    part. No files, history, system instructions, memory, or metadata are
@@ -331,7 +363,7 @@ specialist may ask bounded typed questions only.
 
 Input: `{ schemaVersion: 1, mode: "rank", state, candidates }` where `state`
 is the usual bounded state text (≤ 12,000 chars, carried verbatim) and
-`candidates` is 2–8 records `{ id, description? }` — `id` a strict bounded
+`candidates` is 2–20 records `{ id, description? }` — `id` a strict bounded
 token (`^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$`, unique), `description` optional
 bounded prose (≤ 500 chars). The request asks TWO questions in the single
 round-trip: one **choice** question (`winner`) over the candidate ids, and one
@@ -349,10 +381,10 @@ one typed round-trip can express truthfully; a caller that needs a deeper
 order uses the explicit-questions mode with its own typed questions.
 
 Sanitization: candidate ids are strict tokens (they become choice values);
-descriptions are the same sanitization class as J4 criteria — paths, control
+descriptions are the same sanitization class as J4 criteria — control
 characters, credential assignments and key material are rejected
-`CANDIDATE_INVALID`, never scrubbed; a malformed envelope (unknown keys,
-missing candidates, count outside 2–8) is `RANK_INPUT_INVALID`; an invalid
+`CANDIDATE_INVALID`, never scrubbed, and a file path is fine; a malformed envelope (unknown keys,
+missing candidates, count outside 2–20) is `RANK_INPUT_INVALID`; an invalid
 state keeps the shared `STATE_INVALID` token.
 
 ### `mode: "verify"` — check named claims, fail-closed
@@ -367,17 +399,12 @@ could not tell — inclusive band, QA beta.20); below → `FAIL`; and every
 refusal, timeout, or malformed answer is `BLOCK` (fail-closed — only `PASS`
 counts as passing).
 
-- probability ≥ 0.5 → `PASS`;
-- probability < 0.5 → `FAIL`;
-- a host refusal answer, a timeout (missing answer), a duplicate, or any
-  malformed/out-of-range probability → `BLOCK`.
-
 `BLOCK` is the fail-closed direction: an unanswered mandatory claim must never
 read as verified (or as refuted — an unverifiable claim is unverifiable, not
 false). The tool itself never acts on a verdict; a caller that REQUIRES a
 verdict (mandatory verification) treats every gate-chain refusal — which never
 reaches the consumer — as `BLOCK` at its own call site. Sanitization is the
-J4 criteria class: hostile claim shapes (paths, control characters,
+J4 criteria class: hostile claim shapes (control characters,
 credential assignments, key material) are rejected `CLAIM_INVALID`, never
 scrubbed; a malformed envelope is `VERIFY_INPUT_INVALID`.
 

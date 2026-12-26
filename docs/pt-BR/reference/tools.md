@@ -82,7 +82,7 @@ O que o Pantheon acrescenta às ferramentas que o OpenCode já tem. Você não a
 | `pantheon_cost` | Soma tokens e custo |
 | `pantheon_agent_forge` | Cria, lista e remove agentes |
 | `pantheon_skill_search` | Procura skills |
-| `pantheon_jev_decide` | Consulta um modelo especializado quando `@zeus` está em dúvida. Faz chamadas pagas e precisa ser ligada |
+| `pantheon_jev_decide` | Consulta um modelo de decisão quando `@zeus` está em dúvida numa escolha pequena. Faz chamadas pagas e precisa ser ligada |
 | `pantheon_host_automations` | Entrega agendamentos ao OpenCode, quando ele tem suporte |
 | `vision_describe` | Descreve uma imagem |
 

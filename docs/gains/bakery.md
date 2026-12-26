@@ -80,11 +80,13 @@ Out of four runs each, with the mean cost and time of one run:
 
 Three readers compared 13 pairs of logos, sites, panels and apps without knowing whose they were. The pairs where Pantheon delivered nothing were left out. They preferred the agent alone in 9 and Pantheon in 4. The readers were AI models, not people.
 
-## What Pantheon has to fix
+## What we fixed after this test
 
-1. **Put the files in the project early.** A plain logo delivered is worth more than a perfect one left in a temporary folder.
-2. **Do not stop at a promise.** A turn that ends in "I will do it" with no file changed has to go on.
-3. **Not wait a minute for each look at a picture.** To see a drawing, `@zeus` asks another model, and 23 of about 130 of those looks gave up after 60 seconds.
+[2.13.1](../help/whats-new.md) changes what these runs showed. These numbers are from 2.13.0, and we have not run the jobs again.
+
+1. **Pictures.** Pantheon hid from the model the drawings it had just made, even from a model that sees. `@zeus` had to ask another model for each look: about 130 looks, close to half a minute each, and 23 gave up after 60 seconds. Now it looks by itself.
+2. **Files in the project early.** The first complete version goes to its final place before it is improved.
+3. **A turn that stops at a promise.** "I will do it" with no file changed now goes on.
 
 ## How we checked
 

@@ -2,7 +2,7 @@
 
 O que o Pantheon escreve na conversa quando algo pede atenção, por que aparece e o que fazer.
 
-Os textos são reais: saíram do Pantheon 2.13.0 no OpenCode 2.6.7. São escritos para o agente, em inglês, e na maioria das vezes ele resolve sozinho.
+Os textos são reais: saíram do Pantheon 2.13.1 no OpenCode 2.6.7. São escritos para o agente, em inglês, e na maioria das vezes ele resolve sozinho.
 
 ## Avisos
 
@@ -24,10 +24,10 @@ Run the narrowest command that covers it, repair what fails, then answer. If not
 [Pantheon] REVIEW DUE
 This change touches what a mistake would damage:
 - src/auth/sessions.mjs (access or secrets)
-When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.
+When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it. Then answer with what was done and where, not with the verdict.
 ```
 
-**Por quê:** a mudança mexe em dados gravados, API, acesso ou segredos, ou numa função que outros arquivos usam. Se `@zeus` for terminar sem a revisão, recebe mais um aviso:
+**Por quê:** a mudança mexe em dados gravados, API, acesso ou segredos, ou numa função que outros arquivos usam. Com o modelo de decisão ligado, o motivo também pode ser `the decision assistant sees a risk`, ou seja, ele viu um risco. Se `@zeus` for terminar sem a revisão, recebe mais um aviso:
 
 ```text
 It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it.
@@ -36,6 +36,17 @@ It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed
 Ou seja: chame `@themis` agora, ou diga à pessoa que ninguém revisou.
 
 **O que fazer:** leia o fim da resposta. É um aviso, não uma trava, e [você sempre pode pedir a revisão](../guides/review.md).
+
+### O trabalho foi anunciado, não feito
+
+```text
+[Pantheon] NOT DONE YET
+Your turn is ending on what you are about to do, and nothing was changed. After this answer nothing else runs.
+```
+
+**Por quê:** o agente escreveu "vou montar a página" e ia parar ali. O aviso vem uma vez.
+
+**O que fazer:** nada. Se a resposta ainda só prometer, peça de novo.
 
 ### A mesma chamada, três vezes
 

@@ -1,5 +1,13 @@
 # Novidades
 
+## 2.13.1
+
+- **As imagens chegam ao modelo.** Um modelo que enxerga agora olha as imagens ele mesmo. Antes o Pantheon as escondia, e desenhos e páginas demoravam muito mais ou nem vinham.
+- **O modelo de decisão trabalha por você.** Ligado, ele olha [toda mudança pronta](../guides/review.md#um-segundo-olhar-em-toda-mudança) e pede revisão quando vê risco. Antes, nada o chamava.
+- **Ele entende perguntas simples.** E, quando não pode responder, diz por quê e não gasta o seu limite.
+- **Promessa não é resposta.** Um agente que para em "vou montar agora" é [avisado para fazer](../reference/messages.md#o-trabalho-foi-anunciado-não-feito).
+- **Menos alarme falso.** `@themis` não é bloqueada por comandos inofensivos, e um commit não pede uma segunda revisão.
+
 ## 2.13
 
 - **Um painel mais calmo.** Ele abre no que precisa de você. O resto vem depois.
