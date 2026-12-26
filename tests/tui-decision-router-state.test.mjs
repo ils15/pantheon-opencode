@@ -10,6 +10,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { describe, it } from 'node:test'
 import {
   isValidDecisionRouterModelId as canonicalIsValidModelId,
@@ -39,6 +40,7 @@ import {
   decisionChoice,
   isValidDecisionConfig,
   isValidDecisionRouterModelId,
+  readAuthProviders,
   readDecisionRouterConfig,
   serializeDecisionConfig,
   writeDecisionRouterConfig,
@@ -352,7 +354,7 @@ describe('decision section rows', () => {
       ['decision.model'],
     )
     assert.equal(row(tab).value, ON)
-    assert.match(row(tab).note, /sends the question to OpenCode Go/)
+    assert.match(row(tab).note, /sends the question, or the changed lines, to OpenCode Go/)
     assert.deepEqual(row(tab).cycle, ['off', ...DECISION_TARGET_CYCLE])
 
     const off = buildDecisionTab(
@@ -517,6 +519,26 @@ describe('credential status surface', () => {
     assert.match(DECISION_PROVIDER_CREDENTIALS['opencode-console-jev'].note, /OpenCode login/)
     assert.equal(DECISION_PROVIDER_CREDENTIALS['opencode-go-jev'].env, undefined)
     assert.match(DECISION_PROVIDER_CREDENTIALS['opencode-go-jev'].note, /OpenCode Go login/)
+  })
+
+  it('a login kept by OpenCode 2.x counts, by its name only', () => {
+    const data = mkdtempSync(join(tmpdir(), 'pantheon-logins-'))
+    try {
+      const env = { XDG_DATA_HOME: data }
+      assert.deepEqual([...readAuthProviders(env)], [])
+      mkdirSync(join(data, 'opencode'))
+      const db = new DatabaseSync(join(data, 'opencode', 'opencode.db'))
+      db.exec('CREATE TABLE credential (id TEXT, integration_id TEXT, value TEXT, active INTEGER)')
+      const add = db.prepare('INSERT INTO credential VALUES (?, ?, ?, ?)')
+      add.run('1', 'opencode-go', 'sk-secret', 1)
+      add.run('2', 'openrouter', 'sk-old', 0)
+      db.close()
+      assert.deepEqual([...readAuthProviders(env)], ['opencode-go'])
+      writeFileSync(join(data, 'opencode', 'auth.json'), '{"openrouter":{"key":"sk-x"}}')
+      assert.deepEqual([...readAuthProviders(env)].sort(), ['opencode-go', 'openrouter'])
+    } finally {
+      rmSync(data, { recursive: true, force: true })
+    }
   })
 
   it('the tab renders SET/MISSING from the injected env, never values', () => {

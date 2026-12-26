@@ -199,6 +199,14 @@ export const SETTINGS_BEHAVIORS: readonly SettingsBehavior[] = Object.freeze([
     titlePt: 'Poda de contexto',
     descriptionPt: 'Remove saídas repetidas de ferramentas antes da sumarização.',
   },
+  {
+    id: 'gate-jev-review-check',
+    kind: 'runtime',
+    title: 'Jev review check',
+    description: 'With decisions on, Jev reads the changed lines and may ask for a review.',
+    titlePt: 'Checagem de revisão do Jev',
+    descriptionPt: 'Com as decisões ligadas, o Jev lê as linhas mudadas e pode pedir revisão.',
+  },
 ])
 
 export interface OverrideEntry {
