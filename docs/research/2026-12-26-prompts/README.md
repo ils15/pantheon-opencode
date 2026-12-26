@@ -155,7 +155,9 @@ A seção 8 mostrou onde ia o dinheiro: abrir vários agentes. Esta rodada compa
 
 A regra, fixada antes: acertar pelo menos o mesmo que hoje, revisar o que é arriscado, não custar mais por acerto, e no empate ganha a mais barata. As duas formas passam. **Zeus faz e confere** ganha no desempate, com 40% menos por acerto (entre 25% e 54% menos por execução, com 95% de confiança). A diferença entre as duas é de 7%, dentro do acaso.
 
-**O que a Themis acrescenta.** Dois avaliadores leram 42 mudanças de banco, API e acesso sem saber de quem eram, e só contaram defeitos que reproduziram. Nas duas tarefas da prova, nenhum defeito grave em forma nenhuma. Nas quatro tarefas maiores, quatro defeitos graves em sete mudanças revisadas pela Themis e dois em sete relidas pelo Zeus. Com o mesmo modelo nos dois papéis, a segunda pessoa não achou mais do que a releitura. A Themis continua disponível, a pedido ou com `review: "themis"`.
+**O que a Themis acrescenta.** Dois avaliadores leram 42 mudanças de banco, API e acesso sem saber de quem eram, e só contaram defeitos que reproduziram. Nas duas tarefas da prova, nenhum defeito grave em forma nenhuma. Nas quatro tarefas maiores, quatro defeitos graves em sete mudanças revisadas pela Themis e dois em sete relidas pelo Zeus. Com o mesmo modelo nos dois papéis, a segunda pessoa não achou mais do que a releitura.
+
+**O que ficou.** Pela regra ganharia a releitura, por 7%. Ficou **Zeus faz, a Themis revisa**, por escolha de quem mantém o projeto: é o padrão da 2.13, e a releitura fica na opção `review: "self"`. Com outro modelo na Themis a revisão pode achar mais; isso ainda não foi medido.
 
 **Skills, MCP e hooks.** Cada agente ficou só com as skills e ferramentas do seu trabalho: o texto fixo do Zeus caiu de 7,9 mil para 5,9 mil tokens quando só coordena. Os servidores MCP do Pantheon somam de 0 a 90 tokens por pedido e uns 50 MB de memória cada. Dos hooks novos, o que tira os testes que passaram agiu em uma de cada cinco execuções; o que avisa de mudança sem teste, em uma ou duas de cada cem; o de releitura de arquivo, nenhuma vez, e por isso sai.
 

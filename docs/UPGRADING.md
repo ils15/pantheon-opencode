@@ -102,11 +102,19 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
 
 ## Behavior that changed in 2.13
 
-- **Coordinators no longer edit source.** `@zeus`, `@athena`, `@themis` and
-  `@iris` were always described as read-only, but OpenCode was never told. Now it
-  refuses. `@zeus` can still write in `.pantheon/`, and `@iris` there and in
-  `docs/adr/`. If you relied on one of them editing files, ask a builder such as
-  `@brontes`, or allow `edit` for that agent in your own `permissions`, which
+- **`@zeus` does the work.** He used to hand everything out. Now he reads, edits and runs
+  commands himself, and calls another agent for large independent parts, a plan or a
+  review. To be asked before each edit, add to your `permissions` for `zeus`
+  `{ "action": "edit", "resource": "*", "effect": "ask" }`; the same works with `shell`.
+- **Risky changes go to `@themis`.** When a change touches stored data, an API, access or
+  secrets, the plugin tells `@zeus` to call her. With the plugin option `review` set to
+  `"self"`, he reads the change again instead.
+- **Command output is shorter.** The lines of passing tests are left out. Set the plugin
+  option `lean_results` to `false` to keep them.
+- **`@athena`, `@themis` and `@iris` no longer edit source.** They
+  were always described as read-only, but OpenCode was never told. Now it
+  refuses. `@iris` can still write in `.pantheon/` and
+  `docs/adr/`. If you relied on one of them editing files, ask `@zeus`, or allow `edit` for that agent in your own `permissions`, which
   still win.
 - **`@iris` and `@themis` cannot write source through the terminal either.** `@iris`
   runs `git`, `gh` and commands that only read, such as `head` and `grep`. `@themis`
@@ -120,7 +128,7 @@ New background jobs of this agent get aliases such as `bro-1` instead of `her-1`
 - **Deepwork writes in your language.** `PLAN.md` and its messages follow the language
   in the Pantheon settings, and are in English when nothing says otherwise.
 - **Agents see only the tools of their role.** Image and video tools stay with
-  `@zeus` and `@aphrodite`; sessions, worktrees, scheduled jobs, costs, presets
+  `@aphrodite`; sessions, worktrees, scheduled jobs, costs, presets
   and agent creation stay with `@zeus`. Storing memory stays with `@zeus` and `@iris`.
 - **26 skills became 17.** `fast-path-execution` and `auto-continue` are in
   `agent-coordination`; `test-slicing` in `tdd-with-agents`; `verification-planning` in

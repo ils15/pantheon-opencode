@@ -12,14 +12,14 @@ O Pantheon substitui o loop tradicional de agente único por uma arquitetura com
 
 ```mermaid
 flowchart TD
-    User(["👤 Demanda do Usuário"]) --> Zeus["⚡ Zeus (Orquestrador)"]
+    User(["👤 Demanda do Usuário"]) --> Zeus["⚡ Zeus (faz o trabalho)"]
 
-    Zeus -->|"Planejamento"| Athena["🏛️ Athena (Plano)"]
-    Zeus -->|"Descoberta & Varredura"| Apollo["🔍 Apollo (Batedor)"]
+    Zeus -->|"Grande e indefinido"| Athena["🏛️ Athena (Plano)"]
+    Zeus -->|"Busca ampla"| Apollo["🔍 Apollo (Batedor)"]
     Zeus -->|"Git / PRs no GitHub"| Iris["🌈 Iris (GitHub)"]
 
     Athena -.->|"Plano Estruturado Aprovado"| Zeus
-    Zeus -->|"Implementação"| Specialists
+    Zeus -->|"Partes independentes"| Specialists
 
     subgraph Specialists["🛠️ Especialistas de Implementação"]
         Brontes["✉️ Brontes (Backend)"]
@@ -28,14 +28,15 @@ flowchart TD
         Ephemeral["🧩 Workers Efêmeros (hotfix, infra-ci, ai-pipeline, observability, memory-adr)"]
     end
 
-    Specialists -->|"Mudanças Materiais e Sensíveis"| Themis["⚖️ Themis (Revisão & Auditoria)"]
-    Themis -->|"Veredito PASS"| Zeus
+    Zeus -->|"Mudanças de risco"| Themis["⚖️ Themis (Revisão & Auditoria)"]
+    Themis -->|"Veredito"| Zeus
+    Specialists -->|"Relatório"| Zeus
     Zeus -->|"Entrega & Telemetria"| User
 ```
 
-O `@zeus` orquestra, mas **nunca implementa diretamente**. Ele encaminha trabalhos delimitados para um especialista e aciona planejamento, descoberta, trabalho paralelo e auditoria conforme o escopo e o risco demandam. O comando `/pantheon-deepwork` é o fluxo de trabalho com checkpoints para demandas pesadas em múltiplas fases. Os arquivos canônicos dos agentes residem em `src/agents/*.md`; a página [Agentes e permissões](reference/agents.md) lista cada um deles.
+O `@zeus` implementa o que um bom engenheiro faria sozinho: lê, edita e testa. Cada agente que ele chama começa uma conversa nova, então planejamento, descoberta, trabalho paralelo e revisão entram só quando o escopo e o risco pedem. O comando `/pantheon-deepwork` é o fluxo de trabalho com checkpoints para demandas pesadas em múltiplas fases. Os arquivos canônicos dos agentes residem em `src/agents/*.md`; a página [Agentes e permissões](reference/agents.md) lista cada um deles.
 
-Os portões de qualidade são qualitativos, não limiares cegos de linhas/arquivos: trabalho autocontido permanece inline; uma tarefa delimitada vai para um especialista; frentes independentes podem utilizar despachos raiz separados. A `@themis` audita mudanças materiais e sensíveis — autenticação, segurança, esquemas/banco de dados e qualquer coisa que altere comportamentos de forma ampla. Veja [Permissões, Portões & Delegação](../PERMISSIONS-QUALITY-DELEGATION.md).
+Os portões de qualidade são qualitativos, não limiares cegos de linhas/arquivos: trabalho que depende de si mesmo fica com o Zeus; três ou mais partes grandes e independentes podem usar despachos raiz separados. A `@themis` revisa mudanças em dados gravados, APIs, acesso e segredos, ou em algo que outros arquivos usam. Veja [Permissões, Portões & Delegação](../PERMISSIONS-QUALITY-DELEGATION.md).
 
 ---
 
@@ -86,7 +87,7 @@ ferramentas nativas em TypeScript (`src/pantheon/`), dispensando runtime Python:
   - As ferramentas nativas `todowrite`/`todoread` do host são preservadas quando
     já registradas para manter o painel nativo de Todo funcionando.
 
-O plugin também conecta quatro inscrições de eventos (`session.created`, `session.deleted`, `session.error`, `session.compacted`), hooks de sessão (`prompt`, `context`, `compaction`), um hook `execute.before` que aplica modo somente-leitura (o mesmo manipulador impede o orquestrador de ler diretamente códigos-fonte, testes e scripts com `read`/`glob`/`grep`), e uma cadeia `execute.after` (`task-result-guard` → `context-sandbox` → `read-enhancer` → formatador + auditoria de delegação).
+O plugin também conecta quatro inscrições de eventos (`session.created`, `session.deleted`, `session.error`, `session.compacted`), hooks de sessão (`prompt`, `context`, `compaction`), um hook `execute.before` que aplica modo somente-leitura, e uma cadeia `execute.after` (`task-result-guard` → `context-sandbox` → `read-enhancer` → formatador + auditoria de delegação).
 
 ```mermaid
 sequenceDiagram
@@ -97,7 +98,7 @@ sequenceDiagram
     participant Agent as Especialista
 
     Host->>Plugin: tool.execute.before
-    Plugin->>Guard: Guardião Read-Only (impede Zeus de ler fontes/testes diretamente)
+    Plugin->>Guard: Guardião Read-Only (impede edições de agentes somente leitura)
     Guard-->>Host: Allow / Deny
     Host->>Agent: Executa ferramenta ou subagente
     Agent-->>Host: Retorna saída bruta da ferramenta

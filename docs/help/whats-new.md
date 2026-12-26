@@ -4,12 +4,13 @@
 
 - **A calmer dashboard.** It opens on what needs you. The rest comes after.
 - **Limits that hold.** At most four agents at once, one owner per file and an alert when someone goes quiet.
-- **Less text per message.** The specialists carry from 20% to 51% less, and a file is read in one go. See [the numbers](../gains/measured.md).
-- **Roles that hold.** Who coordinates does not edit your code, and only the agent you talk to asks you.
+- **Zeus does the work.** It calls other agents only when they add something, and `@themis` reviews what is risky. In our test, each correct job cost 36% less than before.
+- **Less text per message.** Each agent carries from 39% to 61% less, and a file is read in one go. See [the numbers](../gains/measured.md).
+- **Roles that hold.** Who plans, reviews or searches does not edit your code, and only the agent you talk to asks you.
 - **Done means proven.** A step needs proof, and every goal needs a step.
 - **Pause and stop.** Hold the team or stop everything from the dashboard. What was changed stays.
 - **Reserve models.** If the provider goes down, the work can [go on with another](../guides/models-and-cost.md). Off by default.
-- **Pull requests.** Pantheon reads the failures and the comments and hands each one to the right agent.
+- **Pull requests.** Pantheon reads the failures and the comments and `@zeus` works through them.
 
 Some commands left, because OpenCode already does the same. See [Upgrade](upgrade.md).
 

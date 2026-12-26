@@ -1,6 +1,6 @@
 # Fast-Path Execution (Default Bounded Workflow)
 
-> **Default workflow for bounded tasks.** Bounded changes do not require a multi-agent council or planning phase. Favor loading skills into one specialist over spawning domain personas, verify inline, and model any needed `@themis` review as a bounded cycle.
+> **Default workflow for bounded tasks.** Bounded changes do not require a multi-agent council or planning phase. Zeus does them himself, opening the skill he needs, verifies inline, and models any needed `@themis` review as a bounded cycle.
 >
 > Lightweight subtask delegation (single-specialist mode, return contract, review cycle): [`subtask-delegation.md`](subtask-delegation.md).
 
@@ -11,24 +11,22 @@ A task defaults to **Fast-Path Execution** if **ALL** of the following hold:
 - **Risk:** Zero database schema migrations, zero auth/credential changes, zero breaking API contract modifications.
 - **Clarity:** The problem and solution are clear (bug fix, typo, CSS adjustment, localized refactor).
 
-If ANY condition is violated, route via **Deep-Track** (Specialist $\to$ `@themis` review cycle). Size and risk add review, not planning: call Athena only when the user asks for a plan.
+If ANY condition is violated, route via **Deep-Track** (the change, then a `@themis` review cycle). Size and risk add review, not planning: call Athena only when the user asks for a plan.
 
 ## Fast-Path Protocol
 
-`<= 2 files & low risk?` → YES (default) → single specialist (`@brontes` / `@aphrodite` / `spawn_ephemeral` hotfix)
-+ attached relevant `SKILL.md` → implement + targeted test slice → pass & low risk? → report completion to the user
+`<= 2 files & low risk?` → YES (default) → Zeus does it, with the relevant `SKILL.md` open
+→ implement + targeted test slice → pass & low risk? → report completion to the user
 → NO (regression / review triggered) → `@themis` review cycle (max 2 iterations) → exhausted or architectural → Deep-Track
 (`@themis` review cycle; Athena or council only on explicit request).
 
 ## Execution Rules
 
-1. **Default for Bounded Tasks & Zero-Council:** Do NOT call `pantheon_jev_decide`, local selector, or Athena planning for a bounded route. Dispatch directly via native `subagent`.
-2. **Favor Skills Over Domain Personas:** When a bounded task needs specialized guidance (testing, security, UI review, DB queries), attach the relevant `SKILL.md` (`Skill: <name> (Path: <path>)`) to the single active implementer instead of spawning multiple domain persona subagents. One owner with the right skill beats multi-persona handoffs.
-3. **Dedicated Lane:**
-   - Small bug, typo, isolated CSS, backend logic, single endpoint: dispatch to `@brontes` (or `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")`).
-   - Frontend component, style: dispatch to `@aphrodite`.
-4. **Inline Verification & `@themis` Review Cycle:** For low-risk bounded edits, the specialist runs the sliced test (`tdd-with-agents`, test slicing), verifies GREEN, and completes without a separate review phase. When review is required or triggered by regression/risk, model review as a **bounded cycle** (`implement -> @themis review -> remediate findings -> @themis re-verify`, max 2 reflex iterations) rather than a one-way handoff.
-5. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, exhausts the 2-iteration `@themis` review cycle (then the work changes hands, see `SKILL.md`), or uncovers architectural debt, abort Fast-Path immediately and escalate to `@zeus` for Deep-Track orchestration.
+1. **Default for Bounded Tasks & Zero-Council:** Do NOT call `pantheon_jev_decide`, local selector, or Athena planning for a bounded route. Start the work.
+2. **Favor Skills Over Domain Personas:** When a bounded task needs specialized guidance (testing, security, UI review, DB queries), open the relevant `SKILL.md` instead of calling a domain specialist. One owner with the right skill beats handoffs.
+3. **No handoff:** A small bug, a typo, isolated CSS, one endpoint or one component needs no other agent. `pantheon_step_ledger(action="spawn_ephemeral", role="hotfix")` only when the fix must not touch this working copy.
+4. **Inline Verification & `@themis` Review Cycle:** For low-risk bounded edits, run the sliced test (`tdd-with-agents`, test slicing), verify GREEN, and complete without a separate review phase. When review is required or triggered by regression/risk, model review as a **bounded cycle** (`implement -> @themis review -> remediate findings -> @themis re-verify`, max 2 reflex iterations) rather than a one-way handoff.
+5. **Hard Escalation Boundary:** If the fix unexpectedly breaks unrelated tests, touches 3+ files, exhausts the 2-iteration `@themis` review cycle (then the work changes hands, see `SKILL.md`), or uncovers architectural debt, leave the Fast-Path for the Deep-Track.
 
 ### Execution Guardrails (TRIGGER / VERIFY / ON FAILURE)
 
@@ -74,7 +72,7 @@ Squash merges make `git branch --merged` useless for cleanup: a squashed head is
 
 Applies to every problem, not only bounded micro-edits.
 
-- **One owner per problem.** One specialist owns diagnose → fix → focused verification → PR → merge. No handoff mid-problem.
+- **One owner per problem.** One agent owns diagnose → fix → focused verification → PR → merge. No handoff mid-problem.
 - **The orchestrator does not re-verify.** The specialist returns a receipt; re-running the same check is duplicate cost, not diligence.
 - **Recon only when the specialist cannot gather the fact.** A read-only agent is for broad multi-query discovery — never for reading one file or checking one status.
 - **Approval only for irreversible or policy actions.** Gate: npm publish, git tag, branch-protection change, secret change, destructive git. Reversible repo changes (docs, tests, workflow tweaks, dependency refreshes) proceed without a gate.

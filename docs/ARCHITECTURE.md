@@ -8,19 +8,18 @@ is in [OpenCode 2.x](opencode.md).
 
 ## Agent flow
 
-Pantheon replaces the single-agent coding loop with a conductor and
-specialists.
+Zeus does the work, and calls specialists for what they add.
 
 ```mermaid
 flowchart TD
-    User(["👤 User Request"]) --> Zeus["⚡ Zeus (Conductor)"]
+    User(["👤 User Request"]) --> Zeus["⚡ Zeus (does the work)"]
 
-    Zeus -->|"Planning"| Athena["🏛️ Athena (Plan)"]
-    Zeus -->|"Discovery"| Apollo["🔍 Apollo (Discovery)"]
+    Zeus -->|"Large and undecided"| Athena["🏛️ Athena (Plan)"]
+    Zeus -->|"Wide search"| Apollo["🔍 Apollo (Discovery)"]
     Zeus -->|"Git/GitHub PRs"| Iris["🌈 Iris (GitHub)"]
 
     Athena -.->|"Approved Plan"| Zeus
-    Zeus -->|"Implementation"| Specialists
+    Zeus -->|"Independent parts"| Specialists
 
     subgraph Specialists["🛠️ Implementation Specialists"]
         Brontes["✉️ Brontes (Backend)"]
@@ -29,21 +28,22 @@ flowchart TD
         Ephemeral["🧩 Ephemeral Workers (hotfix, infra-ci, ai-pipeline, observability, memory-adr)"]
     end
 
-    Specialists -->|"Material & Sensitive Changes"| Themis["⚖️ Themis (Review & Audit)"]
-    Themis -->|"PASS Verdict"| Zeus
+    Zeus -->|"Risky changes"| Themis["⚖️ Themis (Review & Audit)"]
+    Themis -->|"Verdict"| Zeus
+    Specialists -->|"Report"| Zeus
     Zeus -->|"Delivery & Summary"| User
 ```
 
-Zeus orchestrates but never implements. He routes bounded work to one
-specialist and adds planning, discovery, parallel work, and review when scope
-and risk call for them. `/pantheon-deepwork` is the checkpointed workflow for
+Zeus implements what one engineer would, reading, editing and testing himself.
+Each agent he calls starts a new conversation, so he adds planning, discovery,
+parallel work and review only when scope and risk call for them. `/pantheon-deepwork` is the checkpointed workflow for
 heavy multi-phase work. The canonical agent files live in `src/agents/*.md`;
 [Agents and permissions](reference/agents.md) lists them.
 
-The quality gates are qualitative, not file/line thresholds: self-contained work
-stays inline; one bounded specialist task goes to one agent; independent fronts
-may use separate root dispatches. Themis reviews material and sensitive changes
-— auth, security, data/schema, and anything that changes behavior broadly. See
+The quality gates are qualitative, not file/line thresholds: work
+that depends on itself stays with Zeus; three or more large independent parts may
+use separate root dispatches. Themis reviews changes to stored data, APIs, access
+and secrets, or to something other files use. See
 [Permissions, Gates & Delegation](PERMISSIONS-QUALITY-DELEGATION.md).
 
 ## Delegation mechanics
@@ -114,8 +114,7 @@ in `src/pantheon/tools.ts` and sibling TypeScript modules:
 The plugin also wires four event subscriptions (`session.created`,
 `session.deleted`, `session.error`, `session.compacted`),
 session hooks (`prompt`, `context`, `compaction`), a read-only-enforcing
-`execute.before` hook (the same handler denies the orchestrator
-`read`/`glob`/`grep` of source, tests and scripts), an `execute.after` chain
+`execute.before` hook, an `execute.after` chain
 (`task-result-guard` → `context-sandbox` → `read-enhancer` → formatter +
 delegation audit), and a `permission.evaluate` hook when the host exposes it.
 It does not continue sessions on its own: OpenCode's `/goal` command does that.
@@ -129,7 +128,7 @@ sequenceDiagram
     participant Agent as Specialist Agent
 
     Host->>Plugin: tool.execute.before
-    Plugin->>Guard: Read-only guard (blocks Zeus from direct source/test reads)
+    Plugin->>Guard: Read-only guard (blocks edits from read-only agents)
     Guard-->>Host: Allow / Deny
     Host->>Agent: Execute tool or subagent
     Agent-->>Host: Return raw tool output

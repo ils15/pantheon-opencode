@@ -62,12 +62,7 @@ const DENIED_EXTENSIONS = new Set([
   '.db',
   '.sql',
 ])
-/**
- * Top-level code roots denied for the same reason the Zeus read guard denies
- * them (`ZEUS_READ_DENY_PATTERNS` in delegation-enforce.ts): `src/`, `tests/`,
- * `scripts/`. The inventory is IMPORTED, not copied, so the two layers cannot
- * disagree about which roots are code.
- */
+/** Top-level code roots this tool does not open: the ordinary `read` covers them. */
 const DENIED_CODE_ROOTS = new Set(ZEUS_DENIED_CODE_ROOTS)
 const DENIED_MEDIA_EXTENSIONS = new Set([
   '.avif',
@@ -322,13 +317,7 @@ function sensitivePath(relativePath: string): boolean {
   const leaf = components.at(-1) ?? ''
   const extension = path.extname(leaf)
   return (
-    // Code roots are denied for the SAME reason the Zeus read guard denies
-    // `read`/`glob`/`grep` on them (issue #264): this tool is root-Zeus-only, so
-    // allowing `src/`, `tests/` or `scripts/` here would let the orchestrator
-    // read 2×400 lines of source through a first-class tool while the guarded
-    // `read` is refused — the documented "Zeus delegates code reads to @apollo"
-    // policy would hold only on paper. Docs, config, the memory bank and
-    // `.pantheon/` stay readable: that is what this tool exists for.
+    // Code goes through the ordinary `read`; docs, config and `.pantheon/` are what this tool is for.
     DENIED_CODE_ROOTS.has(components[0] ?? '') ||
     components.some(
       (component) =>

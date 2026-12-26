@@ -21,7 +21,7 @@ Your line may be pinned to a version, such as `pantheon-opencode@2.12.0`. Change
 
 It is one of these:
 
-- **It is not its role.** `@zeus`, `@athena`, `@apollo`, `@themis` and `@iris` do not edit your code. Ask `@brontes`, `@aphrodite` or `@demeter`.
+- **It is not its role.** `@athena`, `@apollo`, `@themis` and `@iris` do not edit your code. Ask `@zeus`, `@brontes`, `@aphrodite` or `@demeter`.
 - **The file belongs to another worker.** The message says whose it is. Wait for it to finish.
 - **A rule of yours denies it.** Look at `permissions` in `opencode.json`.
 
@@ -37,7 +37,7 @@ It lacks proof, or another step has to finish first. In the dashboard, page `3`,
 
 ## It got slow or expensive
 
-Start a new conversation for a new subject, and call the agent directly for small jobs. See [Models and cost](../guides/models-and-cost.md).
+Start a new conversation for a new subject, and do not ask for a team when one agent is enough. See [Models and cost](../guides/models-and-cost.md).
 
 ## A script waits forever
 

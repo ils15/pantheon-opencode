@@ -145,9 +145,10 @@ test('the diff starts with the files that asked for the review and says what it 
   assert.match(text, /Not shown, open them: src\/big\.ts/)
 })
 
-test('without a reviewer, Zeus reads his own risky change once per request', async (t) => {
+test('with `review: self`, Zeus reads his own risky change once per request', async (t) => {
   const { dir, write } = repo(t)
   const due = createReviewDue()
+  due.setReviewer('self')
   await due.ownChange('s', dir)
   write('db/migrations/002.sql', 'alter table users add column a int;\n')
   const notice = (await due.rootDone('s')) ?? ''
@@ -160,7 +161,7 @@ test('without a reviewer, Zeus reads his own risky change once per request', asy
 })
 
 test('the reviewer is an option, and an unknown value keeps the default', () => {
-  assert.equal(resolveReviewer({ review: 'themis' }), 'themis')
-  assert.equal(resolveReviewer({ review: 'nobody' }), 'self')
-  assert.equal(resolveReviewer(undefined), 'self')
+  assert.equal(resolveReviewer({ review: 'self' }), 'self')
+  assert.equal(resolveReviewer({ review: 'nobody' }), 'themis')
+  assert.equal(resolveReviewer(undefined), 'themis')
 })

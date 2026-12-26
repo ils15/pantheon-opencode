@@ -140,9 +140,15 @@ test('Iris MCP allowlist names only the registered memory tools', () => {
 })
 
 test('delegation complexity uses qualitative routing rather than fixed size thresholds', () => {
-  assert.match(delegationQuality, /self-contained[\s\S]*do not delegate/i)
-  assert.match(delegationQuality, /bounded[\s\S]*specialist/i)
-  assert.match(delegationQuality, /independent fronts[\s\S]*separate root dispatches/i)
+  assert.match(
+    delegationQuality,
+    /one good engineer would do[\s\S]*Zeus does it himself; no delegation/i,
+  )
+  assert.match(delegationQuality, /one specialist per part/i)
+  assert.match(
+    delegationQuality,
+    /three or more independent parts[\s\S]*dependent work stays ordered/i,
+  )
   for (const factor of [/uncertainty/i, /domain/i, /dependenc/i, /risk/i, /verif/i]) {
     assert.match(delegationQuality, factor)
   }

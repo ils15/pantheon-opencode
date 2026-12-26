@@ -4,7 +4,7 @@ What each agent may do when you change nothing. Your own `permissions` in OpenCo
 
 | Agent | Edits files | Runs commands | Asks you | Calls others |
 |---|---|---|---|---|
-| `@zeus` | Only `.pantheon/` | No | Yes | All |
+| `@zeus` | Yes | Yes | Yes | All |
 | `@athena` | No | No | Yes | `@apollo` |
 | `@apollo` | No | No | No | No |
 | `@brontes` | Yes | Yes | Yes | `@apollo` |
@@ -21,7 +21,7 @@ What each agent may do when you change nothing. Your own `permissions` in OpenCo
 
 | Agent | Folders |
 |---|---|
-| `@brontes` | `src/`, `scripts/`, `tests/` |
+| `@zeus`, `@brontes` | `src/`, `scripts/`, `tests/` |
 | `@aphrodite` | `src/`, `tests/`, `docs/ui/` |
 | `@demeter` | `src/`, `tests/`, `docs/data/` and the folders for migrations: `migrations/`, `alembic/`, `prisma/`, `drizzle/` |
 

@@ -2,10 +2,9 @@
  * Says when a finished change needs a review, so the rule does not depend on a
  * prompt being followed.
  *
- * Git is read when the coordinator starts a delegation and again when the
- * worker is about to finish. If what changed in between touches stored data, an
- * API, access or secrets, the coordinator is told, together with the worker's
- * report. If it is about to finish without having asked for the review, it is
+ * Git is read before the coordinator's first edit or delegation and again when
+ * the work is about to finish. If what changed in between touches stored data, an
+ * API, access or secrets, the coordinator is told. If it is about to finish without having asked for the review, it is
  * told a second and last time. Nothing is blocked. After a review the count
  * starts again, so a repair or a later phase is seen too.
  *
@@ -227,7 +226,7 @@ export function formatReviewDiff(files: readonly ChangedFile[]): string {
 
 /** Who looks at a risky change before the user gets the answer. */
 export type Reviewer = 'themis' | 'self'
-const DEFAULT_REVIEWER: Reviewer = 'self'
+const DEFAULT_REVIEWER: Reviewer = 'themis'
 
 /** Read `ctx.options.review`; anything unknown means the default. */
 export function resolveReviewer(options: unknown): Reviewer {

@@ -40,7 +40,7 @@ Escreva no chat o que você quer e como saber que ficou pronto:
 @zeus Adicione a opção --min <nota> ao repo-health: ele deve sair com código 1 quando a pontuação ficar abaixo da nota. Inclua um teste.
 ```
 
-`@zeus` é quem recebe seus pedidos. Ele não escreve código. Este pedido é claro e pequeno, então ele passa direto para `@brontes`, que cuida de código de servidor e de terminal, sem etapa de planejamento.
+`@zeus` é quem recebe seus pedidos. Este é claro e pequeno, então ele mesmo faz: lê o código, escreve a mudança e o teste, e roda. Nenhum outro agente é chamado.
 
 > [!TIP]
 > Diga o resultado e como conferir, não os passos. "Sai com código 1 abaixo da nota, com teste" ajuda mais que "edite o arquivo tal".
@@ -51,7 +51,7 @@ Abra o painel com `/pantheon-cockpit`. O que espera uma resposta sua fica sempre
 
 ![Painel no terminal: o que precisa de você, quem está trabalhando e quantas etapas estão prontas](../../assets/screens/terminal-overview.pt-BR.png)
 
-*A tela é a do Pantheon, desenhada com dados de exemplo. Na sua primeira tarefa só um agente aparece.*
+*A tela é a do Pantheon, desenhada com dados de exemplo. Na sua primeira tarefa só `@zeus` trabalha, então a página da equipe fica vazia.*
 
 Se um agente precisar de permissão, aperte `w` para ir até ele e responder.
 
@@ -65,7 +65,7 @@ npm test
 node bin/repo-health.mjs --min 90; echo "código de saída: $?"
 ```
 
-Se algo não ficou como você queria, responda na mesma conversa. O pedido volta para o mesmo agente, que ainda tem o contexto.
+Se algo não ficou como você queria, responda na mesma conversa. `@zeus` ainda tem o contexto.
 
 ## Se algo der errado
 

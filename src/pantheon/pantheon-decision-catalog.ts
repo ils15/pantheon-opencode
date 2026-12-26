@@ -59,7 +59,10 @@ export const PANTHEON_SKILL_CATALOG: readonly DecisionCatalogEntry[] = Object.fr
 ])
 
 export const PANTHEON_AGENT_CATALOG: readonly DecisionCatalogEntry[] = Object.freeze([
-  { id: 'zeus', description: 'Central orchestrator; never implements.' },
+  {
+    id: 'zeus',
+    description: 'Does the work himself when one person would; splits independent parts.',
+  },
   { id: 'athena', description: 'Plan-only architect and strategic planner.' },
   {
     id: 'apollo',

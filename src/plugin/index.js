@@ -3862,11 +3862,6 @@ var ZEUS_DENIED_CODE_ROOTS = [
   "script",
   "scripts"
 ];
-var ZEUS_READ_DENY_PATTERNS = [
-  ...ZEUS_DENIED_CODE_ROOTS.map((root) => new RegExp(`^${root}/`)),
-  /(^|\/)\.git(\/|$)/,
-  /(^|\/)node_modules(\/|$)/
-];
 
 // src/pantheon/bounded-read.ts
 var BOUNDED_READ_TOOL = "pantheon_bounded_read";
@@ -4076,13 +4071,7 @@ function sensitivePath(relativePath) {
   const leaf = components.at(-1) ?? "";
   const extension = path.extname(leaf);
   return (
-    // Code roots are denied for the SAME reason the Zeus read guard denies
-    // `read`/`glob`/`grep` on them (issue #264): this tool is root-Zeus-only, so
-    // allowing `src/`, `tests/` or `scripts/` here would let the orchestrator
-    // read 2×400 lines of source through a first-class tool while the guarded
-    // `read` is refused — the documented "Zeus delegates code reads to @apollo"
-    // policy would hold only on paper. Docs, config, the memory bank and
-    // `.pantheon/` stay readable: that is what this tool exists for.
+    // Code goes through the ordinary `read`; docs, config and `.pantheon/` are what this tool is for.
     DENIED_CODE_ROOTS.has(components[0] ?? "") || components.some(
       (component) => DENIED_COMPONENTS.has(component) || component.startsWith(".env") || /(^|[._-])(auth|authentication|data|dataset|datasets|database|db|schema|schemas|global|migration|migrations)([._-]|$)/.test(
         component
@@ -9997,7 +9986,10 @@ var PANTHEON_SKILL_CATALOG = Object.freeze([
   { id: "worktrees", description: "Isolated git worktrees for parallel or risky work." }
 ]);
 var PANTHEON_AGENT_CATALOG = Object.freeze([
-  { id: "zeus", description: "Central orchestrator; never implements." },
+  {
+    id: "zeus",
+    description: "Does the work himself when one person would; splits independent parts."
+  },
   { id: "athena", description: "Plan-only architect and strategic planner." },
   {
     id: "apollo",
@@ -29751,7 +29743,7 @@ ${diff.replace(/^diff --git[\s\S]*?(?=^@@)/m, "").trimEnd()}
     ...left.length > 0 ? [`Not shown, open them: ${left.join(", ")}`] : []
   ].join("\n");
 }
-var DEFAULT_REVIEWER = "self";
+var DEFAULT_REVIEWER = "themis";
 function resolveReviewer(options) {
   const raw = options?.review;
   return raw === "self" || raw === "themis" ? raw : DEFAULT_REVIEWER;

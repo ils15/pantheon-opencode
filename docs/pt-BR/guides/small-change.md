@@ -1,15 +1,16 @@
 # Uma mudança pequena
 
-Para um trabalho pequeno e claro, chame direto o agente que faz. Você pula a passagem de bastão e gasta menos do seu modelo.
+Para um trabalho pequeno e claro, peça a `@zeus`: ele mesmo faz, sem plano nem reunião.
 
-## Chame o agente certo
+## Ou chame um especialista
+
+Quando você sabe a área, um especialista começa com menos texto que `@zeus`, e com as skills daquela área. Ninguém revisa a mudança se você não pedir.
 
 | Você quer mudar | Chame |
 |---|---|
 | Servidor, script, terminal, testes, CI | `@brontes` |
 | Tela, estilo, acessibilidade | `@aphrodite` |
 | Tabela, migração, consulta | `@demeter` |
-| Não sabe | `@zeus` |
 
 ## Escreva um pedido que funciona
 

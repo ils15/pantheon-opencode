@@ -8,7 +8,7 @@ import {
 
 const read = (relPath) => readFileSync(new URL(relPath, import.meta.url), 'utf8')
 
-test('installing a skill is offered with `question`, stays in the project and is run by an agent', () => {
+test('installing a skill is offered with `question`, stays in the project and is never left to the user', () => {
   const zeus = read('../src/agents/zeus.md')
   const flow = read('../src/skills/agent-coordination/SKILL.md')
     .split('## Install a skill')[1]
@@ -17,7 +17,7 @@ test('installing a skill is offered with `question`, stays in the project and is
     zeus,
     /pantheon_skill_search`, then the `agent-coordination` skill, "Install a skill"/,
   )
-  assert.match(zeus, /Never tell the user to run a command that a specialist can run/)
+  assert.match(zeus, /Never tell the user to run a command that you can run/)
   assert.match(zeus, /Starts with `>>` \| Open the `prompt-refinery` skill/)
   assert.match(flow, /ask the user with `question`/)
   assert.match(flow, /\(Recommended\) Install in this project \(\.agents\/skills\/\)/)
@@ -26,7 +26,7 @@ test('installing a skill is offered with `question`, stays in the project and is
     flow,
     /`npx skills add <skill> -a opencode -y`, one command per skill, joined with `&&`/,
   )
-  assert.match(flow, /read it before you attach it/)
+  assert.match(flow, /read it before you use it/)
 })
 
 test('Specialists are instructed to read SKILL.md before they start', () => {

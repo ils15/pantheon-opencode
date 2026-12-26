@@ -1,10 +1,10 @@
 /**
  * Hand each Pantheon agent's role limits to the host as native rules.
  *
- * The roster has always declared them (`edit: deny` for `@zeus`, `task: deny`
+ * The roster has always declared them (`edit: deny` for `@themis`, `task: deny`
  * for the specialists), but nothing passed them on: the host allows what no
  * rule mentions, and the `evaluate` hook keeps an `allow` it receives. Measured
- * on host 2.6.7, `@zeus`, `@athena`, `@themis` and `@iris` could edit source.
+ * on host 2.6.7, `@athena`, `@themis` and `@iris` could edit source.
  *
  * A native rule fixes that and also saves context, because the host drops a
  * tool from the request when every resource of its action is denied. The host
@@ -31,9 +31,8 @@ const HOST_ACTIONS: ReadonlyArray<readonly [roster: string, host: string]> = [
 ]
 
 /**
- * Notes an agent that may not edit source still writes: memory bank and decision
- * records for `@iris`. `@zeus` saves plans with `pantheon_deepwork`; without a rule
- * here the host leaves the edit tools out of his requests.
+ * Notes an agent that may not edit source still writes: memory bank and
+ * decision records for `@iris`.
  */
 const NOTES: Readonly<Record<string, readonly string[]>> = {
   iris: ['.pantheon/*', 'docs/adr/*'],

@@ -6,7 +6,7 @@ O Pantheon bloqueia algumas coisas sempre, pergunta em outras e faz o resto sozi
 
 | O quê | Detalhe |
 |---|---|
-| Edição por quem não constrói | `@zeus`, `@athena`, `@apollo`, `@themis` e `@iris` não editam seu código, nem pelo terminal. |
+| Edição por quem não constrói | `@athena`, `@apollo`, `@themis` e `@iris` não editam seu código, nem pelo terminal. |
 | Dois agentes no mesmo arquivo | Um trabalhador que edita fora dos arquivos dele é recusado. |
 | Mais de quatro ao mesmo tempo | O quinto espera, e o painel diz por quem. |
 | Subagente chamando subagente | Só quem conversa com você distribui trabalho. |
@@ -48,6 +48,6 @@ No painel, `p` pausa: nenhum agente novo começa, e quem está trabalhando termi
 
 ## O que não é uma garantia
 
-- **A revisão de `@themis` depende de `@zeus` chamá-la.** Nenhum bloqueio obriga isso. Se importa, peça.
+- **A revisão de `@themis` é um aviso, não uma trava.** O Pantheon avisa `@zeus` quando uma mudança precisa dela, e ele ainda pode terminar sem. Se importa, peça.
 - **Os limites protegem contra engano, não contra ataque.** Outro programa no seu computador pode mudar os mesmos arquivos.
 - **Suas `permissions` valem mais.** Se você liberar `edit` para `@themis`, ela edita.

@@ -40,7 +40,7 @@ Write what you want in the chat, and how you will know it is done:
 @zeus Add a --min <score> option to repo-health: it must exit with code 1 when the score is below that value. Include a test.
 ```
 
-`@zeus` is the one who takes your requests. It writes no code. This request is clear and small, so it goes straight to `@brontes`, who handles server and terminal code, with no planning stage.
+`@zeus` is the one who takes your requests. This one is clear and small, so it does the work itself: reads the code, writes the change and the test, and runs it. No other agent is called.
 
 > [!TIP]
 > Say the result and how to check it, not the steps. "Exits with code 1 below the score, with a test" helps more than "edit this file".
@@ -51,7 +51,7 @@ Open the dashboard with `/pantheon-cockpit`. Whatever waits for an answer from y
 
 ![Terminal dashboard: what needs you, who is working and how many steps are done](../assets/screens/terminal-overview.png)
 
-*The screen is Pantheon's own, drawn with sample data. In your first task only one agent shows up.*
+*The screen is Pantheon's own, drawn with sample data. In your first task only `@zeus` works, so the team page stays empty.*
 
 If an agent needs permission, press `w` to go to it and answer.
 
@@ -65,7 +65,7 @@ npm test
 node bin/repo-health.mjs --min 90; echo "exit code: $?"
 ```
 
-If something is not what you wanted, answer in the same conversation. The request goes back to the same agent, which still has the context.
+If something is not what you wanted, answer in the same conversation. `@zeus` still has the context.
 
 ## If something goes wrong
 

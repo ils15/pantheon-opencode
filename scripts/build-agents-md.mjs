@@ -112,7 +112,7 @@ const GLOBAL_HEADER = `# Pantheon Agent System — OpenCode
 
 | Agent | Role |
 |-------|------|
-| @zeus | Coordinator. Chooses who does the work and answers the user; never implements. |
+| @zeus | Talks to the user and does the work himself; splits independent parts among the others. |
 | @athena | Plans large or undecided work. |
 | @apollo | Finds and explains code. No edits, no commands. |
 | @brontes | Backend, API, scripts, CI, infrastructure. |

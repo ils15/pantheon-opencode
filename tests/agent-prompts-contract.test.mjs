@@ -20,7 +20,7 @@ const REPORT = ['Result:', 'Changed:', 'Checked:', 'Not checked:', 'decisions_ne
 test('prompts stay short: each agent pays for its own on every request', () => {
   const words = (id) => roster[id].body.split(/\s+/).length
   for (const id of IDS) {
-    const limit = id === 'zeus' ? 1_200 : id === 'athena' ? 650 : 500
+    const limit = id === 'zeus' ? 1_400 : id === 'athena' ? 650 : 500
     assert.ok(words(id) <= limit, `${id} has ${words(id)} words, limit ${limit}`)
   }
 })
@@ -53,7 +53,11 @@ test('only the coordinator asks the user; the others hand the question back', ()
 })
 
 test('nothing is published, and no plan starts, without the yes of the user', () => {
-  assert.match(body('zeus'), /only after the user's yes to that step/)
+  assert.match(
+    body('zeus'),
+    /Publishing \(push, pull request, merge, release\) waits for the user's yes to that step/,
+  )
+  assert.match(body('zeus'), /@iris, after the user's yes to that step/)
   assert.match(body('zeus'), /Nothing is changed before the yes/)
   assert.match(body('athena'), /Zeus shows it and asks for approval/)
   assert.match(body('iris'), /Push, open or edit a pull request or an issue, comment \| Yes/)
@@ -66,7 +70,16 @@ test('nothing is published, and no plan starts, without the yes of the user', ()
 })
 
 test('data, access and proof keep their rules', () => {
-  assert.match(body('zeus'), /REVIEW DUE.*Dispatch @themis/)
+  assert.match(
+    body('zeus'),
+    /`REVIEW DUE` with the files and who looks at them\. Do what it says before you answer/,
+  )
+  assert.match(
+    body('zeus'),
+    /Stored data: before you write, say what happens to the rows that already exist/,
+  )
+  assert.match(body('zeus'), /Queries take parameters\. Secrets never go to a log/)
+  assert.match(body('zeus'), /Never weaken a test to make it pass/)
   assert.match(body('demeter'), /cannot come back, say so/)
   assert.match(body('demeter'), /Never test on a database that holds real data/)
   assert.match(body('iris'), /Never store secrets, tokens/)

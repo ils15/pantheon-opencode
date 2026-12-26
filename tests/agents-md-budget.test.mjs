@@ -155,7 +155,7 @@ test('prompt ceilings are not stale padding above measured usage', () => {
 const GATE_PHRASES = [
   ['iris-approval-gate', 'Never pushes or merges without explicit human approval'],
   ['apollo-read-only', 'No edits, no commands'],
-  ['athena-zeus-plan-only', 'never implements'],
+  ['plan-before-approval', 'shows the whole plan to the user before asking for approval'],
   ['sandbox-not-dev-env', 'NEVER in the development environment'],
   ['memory-no-secrets', 'Never store secrets, credentials, or tokens'],
   ['coverage-and-security-gates', 'does NOT weaken stronger gates'],

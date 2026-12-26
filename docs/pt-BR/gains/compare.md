@@ -6,8 +6,8 @@ O OpenCode sozinho já é uma ferramenta completa. Esta página diz o que o Pant
 
 | | Só o OpenCode | Com o Pantheon |
 |---|---|---|
-| Quem faz | Um agente, ou os subagentes que você criar | Oito agentes prontos, cada um com um papel |
-| Quem revisa | A mesma conversa, ou você | `@themis`, que não escreveu o código e não pode editá-lo |
+| Quem faz | Um agente, ou os subagentes que você criar | `@zeus`, e sete especialistas prontos para quando ajudam |
+| Quem revisa | A mesma conversa, ou você | `@themis`, nas mudanças de risco. Ela não escreveu o código e não pode editá-lo |
 | Limites por papel | Os que você escrever em `permissions` | Prontos para cada agente, e os seus continuam valendo mais |
 | Plano longo | Na conversa | Em arquivos, com objetivos e prova por etapa |
 | Trabalho em paralelo | Subagentes na mesma pasta, ou worktrees que você organiza | Uma cópia por agente, um dono por arquivo, testes depois da junção |
@@ -16,7 +16,7 @@ O OpenCode sozinho já é uma ferramenta completa. Esta página diz o que o Pant
 
 ## Quanto custa
 
-- **Mais texto por conversa.** `@zeus` começa com cerca do dobro do que o OpenCode envia. Veja [os números](measured.md).
+- **Mais texto por conversa.** `@zeus` começa com cerca de um quarto a mais do que o OpenCode envia. No nosso teste, cada trabalho certo custou US$ 0,0123, contra US$ 0,0111 com um agente só. Veja [os números](measured.md).
 - **Mais chamadas.** Um plano, uma revisão e um conselho são novas chamadas ao modelo. Existem para achar erros cedo, e são pagas.
 - **Mais uma coisa para aprender.** Oito nomes, alguns comandos e uma pasta no seu projeto.
 

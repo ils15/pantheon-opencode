@@ -79,29 +79,9 @@ failing-closed gates, but they are not the reviewer:
 | Read-only sessions may not mutate | `tool.execute.before` throws | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) (blocked-tool set, including `task`/`subagent`), [`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts) |
 | A child session may not delegate again | same guard, child-session branch; the permission hook also checks `parentID` | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
 | Caller/target delegation matrix | the permission hook, when the host exposes it (see [§3.5](#35-what-you-can-rely-on-at-runtime)) | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
-| The orchestrator's source-read policy denies checked source targets | `zeusReadGuard` throws for denied targets | [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts), fed by the agent of the `execute.before` event ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)) |
 | Code-mode scripts must be approved | SHA-256 manifest, opt-in | [`src/mcp/pantheon-mcp-server.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/mcp/pantheon-mcp-server.mjs) via `approve_code_script` |
 | Routing/frontmatter consistency | repo validator script | `scripts/validate-routing.mjs` |
 | Secrets | pre-commit gitleaks + CI scan | `.pre-commit-config.yaml:7` |
-
-Zeus' `grep` guard requires an explicit, non-empty `path` resolving to an
-existing regular file within the project root. Immediately before the host
-tool executes, it resolves and checks the target: stable symlink aliases into
-`src/`, `tests/`, or `scripts/` are denied, as are unresolved paths,
-directories (including the project root), `..`, and paths outside the
-project. This blocks source reads through stable symlink aliases and prevents
-recursive expansion. It rejects every `include` filter because the host's
-relative glob base and basename matching semantics are not established. An
-exact allowed docs file with a normal text query (for example,
-`path: "docs/OVERVIEW.md"`, `pattern: "secret"`) remains searchable. Other agents'
-grep behavior is unchanged.
-
-This check does not pin an inode or make checking and opening the path atomic:
-the host opens the target after the pre-execution check. A process able to
-mutate the workspace concurrently may replace the path or symlink and race the
-check. Treat this as a policy boundary against ordinary or accidental access,
-not isolation from a hostile local process with workspace write access; it does
-not make symlink source reads impossible under adversarial concurrent mutation.
 
 **One of those is stronger than "repo validator script" suggests — with one hole in it
 (dated fact).** The routing validator runs as a named step inside the `validate` job
@@ -170,9 +150,8 @@ considering uncertainty, specialist domain, dependencies, risk, and verification
 
 | Situation | Route |
 |---|---|
-| Self-contained work that needs no specialist | Do it inline; do not delegate merely to move it elsewhere |
-| One bounded task needing a specific domain | One correct specialist, with relevant context and focused verification |
-| Independent fronts that can proceed separately | Zeus may make separate root dispatches; dependent work stays ordered |
+| Anything one good engineer would do, small or large | Zeus does it himself; no delegation merely to move it elsewhere |
+| Three or more independent parts, each large and with no file in common | One specialist per part, dispatched in the same turn; dependent work stays ordered |
 | Unclear, broad/material, sensitive, destructive, or high-uncertainty work | Add only the planning, review, artifact, and approval gates the risk requires |
 
 Auth/security, data/schema, destructive or material changes, and uncertainty that
@@ -205,10 +184,12 @@ uses the native `ctx.session.*` APIs. See [§3.1](#31-two-mechanisms-and-what-ea
 ### 1.6 The review notice
 
 [`src/pantheon/review-due.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/review-due.ts) compares the git tree
-from the first delegation with the one a worker leaves behind. When the difference touches
+from before the first edit or delegation with the one left behind. When the difference touches
 stored data, an API, access or secrets, or changes an exported signature, Zeus receives
-`[Pantheon] REVIEW DUE` with the files and the reason, together with the worker's report.
+`[Pantheon] REVIEW DUE` with the files and the reason.
 If he is about to finish without having called `@themis`, he is told a second and last time.
+With the plugin option `review: "self"` he is asked, once, to read the change again with a list
+of what to look for, and no reviewer is called.
 
 It is a notice and not a gate: nothing is blocked. It reads paths and changed lines, not
 meaning, so it can miss a risk that looks ordinary. Tests, documentation and lock files are
@@ -231,7 +212,7 @@ that layer provided and where the capability now has no replacement.
 |---|---|---|---|---|
 | 1 | Per-agent frontmatter | [`src/agents/*.md`](https://github.com/ils15/pantheon-opencode/tree/main/src/agents) | `mode`, `temperature`, `reasoning_effort` and the body reach the host through the roster the plugin registers. The `permission:` block does **not** reach it. | **Partly** — see [§2.6](#26-which-layer-is-load-bearing) |
 | 2 | Routing matrix + permission keys | [`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml) | `presets:` and `presets.<n>.agents.<a>.model` are read at runtime. **Every other permission and delegation key in it is decorative** — decorative here means *no code in this repository reads it*; it does **not** mean the host ignores it ([§2.6](#26-which-layer-is-load-bearing)). | **No** — see [§2.3](#23-layer-2-routingyml-what-is-read-and-what-is-not) |
-| 3 | The plugin's runtime guards | `tool.execute.before`, `permission.evaluate` | Blocked-tool set for read-only sessions, the caller/target delegation matrix, and the orchestrator read guard. This is the only layer in the package that can stop a call. | **Yes** — see [§2.4](#24-layer-3-the-plugins-runtime-guards) |
+| 3 | The plugin's runtime guards | `tool.execute.before`, `permission.evaluate` | Blocked-tool set for read-only sessions, and the caller/target delegation matrix. This is the only layer in the package that can stop a call. | **Yes** — see [§2.4](#24-layer-3-the-plugins-runtime-guards) |
 
 ### 2.2 Layer 1 — per-agent frontmatter
 
@@ -287,7 +268,7 @@ for the same block.
 ### 2.4 Layer 3 — the plugin's runtime guards
 
 This is the only layer in the package that can stop a call, and it runs inside the
-host process, not at install time. Three guards, all in the `tool.execute.before`
+host process, not at install time. Two guards, both in the `tool.execute.before`
 path (`src/plugin.ts` wires it; the logic is
 [`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts)):
 
@@ -295,15 +276,6 @@ path (`src/plugin.ts` wires it; the logic is
 |---|---|---|
 | `DEFAULT_BLOCKED_TOOLS` | A mutating tool call in a read-only session. The set is the blocked-tool default for those sessions, including the native delegation tools (`task` and `subagent`), so a read-only agent cannot spawn children even without the permission hook. | [`delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts), applied at `:521` |
 | The caller/target matrix (`isDelegationAllowed`) | A delegation the matrix does not admit: orchestrator → anyone, `athena`/`brontes` → `apollo` only, everything else denied. | [`delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
-| `zeusReadGuard` | The orchestrator's `read`/`glob`/`grep` of checked source, tests and scripts. | [`delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts) |
-
-The read guard's rules are stated in [§1.2](#12-what-the-reviewer-enforces-and-what-it-does-not):
-a non-empty `path` resolving to an existing regular file inside the project root,
-with stable symlink aliases into `src/`, `tests/` or `scripts/` denied, along with
-unresolved paths, directories, `..`, out-of-project paths and every `include`
-filter. Its limit is unchanged: the host opens the target after the pre-execution
-check, so it is a policy boundary against ordinary or accidental access, not
-isolation from a process that can mutate the workspace concurrently.
 
 On a host that exposes the permission domain, the same delegation matrix is also
 enforced through `permission.evaluate` ([§3.5](#35-what-you-can-rely-on-at-runtime)).
@@ -351,8 +323,8 @@ its role does not use them. Worktree and scheduling tools, and the host's skills
 OpenCode itself, stay with `@zeus`. Pantheon's own tools follow the same rule: cost,
 presets, schedules and agent creation are for `@zeus`, review verdicts for `@zeus` and
 `@themis`, and storing memory for `@zeus` and `@iris`. The host then refuses the call and leaves the tool out of
-the agent's request. `@zeus` may still write under `.pantheon/`, and `@iris` there and
-under `docs/adr/`.
+the agent's request. `@zeus` edits files and runs commands. `@iris` may still write under
+`.pantheon/` and `docs/adr/`.
 
 Two tools depend on the session, not on the role. When a Pantheon agent runs as a
 subagent, `subagent` and `question` leave its request: a child does not delegate, and
@@ -364,10 +336,10 @@ The same holds for an edit guardrail or a high-risk call that needs your approva
 child reports the marker (`guardrail-approval-…`), its caller asks you, and after a yes the
 exact same call passes for 15 minutes. Your yes covers that call only.
 
-Your rules are applied after these, so yours win. To let `@zeus` edit files, for example:
+Your rules are applied after these, so yours win. To have `@zeus` ask before each edit, for example:
 
 ```json
-{ "agents": { "zeus": { "permissions": [{ "action": "edit", "resource": "*", "effect": "allow" }] } } }
+{ "agents": { "zeus": { "permissions": [{ "action": "edit", "resource": "*", "effect": "ask" }] } } }
 ```
 
 A rule that allows everything (`action: "*"`) lifts them as well. The rest of the block,
@@ -471,7 +443,7 @@ ask for permission itself.
   are not Pantheon's, such as `build`, follow only your rules.
 - **`shell`** is the host's native tool. Pantheon no longer registers its own, which
   used to replace it and skip `shell` rules. On top of your rules, Pantheon refuses
-  destructive commands and any command from `@zeus`, `@athena` or `@apollo`.
+  destructive commands and any command from `@athena` or `@apollo`.
 - **`vision_describe`** has no host evaluation; its protection is the plugin's own guard.
 
 **An `ask` can still be answered for you.** With auto-permissions on (the default),
@@ -493,8 +465,7 @@ Stated plainly, with the evidence.
 
 **Layer 3, the plugin's runtime guards, is load-bearing.** It is the only layer in
 this package that can stop a call, and it decides the read-only question through
-`DEFAULT_BLOCKED_TOOLS`, the delegation question through the caller/target matrix,
-and the orchestrator's source-read question through `zeusReadGuard`
+`DEFAULT_BLOCKED_TOOLS` and the delegation question through the caller/target matrix
 ([§2.4](#24-layer-3-the-plugins-runtime-guards)).
 
 **Layer 1 (frontmatter) is load-bearing only through the roster.** `mode`,
@@ -711,47 +682,10 @@ The tool guard (`createEnforcementGuard`) does not carry this matrix, because th
 `execute.before` event names the active agent but not the session tree. It still
 denies mutating tools in a read-only session.
 
-The Zeus read guard is a **separate call in the same `execute.before` handler**,
-fed from the event's own `agent` field, so identifiable `read`/`glob`/`grep`
-targets in `src/`, `tests/` or `scripts/` by Zeus throw. The agent name is
-normalized first, so `Zeus` and `zeus` are the same caller.
-
-The guard normalizes paths and checks every path-bearing argument, not just the
-first one: `./src/x`, `src\x` and `/repo/src/x` are the same source tree as
-`src/x`, and `grep` with `path: "src"` plus a harmless `pattern` no longer
-slips through on the query. Every target is resolved before policy decisions —
-`docs/link → ../src` is `src/` — including a path that does not exist yet: its
-deepest existing ancestor is resolved and the rest re-appended. Resolved
-`src/`, `tests/` and `scripts/` targets are always denied; `.md`, `.pantheon/`
-or `memories/` names cannot exempt a code-root target. Project-root
-`.pantheon/**` and `memories/**` remain readable. An existing dangling symlink
-and any other resolution failure (a symlink loop, for example) are DENIALS.
-Component walks are capped at 64; exceeding the cap also denies. Resolution
-lives at the CALL SITES (`createGuardPathResolver` in
-`src/pantheon/guard-path.ts`), not in the predicate: `zeusReadGuard` stays pure
-and synchronous, and the `execute.before` handler hands it the resolver. This is a pre-execution
-path check, not an inode pin or atomic check-and-open: a process with workspace
-write access can race the check by mutating the filesystem before the host opens
-the target. The guard is a policy boundary against ordinary or accidental
-access, not isolation against a hostile local process; adversarial concurrent
-mutation can still enable a symlink source read.
-
-**Conservative glob boundary:** Zeus may glob exact, non-wildcard paths such as
-`docs/OVERVIEW.md`. Any `glob` path or pattern containing `*`, `?`, brackets, braces,
-or parentheses is denied before host expansion, including `**/*.ts`,
-`*/*/*.ts`, `docs/*/**/*.ts`, and otherwise docs-anchored wildcard patterns.
-The guard does not assume or claim host glob expansion or symlink-follow
-behavior; since it cannot safely preflight expansion, it fails closed on all
-wildcard patterns. Direct `path` arguments to `grep` and `glob` are still
-resolved and checked independently. The `pantheon_bounded_read` tool
-applies the same restriction
-to its own targets (`src/`, `tests/`, `scripts/` are refused with
-`PATH_DENIED`) while keeping docs, config, the memory bank and `.pantheon/`
-readable — otherwise a root-Zeus-only tool would be a wider door than the
-`read` it replaces. `bounded_read` additionally refuses any path or component
-that is a symlink; the guard only refuses a target that RESOLVES into a denied
-root, so a link inside `docs/` stays readable and the native `read` resolution
-is still the host's.
+Until 2.12 a further guard kept Zeus from reading `src/`, `tests/` and `scripts/`, because he
+only coordinated. He now does the work, so that guard is gone. The `pantheon_bounded_read` tool
+still refuses those folders (`PATH_DENIED`) and any symlink; Zeus reads code with the host's own
+`read`.
 
 The matrix lives in the permission hook, and that hook exists only when the host exposes `ctx.permission.hook`. If the host lacks it or
 registration fails, `markUnsupported('permission-hook')`
@@ -776,9 +710,8 @@ read-only guard enforces it even when the matrix is unavailable.
 
 ### 3.6 Proportionality and overhead evaluation
 
-For a clear, bounded, reversible, low-uncertainty, non-sensitive task, route to one
-correct domain specialist when delegation is needed. That specialist inspects the
-necessary local context, implements and verifies the change. Do not add a routine
+For a clear, bounded, reversible, low-uncertainty, non-sensitive task, Zeus inspects the
+necessary local context, implements and verifies the change himself. Do not add a routine
 plan, separate discovery pass, council, or Themis review. Keep applicable planning,
 review, and human-approval gates for broad/material or high-uncertainty work, auth or
 security, data/schema, destructive operations, and user-visible API changes. The

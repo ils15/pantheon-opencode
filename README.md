@@ -2,7 +2,7 @@
 
 # Pantheon
 
-Pantheon is an [OpenCode](https://opencode.ai/) plugin with 8 specialized agents. You make a request, it picks who plans, who writes and who reviews, and brings to you only what needs your decision.
+Pantheon is an [OpenCode](https://opencode.ai/) plugin with 8 agents. You make a request to `@zeus`, who does the work, calls a specialist only when it helps, has risky changes reviewed, and brings to you only what needs your decision.
 
 [Wiki](https://ils15.github.io/pantheon-opencode/) · [Português](README.pt-BR.md) · [What's new](CHANGELOG.md) · [MIT License](LICENSE)
 
@@ -27,7 +27,7 @@ The walkthrough, with a sample project, is in [Your first task](docs/start/first
 
 ## What changes in your day
 
-- **A small change stays small.** A clear request goes straight to the agent that does it, with no plan and no meeting.
+- **A small change stays small.** `@zeus` does it alone, with no plan and no meeting.
 - **A big job becomes a plan you approve.** `/pantheon-deepwork` splits it into steps, saves the progress and continues in another session.
 - **The reviewer cannot edit.** `@themis` reads the change and runs the tests, but OpenCode refuses any edit it tries.
 - **Parallel work without collisions.** Up to four agents at once, and never two owners for the same file.
@@ -37,7 +37,7 @@ The walkthrough, with a sample project, is in [Your first task](docs/start/first
 
 | Agent | Takes care of | Edits code |
 |---|---|:---:|
-| `@zeus` | Your requests, and who does each one | no |
+| `@zeus` | Your requests, from reading the code to the tests | yes |
 | `@athena` | Plans and architecture | no |
 | `@apollo` | Finding things in the code | no |
 | `@brontes` | Server, terminal and infrastructure | yes |
@@ -46,7 +46,9 @@ The walkthrough, with a sample project, is in [Your first task](docs/start/first
 | `@themis` | Review, tests and security | no |
 | `@iris` | Git, releases and project notes | no |
 
-## What it costs in context
+## What it costs
+
+In 2.13 `@zeus` does the work instead of handing it all out. On twelve jobs with a real model, that got the same number right as before (35 of 37) for 36% less per correct job. One agent without Pantheon costs about 10% less than that, and the test has no large job. [What it shows and what it does not](docs/gains/measured.md).
 
 In 2.13, reading four files in full takes 46% fewer input tokens than in 2.12: from 127,915 to 68,655. Measured on OpenCode 2.6.7 with a simulated model, which shows what is sent and not the quality of the answers. The test and the numbers per agent are in [Measured results](docs/gains/measured.md).
 

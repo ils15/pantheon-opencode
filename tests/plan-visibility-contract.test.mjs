@@ -35,7 +35,7 @@ test('Athena hands the whole plan to Zeus, and Zeus shows it before he asks', ()
   assert.match(athena, /\*\*Called by Zeus:\*\* return the plan and end\. Zeus shows it and asks/)
   assert.match(agentReturnFormat, /complete plan in Markdown, never a summary or a path/)
   assert.match(agentReturnFormat, /shows the whole plan to the user before asking for approval/)
-  const plans = zeus.split('## 5. Plans')[1].split('\n## ')[0]
+  const plans = zeus.split('## 6. Plans')[1].split('\n## ')[0]
   assert.ok(plans.indexOf('show the user') < plans.indexOf('Ask for the open decisions'))
   assert.match(plans, /pantheon_deepwork/)
   assert.match(plans, /Nothing is changed before the yes/)

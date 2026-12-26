@@ -6,8 +6,8 @@ OpenCode alone is already a complete tool. This page says what Pantheon adds, wh
 
 | | OpenCode alone | With Pantheon |
 |---|---|---|
-| Who does the work | One agent, or the subagents you create | Eight agents ready, each with a role |
-| Who reviews | The same conversation, or you | `@themis`, who did not write the code and cannot edit it |
+| Who does the work | One agent, or the subagents you create | `@zeus`, and seven specialists ready for when they help |
+| Who reviews | The same conversation, or you | `@themis`, on risky changes. It did not write the code and cannot edit it |
 | Limits by role | The ones you write in `permissions` | Ready for each agent, and yours still win |
 | Long plan | In the conversation | In files, with goals and proof per step |
 | Work in parallel | Subagents in the same folder, or worktrees you organize | One copy per worker, one owner per file, tests after the merge |
@@ -16,7 +16,7 @@ OpenCode alone is already a complete tool. This page says what Pantheon adds, wh
 
 ## What it costs
 
-- **More text per conversation.** `@zeus` starts with about twice what OpenCode sends. See [the numbers](measured.md).
+- **More text per conversation.** `@zeus` starts with about a quarter more than OpenCode sends. In our test, each correct job cost US$ 0.0123, against US$ 0.0111 with one agent alone. See [the numbers](measured.md).
 - **More calls.** A plan, a review and a council are new calls to the model. They exist to find mistakes early, and they are paid.
 - **One more thing to learn.** Eight names, a few commands and a folder in your project.
 

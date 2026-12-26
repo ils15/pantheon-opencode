@@ -11,8 +11,8 @@ const tdd = read('../src/skills/tdd-with-agents/SKILL.md')
 const generated = read('../AGENTS.md')
 
 test('small bounded changes use direct, proportionate execution', () => {
-  assert.match(zeus, /Any other change \| Dispatch the specialist who owns most of it \| 1 agent/)
-  assert.match(zeus, /searching first only repeats that work/)
+  assert.match(zeus, /Everything else, small or large \| Do it yourself \(section 2\) \| 0 \|/)
+  assert.match(zeus, /Every agent you call costs a whole new conversation/)
   assert.match(zeus, /When one specialist takes the whole request, one line is enough/)
   assert.match(artifacts, /trivial|bounded/i)
   assert.match(artifacts, /read-only/i)

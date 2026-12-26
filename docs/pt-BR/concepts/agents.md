@@ -2,13 +2,15 @@
 
 Cada agente tem um papel e um limite. O limite é uma regra no OpenCode: ele recusa a ação e nem mostra a ferramenta ao agente.
 
-## Quem coordena
+## Quem recebe seu pedido
 
-**`@zeus`** recebe seus pedidos, escolhe quem faz e mostra o resultado. Não escreve código e não roda comandos. Só grava planos e notas em `.pantheon/`.
+**`@zeus`** recebe seus pedidos e faz o trabalho: lê o código, muda, roda os testes e mostra o resultado. Ele chama outro agente só pelo que esse agente acrescenta: partes independentes feitas ao mesmo tempo, um plano para algo grande, ou a revisão de uma mudança de risco.
 
 **`@athena`** planeja. Lê o projeto e devolve etapas, riscos e como conferir cada uma. Não escreve nada.
 
-## Quem constrói
+## Quem constrói uma parte
+
+`@zeus` chama estes três quando o trabalho tem partes independentes, ou você chama um deles direto.
 
 **`@brontes`** cuida de servidor, APIs, scripts e infraestrutura, em TypeScript, Python, Go, Rust ou Java.
 

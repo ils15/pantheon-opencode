@@ -667,7 +667,7 @@ test('evaluateAutoPermission: read-only agents are denied mutating actions', () 
   const event = {
     action: 'edit',
     resources: ['src/file.ts'],
-    agent: 'zeus',
+    agent: 'athena',
     effect: 'ask',
   }
   const result = evaluateAutoPermission(event, { cwd: '/workspace' })

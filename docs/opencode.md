@@ -457,7 +457,7 @@ Command output reaches the model without colors, overwritten progress and the li
 tests. Set `options.lean_results` to `false` to get every line.
 
 `options.review` says who looks at a change that touches stored data, an API, access or secrets
-before the answer: `self` (the default) has Zeus read it once more, `themis` sends it to the reviewer.
+before the answer: `themis` (the default) sends it to the reviewer, `self` has Zeus read it once more.
 
 The same object takes `read_tags`. `hashline_edit` needs a short ref on every line of a
 `read` result, and those refs make a file about 16% longer for the model. With `auto`
@@ -756,12 +756,11 @@ The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in
   idle reports, dispatch mirror — lived in the removed generation's event hook
   and `pantheon-hooks.ts`).
 
-Everything else the removed generation wired is here: the Zeus read guard, the
+Everything else the removed generation wired is here: the
 compaction context, vision history sanitization, the post-write formatter, and
 the delegation audit trail (start/stop records joined on `delegation_id`).
 
-`pantheon_bounded_read` applies the same code-root restriction as the
-read guard: `src/`, `tests/` and `scripts/` are refused; docs, config, the
+`pantheon_bounded_read` refuses `src/`, `tests/` and `scripts/`; docs, config, the
 memory bank and `.pantheon/` remain readable.
 
 ### Working until a goal is met

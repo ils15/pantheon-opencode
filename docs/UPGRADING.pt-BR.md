@@ -106,11 +106,19 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 
 ## O que mudou de comportamento na 2.13
 
-- **Quem coordena não edita mais o código.** `@zeus`, `@athena`, `@themis` e
-  `@iris` sempre foram descritos como somente leitura, mas o OpenCode nunca era
-  avisado. Agora ele recusa. `@zeus` ainda grava em `.pantheon/`, e `@iris` ali e em
-  `docs/adr/`. Se você contava com um deles editando arquivos, peça a um construtor
-  como `@brontes`, ou libere `edit` para esse agente nas suas `permissions`, que
+- **`@zeus` faz o trabalho.** Antes ele distribuía tudo. Agora lê, edita e roda comandos,
+  e chama outro agente para partes grandes e independentes, um plano ou uma revisão. Para
+  ele perguntar antes de cada edição, ponha nas suas `permissions` do `zeus`
+  `{ "action": "edit", "resource": "*", "effect": "ask" }`; o mesmo vale com `shell`.
+- **Mudança de risco vai para `@themis`.** Quando uma mudança mexe em dados gravados, API,
+  acesso ou segredos, o plugin avisa `@zeus` para chamá-la. Com a opção `review` do plugin
+  em `"self"`, ele relê a mudança em vez disso.
+- **A saída dos comandos ficou menor.** As linhas dos testes que passaram ficam de fora.
+  Ponha a opção `lean_results` do plugin em `false` para manter.
+- **`@athena`, `@themis` e `@iris` não editam mais o código.** Sempre foram descritas
+  como somente leitura, mas o OpenCode nunca era
+  avisado. Agora ele recusa. `@iris` ainda grava em `.pantheon/` e em
+  `docs/adr/`. Se você contava com uma delas editando arquivos, peça a `@zeus`, ou libere `edit` para esse agente nas suas `permissions`, que
   continuam valendo mais.
 - **`@iris` e `@themis` também não gravam código pelo terminal.** `@iris` roda `git`,
   `gh` e comandos que só leem, como `head` e `grep`. `@themis` roda qualquer
@@ -125,7 +133,7 @@ Novos jobs em segundo plano desse agente recebem apelidos como `bro-1`, não `he
 - **O Deepwork escreve no seu idioma.** O `PLAN.md` e as mensagens seguem o idioma das
   configurações do Pantheon, e ficam em inglês quando nada indica outro.
 - **Cada agente vê só as ferramentas do seu papel.** Imagem e vídeo ficam com
-  `@zeus` e `@aphrodite`; sessões, worktrees, agendamentos, custos, presets e
+  `@aphrodite`; sessões, worktrees, agendamentos, custos, presets e
   criação de agentes ficam com `@zeus`. Gravar memória fica com `@zeus` e `@iris`.
 - **As 26 skills viraram 17.** `fast-path-execution` e `auto-continue` estão em
   `agent-coordination`; `test-slicing` em `tdd-with-agents`; `verification-planning` em

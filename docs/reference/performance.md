@@ -17,19 +17,19 @@ Nothing here changes security semantics; every gate keeps its default.
 ## What each request carries
 
 Measured on OpenCode 2.6.7 with `node bench/bin/context-cost.mjs --bin <opencode>`, on
-2026-12-25. Tokens are characters / 4, for the system prompt plus the tool definitions of
+2026-12-26. Tokens are characters / 4, for the system prompt plus the tool definitions of
 the first request. OpenCode alone is 6,372.
 
 | Agent | 2.12.0 | Now | Change |
 |---|---:|---:|---:|
-| `@zeus` | 13,232 | 12,332 | -7% |
-| `@athena` | 10,283 | 6,832 | -34% |
-| `@apollo` | 7,874 | 3,884 | -51% |
-| `@brontes` | 10,368 | 7,864 | -24% |
-| `@aphrodite` | 9,611 | 7,664 | -20% |
-| `@demeter` | 8,991 | 6,153 | -32% |
-| `@themis` | 10,636 | 7,022 | -34% |
-| `@iris` | 8,310 | 5,324 | -36% |
+| `@zeus` | 13,232 | 7,877 | -40% |
+| `@athena` | 10,283 | 4,375 | -57% |
+| `@apollo` | 7,874 | 3,368 | -57% |
+| `@brontes` | 10,368 | 5,391 | -48% |
+| `@aphrodite` | 9,611 | 5,881 | -39% |
+| `@demeter` | 8,991 | 4,790 | -47% |
+| `@themis` | 10,636 | 4,118 | -61% |
+| `@iris` | 8,310 | 4,699 | -43% |
 
 An agent called by another one also loses the `question` tool, and `@athena` and
 `@brontes` the `subagent` tool: a child neither delegates nor asks you. Without `question`
@@ -38,8 +38,7 @@ the provider's prompt cache keeps working; the script fails when it does not.
 
 ## Does the team earn its cost?
 
-`bench/bin/compare.mjs` runs ten small tasks (edits, backend, screen, data, three layers at
-once, investigation, review) on several setups with the same model, judges each result by
+`bench/bin/compare.mjs` runs a set of tasks on several setups with the same model, judges each result by
 running it, and reports how many passed, the cost per task that passed, and the time.
 
 ```sh
@@ -50,8 +49,38 @@ node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --arm team=. --
 `--max-usd` and does not start another run that could pass it; the request in flight when the
 cap is reached is still charged. `--plan` lists the runs without calling anything.
 
-Result of December 26, 2026, DeepSeek V4.1 Flash on OpenCode Go, ten tasks, five runs each,
-counted at the model's list price:
+### `@zeus` does the work (2.13)
+
+December 26, 2026, DeepSeek V4.1 Flash on OpenCode Go, at the model's list price. Twelve
+scenarios written by someone who had not seen the prompts, kept aside until the prompts were
+frozen; three runs each, one of them four.
+
+| Setup | Passed | Cost per task that passed | Mean time |
+|---|---:|---:|---:|
+| `@zeus` only coordinates (before) | 35 of 37 | US$ 0.0191 | 132 s |
+| `@zeus` does it, `@themis` reviews risky changes (default) | 35 of 37 | US$ 0.0123 | 99 s |
+| `@zeus` does it and reads risky changes again (`review: "self"`) | 35 of 37 | US$ 0.0115 | 91 s |
+| One agent, OpenCode's `build` without Pantheon | 33 of 36 | US$ 0.0111 | 80 s |
+
+Against the old way, the default costs 36% less per task that passed (95% interval per run: 20%
+to 50% less). The mean time is 25% lower, with an interval from 47% less to 7% more, so it is
+not settled. The default and `self` are 7% apart, within chance.
+
+`@themis` was called in all 7 runs whose change needed a review, against 2 of 7 before. Two
+judges read 42 changes to data, APIs and access without knowing the setup, counting only defects
+they reproduced: no serious one in the two scenarios of this test, in any setup; in four larger
+tasks used for tuning, four in seven changes reviewed by `@themis` and two in seven read again by
+`@zeus`. The writer and the reviewer ran on the same model.
+
+Almost every setup passed almost everything, so this measures cost and not who gets more right.
+The largest project had 32 files, no task took hours, and only one model was tested. The study,
+in Portuguese, is in
+[`docs/research/2026-12-26-prompts`](https://github.com/ils15/pantheon-opencode/blob/main/docs/research/2026-12-26-prompts/README.md).
+
+### The team on small tasks (before)
+
+The same day and model, ten small tasks (edits, backend, screen, data, three layers at once,
+investigation, review), five runs each, when `@zeus` handed out all the work:
 
 | Setup | Passed | Cost per task that passed | Mean time |
 |---|---:|---:|---:|
@@ -60,15 +89,14 @@ counted at the model's list price:
 | The same team with prompts 32% to 46% shorter | 45 of 50 | US$ 0.0105 | 64 s |
 
 **On small tasks the team did not get more right, and cost about three times as much.** All three
-setups failed every run of the same task, a migration that has to be undone exactly. Give small
-work to one agent and keep `@zeus` for work that has parts to split, which this test does not
-measure.
+setups failed every run of the same task, a migration that has to be undone exactly. This is the
+result that led to `@zeus` doing the work.
 
-The shorter prompts are not in Pantheon. The rule, set before the runs, was at most 10% more per
+Those shorter prompts were not adopted. The rule, set before the runs, was at most 10% more per
 task that passed; they cost 48% more (95% interval: 28% to 71%). Fixed text is cheap here because
 the provider caches it, and almost all the difference is `@themis`: the shorter `@zeus` called
-her 21 times in 50 runs, today's never did, although its prompt asks for a review when stored
-data or an API changes. In a separate run of five tasks, four of that kind, today's prompt
+her 21 times in 50 runs, the one of that day never did, although its prompt asked for a review when stored
+data or an API changes. In a separate run of five tasks, four of that kind, that prompt
 with that call working passed 20 of 20, as it does without it, and cost twice as much.
 
 What this does not show: how other models behave, long or multi-session work, large repositories,

@@ -2715,9 +2715,6 @@ interface V2ToolExecuteBeforeEvent {
  * `parentID` is denied". Both are proved in
  * tests/pantheon/plugin-contract.test.ts and
  * tests/pantheon/delegation-policy.test.ts.
- *
- * The Zeus read guard is a SEPARATE call in the same `execute.before` handler
- * (issue #264), fed from the same event `agent`; it is not part of this guard.
  */
 const v2EnforcementGuard = createEnforcementGuard({
   getReadOnlySessions: () => readOnlyRegistry.sessionIDs(),

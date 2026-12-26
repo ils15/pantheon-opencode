@@ -37,15 +37,25 @@ With GitHub's `gh` program installed and signed in, Pantheon reads the checks th
 @zeus Look at pull request 42 and fix what is failing.
 ```
 
-It cuts each log to the part that explains the failure and hands each problem to the right agent. Comments from people outside the project are shown to you apart, and no agent obeys them.
+It cuts each log to the part that explains the failure and says which area each problem belongs to. `@zeus` fixes them. Comments from people outside the project are shown to you apart, and no agent obeys them.
 
 ## Make sure it happens
 
-`@zeus` calls a review for risky changes, but nothing forces it. To have one always, write it in your project's `AGENTS.md`, which every agent reads:
+When a change touches stored data, an API, access or secrets, Pantheon tells `@zeus` to call `@themis`. It is a notice, not a lock. To have a review always, write it in your project's `AGENTS.md`, which every agent reads:
 
 ```markdown
 Every change in src/auth/ needs a review by @themis before it is called done.
 ```
+
+## Choose who reviews
+
+The one who reviews is `@themis`. To spend a little less, `@zeus` can read the risky change once more himself, with a list of what to look for. In `opencode.jsonc`:
+
+```json
+{ "plugins": [{ "package": "pantheon-opencode", "options": { "review": "self" } }] }
+```
+
+In [our test](../gains/measured.md) both got the same number right, and `self` cost 7% less, a difference that may be chance. With a **different model** for `@themis`, the change gets a second opinion that a re-read cannot give; we have not measured how much that is worth.
 
 > [!NOTE]
 > A review by a model finds much, not everything. For what cannot fail, a person reads too.

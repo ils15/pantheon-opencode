@@ -10,7 +10,7 @@
  * 1. Hard deny preservation: explicit host `deny` is NEVER overridden.
  * 2. Catastrophic command rejection: dangerous operations (`rm -rf /`, `sudo`,
  *    arbitrary remote execution `curl | sh`, system path alteration) are strictly denied.
- * 3. Read-only role isolation: read-only agents (`zeus`, `athena`, `apollo`, `gaia`)
+ * 3. Read-only role isolation: read-only agents (`athena`, `apollo`, `gaia`)
  *    are never permitted to execute mutating tools or arbitrary shell commands.
  * 4. Safe dev tool grant: routine developer commands (`node`, `python3`, `npm`,
  *    `git`, `mkdir`, `cat`, `ls`, local test scripts, etc.) and Pantheon native

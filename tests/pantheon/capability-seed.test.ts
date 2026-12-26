@@ -4,7 +4,7 @@
  * The V2 seed (`src/pantheon/unsupported.mjs`) is what install and `doctor`
  * show a migrating user, and what the plugin itself appends to at runtime. It
  * had drifted: it listed only the adapter's scope choices while four V1
- * behaviours (Zeus read guard, compaction context, tool
+ * behaviours (compaction context, tool
  * ceiling, todo restore, delegation audit) were missing from the V2 surface with
  * no marker at all.
  *
@@ -61,12 +61,6 @@ interface Mechanism {
 }
 
 const MECHANISMS: readonly Mechanism[] = [
-  {
-    id: 'zeus-read-guard (#264)',
-    state: 'ported',
-    v1: /zeusReadGuard\(/,
-    v2: /zeusReadGuard\(/,
-  },
   {
     id: 'compaction-context (#266)',
     state: 'ported',
@@ -141,7 +135,8 @@ const MECHANISMS: readonly Mechanism[] = [
  * why that site is out of this table's scope.
  */
 const REGISTRATION_OWNERS: Readonly<Record<string, string>> = {
-  'hook:execute.before': 'zeus-read-guard (#264)',
+  'hook:execute.before':
+    'exempt: the guard chain (read-only sessions, secrets, leases, shell roles)',
   'hook:execute.after': 'formatter (#266)',
   'hook:evaluate': 'delegation-matrix (#264)',
   'hook:context': 'vision-history-sanitization (#266)',
