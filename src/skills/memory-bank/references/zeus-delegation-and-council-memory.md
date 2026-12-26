@@ -1,9 +1,7 @@
 # Zeus Delegation & Council Memory
 
-On-demand detail for the always-on `# Zeus Memory Operations` rules in
-`src/instructions/zeus-memory-operations.instructions.md`. Nothing here may contradict
-`## Memory Protocol` (universal, always loaded) or `## Agent Return Format` (the
-`subtask_summary` field contract, always loaded).
+How Zeus hands a memory hit to another agent, and how council decisions are searched and
+stored. `## Memory Protocol` (AGENTS.md) holds the rules for every agent and wins.
 
 ## Delegation handoff (`memory_context`)
 

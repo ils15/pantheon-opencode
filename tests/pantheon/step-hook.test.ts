@@ -322,7 +322,7 @@ test('plugin registers one step adapter on 2.6, keeps legacy hooks, and tolerate
         },
       }) as never,
     )
-    assert.deepEqual(legacyHooks, ['context', 'prompt', 'compaction'])
+    assert.deepEqual(legacyHooks, ['context', 'experimental.idle', 'prompt', 'compaction'])
     assert.equal(legacyHooks.filter((name) => name === 'experimental.step').length, 0)
     assert.equal(pluginModule.getStepHookTelemetryForTests()?.registered ?? false, false)
     pluginModule.v2Dispose()
@@ -342,7 +342,13 @@ test('plugin registers one step adapter on 2.6, keeps legacy hooks, and tolerate
         },
       }) as never,
     )
-    assert.deepEqual(hookNames, ['context', 'prompt', 'experimental.step', 'compaction'])
+    assert.deepEqual(hookNames, [
+      'context',
+      'experimental.idle',
+      'prompt',
+      'experimental.step',
+      'compaction',
+    ])
     const stepHandler = stepHost['experimental.step']
     assert.equal(typeof stepHandler, 'function')
 

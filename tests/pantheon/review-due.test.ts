@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import test, { type TestContext } from 'node:test'
+import {
+  createReviewDue,
+  filesDueForReview,
+  formatReviewDue,
+} from '../../src/pantheon/review-due.ts'
+
+const why = (path: string, diff = '+x') => filesDueForReview([{ path, diff }])[0]?.reason
+
+test('names what a mistake would damage, and leaves the rest alone', () => {
+  assert.equal(why('db/migrations/004.py'), 'stored data')
+  assert.equal(why('src/orders.ts', "+db.exec('ALTER TABLE orders ADD COLUMN x')"), 'stored data')
+  assert.equal(why('src/auth/session.ts'), 'access or secrets')
+  assert.equal(why('src/loginForm.tsx'), 'access or secrets')
+  assert.equal(why('src/api/users.ts'), 'API')
+  for (const path of [
+    'src/tokenizer.ts',
+    'src/rapid.ts',
+    'src/label.ts',
+    'tests/auth.test.ts',
+    'docs/api.md',
+    'src/session.css',
+    'package-lock.json',
+  ]) {
+    assert.equal(why(path), undefined, path)
+  }
+})
+
+test('a public signature counts only when callers would notice', () => {
+  const from = '-export function find(id: string) {\n'
+  assert.equal(
+    why('src/x.ts', `${from}+export async function find(id: string) {`),
+    'exported signature',
+  )
+  assert.equal(why('src/x.ts', `${from}+export function find(id: string) { // same`), undefined)
+  assert.equal(why('src/x.ts', '+export function added() {'), undefined)
+  assert.equal(why('src/x.py', '-    def _own(self):\n+    def _own(self, a):'), undefined)
+})
+
+test('the list is cut, never the reason for the notice', () => {
+  const flags = Array.from({ length: 10 }, (_, i) => ({
+    path: `api/${i}.ts`,
+    reason: 'API' as const,
+  }))
+  const text = formatReviewDue(flags, false)
+  assert.match(text, /REVIEW DUE/)
+  assert.match(text, /and 2 more/)
+  assert.match(formatReviewDue(flags, true), /tell the user that nobody reviewed it/)
+})
+
+function repo(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'review-due-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@localhost', ...args], {
+      cwd: dir,
+      stdio: 'ignore',
+    })
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(dir, path)), { recursive: true })
+    writeFileSync(join(dir, path), text)
+  }
+  write('src/api/users.ts', 'export const a = 1\n')
+  write('src/label.ts', 'export const b = 1\n')
+  git('init', '-q')
+  git('add', '-A')
+  git('commit', '-qm', 'start')
+  return { dir, git, write }
+}
+
+test('told with the report, told once more at the end, then silent', async (t) => {
+  const { dir, write } = repo(t)
+  const due = createReviewDue()
+  await due.delegated('s', 'brontes', dir)
+  write('src/api/users.ts', 'export const a = 2\n')
+  assert.match((await due.workerDone('s')) ?? '', /src\/api\/users\.ts \(API\)/)
+  assert.equal(await due.workerDone('s'), undefined)
+  assert.match(due.rootDone('s') ?? '', /was not reviewed/)
+  assert.equal(due.rootDone('s'), undefined)
+})
+
+test('a review settles it, and a repair after it is seen again', async (t) => {
+  const { dir, git, write } = repo(t)
+  const due = createReviewDue()
+  await due.delegated('s', 'brontes', dir)
+  write('src/api/users.ts', 'export const a = 2\n')
+  git('commit', '-qam', 'work') // committed work counts too
+  assert.ok(await due.workerDone('s'))
+  await due.delegated('s', 'themis', dir)
+  assert.equal(await due.workerDone('s'), undefined, 'the reviewer finishing is no new change')
+  assert.equal(due.rootDone('s'), undefined)
+  await due.delegated('s', 'brontes', dir)
+  write('src/api/users.ts', 'export const a = 3\n')
+  assert.ok(await due.workerDone('s'))
+})
+
+test('quiet for a plain change, for what was there before, and without git', async (t) => {
+  const { dir, write } = repo(t)
+  write('src/api/users.ts', 'the user was already editing this\n')
+  const due = createReviewDue()
+  await due.delegated('s', 'brontes', dir)
+  write('src/label.ts', 'export const b = 2\n')
+  assert.equal(await due.workerDone('s'), undefined)
+  assert.equal(due.rootDone('s'), undefined)
+  due.newRequest('s')
+  assert.equal(await due.workerDone('s'), undefined)
+
+  const plain = mkdtempSync(join(tmpdir(), 'review-due-plain-'))
+  t.after(() => rmSync(plain, { recursive: true, force: true }))
+  await due.delegated('p', 'brontes', plain)
+  writeFileSync(join(plain, 'schema.sql'), 'create table a (b int);')
+  assert.equal(await due.workerDone('p'), undefined)
+})

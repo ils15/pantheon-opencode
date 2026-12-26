@@ -46,14 +46,14 @@ test('v2.3 council-agora skill exists, fits budget, and is wired to zeus + routi
   assert.ok(roster.agents?.zeus?.skills?.includes('council-agora'))
 })
 
-test('commands/pantheon.md and zeus-council-synthesis define #seq Agora protocol', () => {
+test('commands/pantheon.md and the council protocol define #seq Agora protocol', () => {
   const cmd = read('commands/pantheon.md')
   assert.match(cmd, /pantheon_board/)
   assert.match(cmd, /#seq|replyToSeq/)
   assert.match(cmd, /\[consensus\]/)
   assert.match(cmd, /\[deadlock\]/)
 
-  const synthesis = read('src/instructions/zeus-council-synthesis.instructions.md')
+  const synthesis = read('src/skills/council-agora/references/council-synthesis-protocol.md')
   assert.match(synthesis, /pantheon_board\(action="channel", channel="council"/)
   assert.match(synthesis, /#seq/)
   assert.match(synthesis, /replyToSeq/)
@@ -63,7 +63,7 @@ test('commands/pantheon.md and zeus-council-synthesis define #seq Agora protocol
   assert.match(synthesis, /question`? tool|native `question`/i)
 })
 
-test('agent-coordination, zeus-anti-stall, agent-return-format, and zeus cover peer handoffs, watchdog, and ephemeral workers', () => {
+test('agent-coordination and agent-return-format cover peer handoffs, watchdog, and ephemeral workers', () => {
   const coordination = read('src/skills/agent-coordination/SKILL.md')
   assert.ok(
     coordination.split('\n').length <= 120,
@@ -74,32 +74,21 @@ test('agent-coordination, zeus-anti-stall, agent-return-format, and zeus cover p
   assert.match(coordination, /spawn_ephemeral/)
   assert.match(coordination, /\[alert\]|watchdog/i)
 
-  const antiStall = read('src/instructions/zeus-anti-stall.instructions.md')
-  assert.match(antiStall, /worker:stalled/)
-  assert.match(antiStall, /pantheon_board/)
-  assert.match(antiStall, /\[alert\]/)
-  assert.match(antiStall, /replyToSeq|#seq/)
-  assert.match(antiStall, /spawn_ephemeral/)
+  assert.match(coordination, /worker:stalled/)
 
   const returnFormat = read('src/instructions/agent-return-format.instructions.md')
   assert.match(returnFormat, /#seq|replyToSeq/)
   assert.match(returnFormat, /\[consensus\].*\[deadlock\]|\[deadlock\].*\[consensus\]/)
-
-  const zeusMd = read('src/agents/zeus.md')
-  assert.match(zeusMd, /pantheon_board/)
-  assert.match(zeusMd, /spawn_ephemeral/)
-  assert.match(zeusMd, /worker:stalled|watchdog/i)
 })
 
 /**
  * Council protocol homes: every shipped file that declares or enforces the
  * council agreement contract. A numeric agreement gate in ANY home breaks
  * the contract — agreement_rate/agreement_signals are descriptive only.
- * (1) always-on instruction, (2) full protocol, (3) council-agora skill,
- * (4) specialist-response return format, (5) /pantheon dispatch command.
+ * (1) full protocol, (2) council-agora skill, (3) specialist-response return
+ * format, (4) /pantheon dispatch command.
  */
 const COUNCIL_HOMES = [
-  'src/instructions/zeus-council-synthesis.instructions.md',
   'src/skills/council-agora/references/council-synthesis-protocol.md',
   'src/skills/council-agora/SKILL.md',
   'src/instructions/agent-return-format.instructions.md',

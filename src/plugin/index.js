@@ -29699,7 +29699,7 @@ var MAX_FILE_BYTES = 256 * 1024;
 var MAX_LISTED2 = 8;
 var MAX_MISSIONS = 128;
 var MAX_NOTICES = 3;
-var IGNORED_PATH = /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i;
+var IGNORED_PATH = /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap|css|scss|less|svg|png)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i;
 var DATA_PATH = /(^|\/)(migrations?|alembic|prisma|drizzle)\/|(^|\/)schema\.[^/]+$|\.(sql|prisma)$/i;
 var API_WORDS = /* @__PURE__ */ new Set([
   "api",
@@ -31518,7 +31518,7 @@ function buildAgentMarkdown(params) {
     "## Strict Test Slicing & Return Contract",
     "",
     `- Run only the targeted slice (\`${testCommand}\`); never run unconstrained full-repository suites during iterative loops.`,
-    "- Return a concise `## subtask_summary` with `files_changed`, `summary`, `tests` (`[PASS|WARN|FAIL] <cmd>`), `status`, and `blockers`.",
+    '- End with: `Result:` done, partial or blocked; `Changed:` one line per file; `Checked:` each "Done when" with its command and result; `Not checked:`; `decisions_needed:` or none.',
     ""
   ].join("\n");
 }

@@ -41,7 +41,7 @@ export interface ChangedFile {
 }
 
 const IGNORED_PATH =
-  /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i
+  /(^|\/)(tests?|__tests__|spec|fixtures|docs|node_modules)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+$|\.(md|mdx|txt|lock|snap|css|scss|less|svg|png)$|(^|\/)(package-lock\.json|pnpm-lock\.yaml)$/i
 
 const DATA_PATH =
   /(^|\/)(migrations?|alembic|prisma|drizzle)\/|(^|\/)schema\.[^/]+$|\.(sql|prisma)$/i

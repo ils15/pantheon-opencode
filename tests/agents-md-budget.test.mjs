@@ -39,10 +39,7 @@ import { fileURLToPath } from 'node:url'
 import {
   AGENTS_GLOBAL_MD_PATH,
   AGENTS_MD_PATH,
-  generateAgentPrompt,
   logicalLineCount,
-  MAX_RENDERED_AGENT_PROMPT_BYTES,
-  readInstructions,
 } from '../scripts/build-agents-md.mjs'
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..')
@@ -79,7 +76,7 @@ const PROMPT_BUDGETS = {
   'quick-plan-large-feature.prompt.md': 7_100,
   'semantic-summarize.md': 2_800,
   'sketch.prompt.md': 2_150,
-  'subtask.prompt.md': 6_400,
+  'subtask.prompt.md': 2_600,
   'validate-v2.8.1.prompt.md': 16_400,
 }
 
@@ -87,7 +84,7 @@ const PROMPT_BUDGETS = {
 const DEFAULT_PROMPT_BUDGET = 7_100
 
 const REDUCE_HINT =
-  'To reduce: delete a restated rule (each rule lives in one artifact), tighten prose, or move agent-scoped text into src/instructions/*.instructions.md with an explicit `agents: [...]` selector so it renders only into that agent prompt.'
+  'To reduce: delete a restated rule (each rule lives in one artifact), tighten prose, or move what one agent needs into its body in src/agents/roster.json.'
 
 function budgetFailure(label, actual, ceiling, unit) {
   return `${label} is ${actual} ${unit}, over its ${ceiling} ${unit} ceiling (+${
@@ -109,74 +106,6 @@ test('always-loaded artifacts stay inside their byte and line ceilings', () => {
       )
     }
   }
-})
-
-test('rendered agent prompts stay under MAX_RENDERED_AGENT_PROMPT_BYTES and never degrade silently', () => {
-  const agentsDir = join(ROOT, 'src', 'agents')
-  const instructions = readInstructions()
-  for (const file of readdirSync(agentsDir).filter((f) => f.endsWith('.md') && f !== 'README.md')) {
-    const agentName = basename(file, '.md')
-    const rawPrompt = read(join(agentsDir, file))
-    const rendered = generateAgentPrompt(agentName, rawPrompt, instructions)
-    const actualBytes = Buffer.byteLength(rendered, 'utf8')
-    assert.ok(
-      actualBytes <= MAX_RENDERED_AGENT_PROMPT_BYTES,
-      `rendered agent-${agentName}.md is ${actualBytes} bytes, over its ${MAX_RENDERED_AGENT_PROMPT_BYTES}-byte ceiling`,
-    )
-    // Regression guard for the silent-degradation bug: the old renderer replaced a whole
-    // body with a pointer that named no file, so council/timeout/anti-stall rules could
-    // vanish while the build stayed green.
-    assert.doesNotMatch(
-      rendered,
-      /Read the full situational protocol from the source instruction file/i,
-      `rendered agent-${agentName}.md contains an unresolved instruction-body stub`,
-    )
-    for (const marker of rendered.matchAll(/<!-- Source: src\/instructions\/([^\s]+) -->/g)) {
-      const sourceBody = read(join(ROOT, 'src', 'instructions', marker[1]))
-      const bodyText = sourceBody.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, '').trimEnd()
-      assert.ok(
-        rendered.includes(bodyText),
-        `rendered agent-${agentName}.md dropped or shortened the body of ${marker[1]}`,
-      )
-    }
-  }
-})
-
-test('an over-budget render fails loudly instead of truncating or stubbing a body', () => {
-  const agentsDir = join(ROOT, 'src', 'agents')
-  const instructions = readInstructions()
-  const brontesRaw = read(join(agentsDir, 'brontes.md'))
-  const fullBytes = Buffer.byteLength(
-    generateAgentPrompt('brontes', brontesRaw, instructions),
-    'utf8',
-  )
-
-  // A ceiling below the rendered size must throw, not silently compact.
-  assert.throws(
-    () => generateAgentPrompt('brontes', brontesRaw, instructions, { maxBytes: fullBytes - 1 }),
-    (error) => {
-      assert.equal(error.name, 'AgentPromptBudgetError')
-      assert.match(error.message, /Rendered agent-brontes\.md exceeds its \d+-byte prompt budget/)
-      assert.match(
-        error.message,
-        /src\/instructions\/backend-standards\.instructions\.md: \d+ bytes/,
-      )
-      assert.match(error.message, /Overflow is never resolved by truncating/)
-      return true
-    },
-  )
-
-  // Zeus is the widest prompt in the repository; its bodies are named by size on overflow.
-  const zeusRaw = read(join(agentsDir, 'zeus.md'))
-  assert.throws(
-    () => generateAgentPrompt('zeus', zeusRaw, instructions, { maxBytes: 24_000 }),
-    (error) => {
-      assert.equal(error.name, 'AgentPromptBudgetError')
-      assert.match(error.message, /zeus-council-synthesis\.instructions\.md/)
-      assert.match(error.message, /zeus-timeout-retry\.instructions\.md/)
-      return true
-    },
-  )
 })
 
 test('every prompts/ file has a measured ceiling and stays under it', () => {
@@ -232,13 +161,9 @@ const GATE_PHRASES = [
   ['coverage-and-security-gates', 'does NOT weaken stronger gates'],
   ['worktree-path', '<project-parent>/.pantheon-worktrees/<repo-basename>/<task>'],
   ['tdd-cycle-definition', 'RED→GREEN→REFACTOR'],
-  ['subtask-files-changed', '**files_changed:**'],
-  ['subtask-summary-field', '**summary:**'],
-  ['subtask-tests-field', '**tests:**'],
-  ['subtask-coverage-field', '**coverage:**'],
-  ['subtask-tokens-field', '**tokens:**'],
-  ['subtask-status-field', '**status:**'],
-  ['subtask-blockers-field', '**blockers:**'],
+  ['report-changed-field', 'Changed: <path>'],
+  ['report-checked-field', 'Checked: <each "Done when">'],
+  ['report-not-checked-field', 'Not checked: <'],
 ]
 
 const normalize = (text) => text.replace(/\s+/g, ' ').toLowerCase()

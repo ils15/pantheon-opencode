@@ -1545,7 +1545,7 @@ async function main(): Promise<void> {
   })
 
   test('rejected transform does not prevent later session hook registrations', () => {
-    assert.deepEqual(case4Hooks, ['context', 'prompt', 'compaction'])
+    assert.deepEqual(case4Hooks, ['context', 'experimental.idle', 'prompt', 'compaction'])
   })
 
   test('one rejected hook registration leaves later hooks and permission setup active', async () => {
@@ -1585,6 +1585,7 @@ async function main(): Promise<void> {
     assert.deepEqual(hookAttempts, [
       'permission:evaluate',
       'session:context',
+      'session:experimental.idle',
       'session:prompt',
       'tool:execute.before',
       'tool:execute.after',

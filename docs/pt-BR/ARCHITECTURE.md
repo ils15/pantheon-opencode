@@ -49,7 +49,7 @@ Os contratos de retorno são específicos por papel:
 
 | Chamador | Formato de Retorno |
 |---|---|
-| Agente de Implementação | `## subtask_summary` com arquivos modificados, resumo, testes e eventuais impedimentos |
+| Agente de Implementação | `Result`, `Changed`, `Checked`, `Not checked`, `decisions_needed` |
 | Investigação (`apollo`) | Achados estruturados: tópicos, caminhos com números de linha, snippets ≤ 3 linhas |
 | Planejador (`athena`) | O plano completo em Markdown/JSON, nunca apenas um resumo ou ponteiro |
 | Especialista de Conselho | `## specialist_response` |

@@ -1,10 +1,19 @@
 # Inline Council Synthesis — Full Protocol
 
-On-demand detail for the always-on `# INLINE COUNCIL SYNTHESIS — /pantheon` contract in
-`src/instructions/zeus-council-synthesis.instructions.md`. That contract states the trigger,
-the nine must-fire rules, the synthesis keys, and the convergence tags; this file holds the
-full dispatch, evidence weighting, arbitration, and output detail. Board mechanics for `#seq`
-channels, targeted rebuttals, peer handoffs, and ephemeral slice workers live in `../SKILL.md`.
+The one home of the council contract. Zeus's prompt says when a council runs and points
+here. Board mechanics for `#seq` channels, targeted rebuttals, peer handoffs and ephemeral
+workers live in `../SKILL.md`.
+
+## 0. What always holds
+
+1. **Two or three specialists**, each with an independent first-round brief.
+2. **Evidence decides:** claims with `file:line` or command output. Consensus is not evidence, so a factual conflict goes to a rebuttal however many positions agree.
+3. **One vote per model.** Prefer positions whose model differs from the judge's.
+4. **A rebuttal brings a new fact** or contributes nothing, and says what evidence would change its position.
+5. **Zeus judges and does not take part:** domain authority first, then weight of evidence, then the user. Overriding an evidenced position records the dissent with its `#seq`.
+6. **`[consensus]`** leads to the synthesis; **`[deadlock]`** goes to the user with two or three options.
+7. **`@themis` checks the synthesis** against the raw responses before it is shown.
+8. **Ask afterwards** whether the rebuttal changed any position. If not, one specialist and one reviewer would have been enough.
 
 ## 1. Dispatch and Synthesis
 

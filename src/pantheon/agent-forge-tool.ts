@@ -257,7 +257,7 @@ function buildAgentMarkdown(params: {
     '## Strict Test Slicing & Return Contract',
     '',
     `- Run only the targeted slice (\`${testCommand}\`); never run unconstrained full-repository suites during iterative loops.`,
-    '- Return a concise `## subtask_summary` with `files_changed`, `summary`, `tests` (`[PASS|WARN|FAIL] <cmd>`), `status`, and `blockers`.',
+    '- End with: `Result:` done, partial or blocked; `Changed:` one line per file; `Checked:` each "Done when" with its command and result; `Not checked:`; `decisions_needed:` or none.',
     '',
   ].join('\n')
 }

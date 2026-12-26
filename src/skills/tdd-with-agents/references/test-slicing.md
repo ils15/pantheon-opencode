@@ -37,7 +37,7 @@ Always prefer the repository's own focused selector or diff-aware command over g
   4. Once the targeted test passes, rerun the single slice file once to confirm no regressions within the file.
 
 ### 4. Observable Task Receipt Summary (Issue #444)
-Every implementation specialist MUST include the detailed test receipt in `subtask_summary`, distinguishing agent-executed tests from CI gates and pending validations:
+Every implementation specialist MUST include the detailed test receipt under `Checked:` in its report, distinguishing agent-executed tests from CI gates and pending validations:
 ```markdown
 **tests:** [PASS | WARN | FAIL] `<command>` (targets: N, duration: <X>s, selection: <reason or repo selector>)
 **validation_scope:** focused_slice | package_suite | ci_gate_required

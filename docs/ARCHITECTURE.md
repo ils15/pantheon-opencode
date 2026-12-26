@@ -63,7 +63,7 @@ Return contracts are role-specific:
 
 | Caller | Return format |
 |---|---|
-| Implementation agent | `## subtask_summary` with files, summary, tests, blockers |
+| Implementation agent | `Result`, `Changed`, `Checked`, `Not checked`, `decisions_needed` |
 | Investigation (`apollo`) | Structured findings: bullets, paths with line numbers, snippets ≤3 lines |
 | Planner (`athena`) | The complete Markdown plan, never a summary or a pointer |
 | Council specialist | `## specialist_response` |

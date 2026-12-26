@@ -29,8 +29,8 @@ test('estimateTokens and measureRepoPromptFootprints ground measurements in real
 
   const footprints = measureRepoPromptFootprints(ROOT)
   assert.ok(footprints.agentTokens.zeus > 1000, 'zeus.md should be > 1000 tokens')
-  assert.ok(footprints.agentTokens.brontes > 1000, 'brontes.md should be > 1000 tokens')
-  assert.ok(footprints.agentTokens.themis > 1000, 'themis.md should be > 1000 tokens')
+  assert.ok(footprints.agentTokens.brontes > 500, 'brontes.md should be > 500 tokens')
+  assert.ok(footprints.agentTokens.themis > 500, 'themis.md should be > 500 tokens')
   assert.ok(
     footprints.fastPathSkillTokens > 500,
     'fast-path-execution skill should be > 500 tokens',

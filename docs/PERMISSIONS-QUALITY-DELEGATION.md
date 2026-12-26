@@ -163,8 +163,8 @@ review applies and how an escape hatch is recorded.
 
 ### 1.4 Full task versus subtask: a qualitative risk decision
 
-The current decision is in the orchestrator's instructions
-([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)). It has no file-count or
+The current decision is in the orchestrator's prompt
+([`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md)). It has no file-count or
 line-count threshold. Choose the lightest route that safely meets the request by
 considering uncertainty, specialist domain, dependencies, risk, and verification:
 
@@ -182,7 +182,7 @@ is not automatically a full task, and a one-line change is not automatically saf
 **What lightweight subtask mode skips** (from the same instructions): routine
 planning/artifact work, separate discovery, council, and review when no such gate is
 required. It does not remove required Themis or other risk-based gates. The result
-format depends on the role: implementation work uses `## subtask_summary`, while
+format depends on the role: implementation work uses the shared report, while
 investigations, Athena plans, and council responses keep their own contracts in
 [`src/instructions/agent-return-format.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/agent-return-format.instructions.md).
 
@@ -193,7 +193,7 @@ use, which is not always what the hatch's name suggests.
 
 | Hatch | Where | Consequence on use |
 |---|---|---|
-| Classify as a subtask | [`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md) | Reviewer is never invoked. Nothing downstream fails. The transcript contains no review verdict, and no code checks for one. **This is the widest hatch and the only one with no trace.** |
+| Classify as a small task | [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) | No plan and no review by default. If the change touches stored data, a schema, an API, access or secrets, the plugin tells Zeus that a review is due, whatever the size ([§1.6](#16-the-review-notice)). It does not block: Zeus can still answer without one, and the notice stays in the transcript. |
 | `PANTHEON_HOOKS_LOG=1` | [`src/pantheon/logger.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/logger.ts) | Console echo of the file-only log. Does not change enforcement. |
 | `git commit --no-verify` | `.pre-commit-config.yaml:7` | Skips the secret gate. The config comment names this a security violation; nothing in the repo prevents it. |
 | Editing a decorative layer | see [§2.7](#27-the-agent-table-in-agentsglobalmd) | Silently no-ops. This is the failure mode most likely to waste someone's time, because it produces no error. |
@@ -201,6 +201,18 @@ use, which is not always what the hatch's name suggests.
 OpenCode v2.6.0 local sessions can create and message other sessions directly
 without any experimental flag; Pantheon's step runner (`src/pantheon/step-runner.ts`)
 uses the native `ctx.session.*` APIs. See [§3.1](#31-two-mechanisms-and-what-each-is-for).
+
+### 1.6 The review notice
+
+[`src/pantheon/review-due.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/review-due.ts) compares the git tree
+from the first delegation with the one a worker leaves behind. When the difference touches
+stored data, an API, access or secrets, or changes an exported signature, Zeus receives
+`[Pantheon] REVIEW DUE` with the files and the reason, together with the worker's report.
+If he is about to finish without having called `@themis`, he is told a second and last time.
+
+It is a notice and not a gate: nothing is blocked. It reads paths and changed lines, not
+meaning, so it can miss a risk that looks ordinary. Tests, documentation and lock files are
+ignored. Without a git repository there is nothing to compare and no notice.
 
 ---
 
@@ -249,7 +261,7 @@ Measured, per top-level block, by searching [`src/`](https://github.com/ils15/pa
 | `presets.<n>.agents.<a>.model` | **Read.** `applyPreset`, [`src/pantheon/presets.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/presets.mjs) (assignment at `:496`) |
 | `agents:` (roles, capabilities, skills, model mapping) | Read by the validator only |
 | `permission.task:` | Read by the validator only. The plugin's enforcement matrix is code, not this file |
-| `fallback_chains:` | **No code reader.** Prompt text ([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)) plus one shape assertion ([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)) |
+| `fallback_chains:` | **Removed** — no consumer, and it sent work to agents that could not do it |
 | `auto_continue:` | **Removed** — no consumer. OpenCode's `/goal` continues a session |
 | `background_job_board:` | **Removed** — no consumer. The limit on parallel workers is an environment variable ([§3.1](#31-two-mechanisms-and-what-each-is-for)) |
 | `background_delegation:`, `platforms:` | **Removed** — no consumer |
@@ -617,37 +629,20 @@ short-circuits on its fail-open branch ([`src/pantheon/permission-globs.ts`](htt
 create the child session themselves, so the host's permission hook never sees
 them. They run the matrix on their own before taking a slot.
 
-### 3.3 The fallback chain
+### 3.3 When a delegated agent does not answer
 
-Defined once, in the orchestrator's instructions
-([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)): a per-agent ordered list
-of substitutes, plus a per-role table of timeouts and retry counts, plus an
-escalation protocol.
+Nothing here replaces an agent by itself. Three things in code tell the orchestrator
+what happened, and the prompt says what to do next: continue the same session, send a
+failed dispatch once more, then tell the user.
 
-**Nothing in the repository executes it.** The routing-matrix validator does not read
-`fallback_chains`, and a repo-wide search for a code consumer returns nothing — only a
-test that asserts the block's shape
-([`tests/agent-instruction-routing.test.mjs`](https://github.com/ils15/pantheon-opencode/blob/main/tests/agent-instruction-routing.test.mjs)). The chain is
-model-executed text. Two consequences:
-
-- **The timeouts are guidance.** They are in the instructions file, which is what the
-  orchestrator reads; no code enforces them.
-- **No chain step invokes anything.** Every entry is a decision the orchestrator
-  makes, including the terminal ones. For the reviewer and the GitHub/memory-bank
-  owner the chain terminates at the orchestrator itself
-  ([`src/routing.yml`](https://github.com/ils15/pantheon-opencode/blob/main/src/routing.yml)), so those
-  two have no route out of the chain except a message to the user.
-
-One part of the chain has a code analogue, and it is worth not confusing the two:
-the empty-result guard ([`src/pantheon/task-result-guard.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/task-result-guard.ts)) converts an empty
-delegation result into an explicit error so the caller sees a failure rather than
-silence. That is a *failure detector*, not a fallback — it triggers no substitute
-agent.
+- the watchdog posts `worker:stalled` on the board;
+- the empty-result guard ([`src/pantheon/task-result-guard.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/task-result-guard.ts)) turns an empty result into an explicit error;
+- `fallback_models`, off by default, changes the **model** of an agent when its provider refuses the request. It never changes the agent.
 
 ### 3.4 Session reuse
 
-The reuse protocol is in the instructions
-([`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md)): before dispatching,
+The reuse rule is in the orchestrator's prompt
+([`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md)): before dispatching,
 check for a prior session with that agent and continue it, passing the files already
 examined. No code limits how many sessions are kept; the
 instructions are the only bound.
@@ -787,8 +782,7 @@ necessary local context, implements and verifies the change. Do not add a routin
 plan, separate discovery pass, council, or Themis review. Keep applicable planning,
 review, and human-approval gates for broad/material or high-uncertainty work, auth or
 security, data/schema, destructive operations, and user-visible API changes. The
-operational rules are in [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md) and
-[`src/instructions/zeus-timeout-retry.instructions.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/instructions/zeus-timeout-retry.instructions.md).
+operational rules are in [`src/agents/zeus.md`](https://github.com/ils15/pantheon-opencode/blob/main/src/agents/zeus.md).
 Specialist roles remain available on demand; a single task is not evidence to remove
 an agent.
 

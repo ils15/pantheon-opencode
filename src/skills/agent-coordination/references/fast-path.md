@@ -98,6 +98,6 @@ Receipt format: `[PASS|FAIL] <cmd> (targets, duration)`, e.g. `[PASS] pytest tes
 
 | Action / trigger | Reference |
 |---|---|
-| Needing lightweight subtask mode in detail: when it applies, fast-path criteria, the `subtask_summary` return contract, and the boundary with full-feature modes | [subtask-delegation.md](subtask-delegation.md) |
+| Needing lightweight subtask mode in detail: when it applies, fast-path criteria, the report it returns contract, and the boundary with full-feature modes | [subtask-delegation.md](subtask-delegation.md) |
 
 A missing reference interrupts the action — read nothing in its place, never improvise from memory.

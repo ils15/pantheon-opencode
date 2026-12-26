@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Does the team earn its cost? Runs the same small tasks on several setups with
+ * Does the team earn its cost? Runs the same tasks on several setups with
  * the same model, judges each result by running it, and stops at a spending cap.
  *
  * THIS CALLS PAID MODELS, through whatever account the local `opencode` is
@@ -9,10 +9,11 @@
  * Usage:
  *   node bench/bin/compare.mjs --model <provider/model> --max-usd <n>
  *     [--arm team=. --arm short=<other checkout> --arm single=none]
- *     [--config opencode.json] [--rounds 2] [--tasks label,cursor] [--price in,out,cached] [--plan]
+ *     [--set small|large] [--config opencode.json] [--rounds 2] [--tasks label,cursor] [--price in,out,cached] [--plan]
  *
  * An arm is a name and the checkout whose plugin it loads; `none` is OpenCode
  * alone with its own `build` agent. --plan prints the runs and calls nothing.
+ * --set large runs the five tasks on a 32-file shop instead of the ten small ones.
  * --config adds a base OpenCode config, for a provider declared by hand.
  * Agents can read outside their sandbox. Keep this folder and its answers out of the
  * checkouts you compare: remove `bench/` and `tests/` from those copies first.
@@ -27,11 +28,14 @@ import { dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath } from 'node:url'
 import { COMPARE_TASKS } from '../fixtures/compare-tasks.mjs'
+import { LARGE_TASKS } from '../fixtures/compare-tasks-large.mjs'
 import { median } from '../lib/aggregate.mjs'
 import { assertNoSecrets } from '../lib/redact.mjs'
 import { extractSessionId, parseEvents, resolveBenchEnv } from '../lib/runner.mjs'
 
-const RUN_LIMIT_MS = 10 * 60_000
+const SETS = { small: COMPARE_TASKS, large: LARGE_TASKS }
+const RUN_LIMIT_MS = 15 * 60_000
+const CHECK_LIMIT_MS = 60_000
 const POLL_MS = 2_000
 const RESULTS = resolve(import.meta.dirname, '..', 'results')
 
@@ -39,6 +43,7 @@ export function parseCompareArgs(argv) {
   const options = {
     arms: [],
     rounds: 2,
+    set: 'small',
     tasks: null,
     model: null,
     maxUsd: null,
@@ -63,7 +68,10 @@ export function parseCompareArgs(argv) {
     else if (flag === '--rounds')
       options.rounds = number(value, flag, (n) => Number.isInteger(n) && n > 0)
     else if (flag === '--config') options.config = JSON.parse(readFileSync(value, 'utf8'))
-    else if (flag === '--tasks') options.tasks = value.split(',')
+    else if (flag === '--set') {
+      if (!Object.hasOwn(SETS, value)) throw new Error(`--set: "${value}" is not small or large`)
+      options.set = value
+    } else if (flag === '--tasks') options.tasks = value.split(',')
     else if (flag === '--price') {
       const [input, output, cached] = value
         .split(',')
@@ -89,14 +97,14 @@ export function parseCompareArgs(argv) {
       throw new Error(`arm "${name}": ${plugin} is not a Pantheon checkout`)
     }
   }
-  const unknown = options.tasks?.find((id) => !COMPARE_TASKS.some((task) => task.id === id))
+  const unknown = options.tasks?.find((id) => !SETS[options.set].some((task) => task.id === id))
   if (unknown) throw new Error(`unknown task ${unknown}`)
   return options
 }
 
 /** Every task on every arm, each round starting from another arm so none is always first. */
-export function planRuns({ arms, rounds, tasks }) {
-  const chosen = COMPARE_TASKS.filter((task) => !tasks || tasks.includes(task.id))
+export function planRuns({ arms, rounds, tasks, set = 'small' }) {
+  const chosen = SETS[set].filter((task) => !tasks || tasks.includes(task.id))
   const runs = []
   for (let round = 0; round < rounds; round += 1) {
     chosen.forEach((task, index) => {
@@ -110,14 +118,14 @@ export function planRuns({ arms, rounds, tasks }) {
 
 /** What a session and its children used. The dearer of the host's cost and the given price. */
 export function usageOf(database, root, price) {
-  const empty = { usd: 0, input: 0, output: 0, cached: 0, sessions: 0 }
+  const empty = { usd: 0, input: 0, output: 0, cached: 0, sessions: 0, agents: '' }
   if (!root || !existsSync(database)) return empty
   const db = new DatabaseSync(database, { readOnly: true })
   try {
     const row = db
       .prepare(
         `WITH RECURSIVE tree(id) AS (SELECT ? UNION SELECT s.id FROM session_v2 s JOIN tree ON s.parent_id = tree.id)
-         SELECT count(*) sessions, coalesce(sum(cost),0) usd,
+         SELECT count(*) sessions, coalesce(group_concat(agent),'') agents, coalesce(sum(cost),0) usd,
                 coalesce(sum(tokens_input + tokens_cache_write),0) input,
                 coalesce(sum(tokens_output + tokens_reasoning),0) output,
                 coalesce(sum(tokens_cache_read),0) cached
@@ -158,60 +166,94 @@ function sandbox(task, home) {
   return dir
 }
 
+/** Why the result is not good, or `null`. A promise nobody waits for fails it, as it would the program. */
+async function judge(task, dir) {
+  let loose = null
+  const onLoose = (error) => {
+    loose ??= error
+  }
+  process.on('unhandledRejection', onLoose)
+  let timer
+  try {
+    const late = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('the check did not finish')), CHECK_LIMIT_MS)
+    })
+    await Promise.race([(async () => task.check(dir))(), late])
+    await new Promise((done) => setTimeout(done, 50))
+    if (loose) throw loose
+    return null
+  } catch (error) {
+    return String(error?.message ?? error).slice(0, 300) || 'failed with no message'
+  } finally {
+    clearTimeout(timer)
+    process.off('unhandledRejection', onLoose)
+  }
+}
+
 /** One run. Killed when it passes its time or what is left of the budget. */
-function runTask({ task, arm }, { model, home, configs, price, left, database }) {
+async function runTask({ task, arm }, { model, home, configs, price, left, database }) {
   const dir = sandbox(task, home)
   const env = resolveBenchEnv(process.env, { configDir: configs.get(arm.name), cwd: dir })
   // Scratch files of its own, removed with the sandbox.
   env.TMPDIR = mkdtempSync(join(home, 'tmp-'))
-  const args = ['run', '--format', 'json', '--standalone', '--auto', '--archived']
-  args.push('--agent', arm.plugin ? 'zeus' : 'build', '--model', model, task.prompt)
   const started = performance.now()
-  return new Promise((done) => {
-    const child = spawn('opencode', args, { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] })
-    let out = ''
-    let err = ''
-    let stopped = null
-    let session = null
-    child.stdout.on('data', (chunk) => {
-      out += chunk
-      session ??= extractSessionId(parseEvents(out))
-    })
-    child.stderr.on('data', (chunk) => {
-      err = (err + chunk).slice(-2_000)
-    })
-    const watch = setInterval(() => {
-      if (performance.now() - started > RUN_LIMIT_MS) stopped = 'time limit'
-      else if (usageOf(database, session, price).usd > left) stopped = 'spending cap'
-      if (stopped) child.kill('SIGKILL')
-    }, POLL_MS)
-    const finish = async (exitCode) => {
-      clearInterval(watch)
-      const seconds = Math.round((performance.now() - started) / 1_000)
-      const why = await Promise.resolve()
-        .then(() => task.check(dir))
-        .then(
-          () => null,
-          (error) => String(error?.message ?? error).slice(0, 300),
-        )
-      // Agents look around: a finished run left on disk would show the next one an answer.
-      for (const folder of [dir, env.TMPDIR]) rmSync(folder, { recursive: true, force: true })
-      done({
-        passed: why === null,
-        why,
-        stopped,
-        exitCode,
-        seconds,
-        ...usageOf(database, session, price),
-        ...(exitCode === 0 || stopped ? {} : { stderr: err.slice(-500) }),
+  let session = null
+  let stopped = null
+  let exitCode = null
+  let err = ''
+  /** One message of the user, answered to the end. */
+  const say = (message) => {
+    const args = ['run', '--format', 'json', '--standalone', '--auto', '--archived']
+    args.push('--agent', arm.plugin ? 'zeus' : 'build', '--model', model)
+    if (session) args.push('--session', session)
+    return new Promise((done) => {
+      const child = spawn('opencode', [...args, message], {
+        cwd: dir,
+        env,
+        stdio: ['ignore', 'pipe', 'pipe'],
       })
-    }
-    child.on('error', (error) => {
-      err = error.message
-      finish(null)
+      let out = ''
+      child.stdout.on('data', (chunk) => {
+        out += chunk
+        session ??= extractSessionId(parseEvents(out))
+      })
+      child.stderr.on('data', (chunk) => {
+        err = (err + chunk).slice(-2_000)
+      })
+      const watch = setInterval(() => {
+        if (performance.now() - started > RUN_LIMIT_MS) stopped = 'time limit'
+        else if (usageOf(database, session, price).usd > left) stopped = 'spending cap'
+        if (stopped) child.kill('SIGKILL')
+      }, POLL_MS)
+      const end = (code) => {
+        clearInterval(watch)
+        exitCode = code
+        done()
+      }
+      child.on('error', (error) => {
+        err = error.message
+        end(null)
+      })
+      child.on('close', end)
     })
-    child.on('close', finish)
-  })
+  }
+  await say(task.prompt)
+  if (task.reply && session && exitCode === 0) await say(task.reply)
+  const seconds = Math.round((performance.now() - started) / 1_000)
+  const why = await judge(task, dir)
+  // Agents look around: a finished run left on disk would show the next one an answer.
+  for (const folder of [dir, env.TMPDIR]) rmSync(folder, { recursive: true, force: true })
+  const { agents, ...usage } = usageOf(database, session, price)
+  return {
+    passed: why === null,
+    why,
+    stopped,
+    exitCode,
+    seconds,
+    ...usage,
+    agents: agents.split(',').filter(Boolean).sort(),
+    ...(exitCode === 0 || stopped ? {} : { stderr: err.slice(-500) }),
+  }
 }
 
 export function summarize(records, arms) {
@@ -226,6 +268,7 @@ export function summarize(records, arms) {
       passed: passed.length,
       usd: Number(usd.toFixed(4)),
       usdPerPass: passed.length ? Number((usd / passed.length).toFixed(4)) : null,
+      reviewed: `${all.filter((r) => r.reviewAsked && r.agents.includes('themis')).length}/${all.filter((r) => r.reviewAsked).length}`,
       medianSeconds: middle((record) => record.seconds),
       medianInput: middle((record) => record.input + record.cached),
       medianOutput: middle((record) => record.output),
@@ -261,6 +304,7 @@ async function main() {
     records.push({
       task: run.task.id,
       group: run.task.group,
+      ...(run.task.review === undefined ? {} : { reviewAsked: run.task.review }),
       arm: run.arm.name,
       round: run.round,
       ...result,

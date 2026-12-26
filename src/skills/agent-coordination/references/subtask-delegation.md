@@ -1,8 +1,7 @@
 # Subtask Delegation (Lightweight Mode)
 
-On-demand detail for the always-on `# SUBTASK DISPATCH (Lightweight Delegation)` contract in
-`src/instructions/zeus-timeout-retry.instructions.md`, and for the
-fast path's review cycle ([fast-path.md](fast-path.md)).
+When a delegation can skip the plan and the separate review, and the fast path's review
+cycle ([fast-path.md](fast-path.md)).
 
 ## When subtask mode applies
 
@@ -23,12 +22,10 @@ how the result can be verified — not from a fixed file or line count.
 
 ## Return contract
 
-- Implementation agents use the `## subtask_summary` fields from `## Agent Return Format`
-  (`files_changed`, `summary`, `tests`, `coverage`, `tokens`, `status`, `blockers`).
-- Investigations, plans, and council responses keep their role-specific formats.
-- `memory_context` appears only inside `subtask_summary`, only when a useful memory hit
-  affected the result.
-- `tokens` is never marked optional; a missing estimate is reported as unknown, not omitted.
+- Implementation agents end with the report in `## Agent Return Format`: Result, Changed,
+  Checked, Not checked, `decisions_needed`.
+- Investigations, plans, reviews and council responses keep their own formats.
+- A memory hit that affected the result is one line in the report, never a copy of the entry.
 
 ## Boundary with other modes
 

@@ -25,9 +25,9 @@ for global + project exactly once; overlap is a defect pinned by
   layout, lint/test gates, conventions. It must not contain a rule a session
   could need on any other repo.
 - A shared instruction is a file in `src/instructions/*.instructions.md` with
-  `agents: ["*"]`. An agent-scoped one declares `agents: [<id>]` and rides
-  that agent's prompt at build (`generateAgentPrompt`); it never rides
-  another agent's.
+  `agents: ["*"]`. A rule that only one agent needs goes into that agent's
+  body in `src/agents/roster.json`: nothing renders an instruction file into
+  a prompt.
 
 ## External Projects & Solo-Dev Repositories
 
@@ -52,5 +52,5 @@ When working outside the Pantheon repository (where `scripts/build-agents-md.mjs
 ## Testing
 
 Structural golden cases run in `tests/eval/instruction-golden.test.mjs`
-(carve, zero-overlap, scoped routing). When you change a shared instruction
+(carve, zero-overlap, no file without a reader). When you change a shared instruction
 or the generator, add the negative case you just protected against there.

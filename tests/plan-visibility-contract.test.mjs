@@ -31,39 +31,14 @@ test('quick-plan prompt records unknowns and leaves user approval to Zeus', () =
   assert.match(quickPlan, /Zeus publishes[\s\S]*?main conversation[\s\S]*?user approval/i)
 })
 
-test('Athena returns the complete plan to Zeus without opening approval in the child session', () => {
-  assert.match(
-    athena,
-    /When delegated by Zeus through the root `subagent` dispatch,[\s\S]*?return the complete Markdown plan[\s\S]*?final task result/i,
-  )
-  assert.match(
-    athena,
-    /Do not call `question`, pause for user\s+input, or ask the user to approve from the child session/i,
-  )
-  assert.match(athena, /return the complete Markdown plan in[\s\S]*?final task result/i)
-  assert.match(athena, /affected files or areas/i)
-  assert.match(athena, /dependencies[\s\S]*?tests[\s\S]*?risks/i)
-  assert.match(athena, /assumptions[\s\S]*?open questions[\s\S]*?acceptance criteria/i)
-  assert.match(athena, /overrides the generic investigation[\s\S]*?format/i)
-  assert.match(
-    agentReturnFormat,
-    /When Zeus delegates Athena through the root `subagent` dispatch,[\s\S]*?final task\s+result MUST contain[\s\S]*?the complete Markdown plan/i,
-  )
-  assert.match(
-    agentReturnFormat,
-    /Athena must not call `question`, pause for user input, or ask for\s+approval in the child session/i,
-  )
-})
-
-test('Zeus presents didactic Executive Decision Summary and writes technical blueprint to disk before asking for approval', () => {
-  const section = zeus.match(/## Plan Handoff and Approval([\s\S]*?)(?=\n## |\n---|$)/i)?.[1]
-
-  assert.ok(section, 'Zeus must define a dedicated plan handoff contract')
-  assert.match(section, /Zeus owns the user-facing approval gate/)
-  assert.match(section, /\.pantheon\/deepwork\/<slug>\/PLAN\.md/i)
-  assert.match(section, /Executive Decision Summary in chat/i)
-  assert.match(section, /question/i)
-  assert.match(section, /if the user requests changes/i)
+test('Athena hands the whole plan to Zeus, and Zeus shows it before he asks', () => {
+  assert.match(athena, /\*\*Called by Zeus:\*\* return the plan and end\. Zeus shows it and asks/)
+  assert.match(agentReturnFormat, /complete plan in Markdown, never a summary or a path/)
+  assert.match(agentReturnFormat, /shows the whole plan to the user before asking for approval/)
+  const plans = zeus.split('## 5. Plans')[1].split('\n## ')[0]
+  assert.ok(plans.indexOf('show the user') < plans.indexOf('Ask for the open decisions'))
+  assert.match(plans, /pantheon_deepwork/)
+  assert.match(plans, /Nothing is changed before the yes/)
 })
 
 test('orchestration defaults to Athena task-result plans and keeps artifacts optional', () => {

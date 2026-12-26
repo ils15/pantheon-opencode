@@ -8,54 +8,31 @@ import {
 
 const read = (relPath) => readFileSync(new URL(relPath, import.meta.url), 'utf8')
 
-test('Zeus instructions enforce proactive project-scoped skill decision flow', () => {
+test('installing a skill is offered with `question`, stays in the project and is run by an agent', () => {
   const zeus = read('../src/agents/zeus.md')
-
-  // Discovery & Arbitration
-  assert.match(zeus, /pantheon_skill_search/i)
-  assert.match(zeus, /pantheon_jev_decide/i)
-
-  // Interactive Question Tool Gate
-  assert.match(zeus, /Proactive Interactive Question Gate/i)
-  assert.match(zeus, /MANDATORY `question` tool/i)
-  assert.match(zeus, /\(Recomendado\) Instalar skills prioritárias no projeto/i)
-
-  // Terminal commands ban & Specialist execution
-  assert.match(zeus, /NEVER ask the user to type terminal commands/i)
-  assert.match(zeus, /Automated Specialist Execution/i)
-  assert.match(zeus, /dispatch an execution specialist with bash permitted \(@brontes\)/i)
-  assert.match(zeus, /one command per skill sequentially chained with `&&`/i)
-
-  // Prompt Refinery & >> trigger
-  assert.match(zeus, /Prompt Refinery & Request Disambiguation/i)
-  assert.match(zeus, /Prefix `>>` \(Tier 2 Visual Contract\)/i)
-
-  // Project-level scoping (.agents/skills/) & Global ban
-  assert.match(zeus, /SEMPRE no projeto atual/i)
-  assert.match(zeus, /\.agents\/skills\//i)
-  assert.match(zeus, /-a opencode -y/i)
-  assert.match(zeus, /NEVER propose or allow global installation/i)
-
-  // Hybrid internal & external skill handoff & verification
-  assert.match(zeus, /\.opencode\/skills\//i)
-  assert.match(zeus, /Skills \(Internal & External\)/i)
-  assert.match(zeus, /Skill: <name> \(Path: <returned path>\)/i)
-  assert.match(zeus, /instruct the specialist to read `SKILL\.md` before implementation/i)
-
-  // Proactive Project Specialist Decision Flow (Agent Forge)
-  assert.match(zeus, /Proactive Project Specialist Decision Flow/i)
-  assert.match(zeus, /pantheon_agent_forge\(action="list"\)/i)
-  assert.match(zeus, /\(Recomendado\) Criar agente especialista no projeto/i)
+  const flow = read('../src/skills/agent-coordination/SKILL.md')
+    .split('## Install a skill')[1]
+    .split('\n## ')[0]
+  assert.match(
+    zeus,
+    /pantheon_skill_search`, then the `agent-coordination` skill, "Install a skill"/,
+  )
+  assert.match(zeus, /Never tell the user to run a command that a specialist can run/)
+  assert.match(zeus, /Starts with `>>` \| Open the `prompt-refinery` skill/)
+  assert.match(flow, /ask the user with `question`/)
+  assert.match(flow, /\(Recommended\) Install in this project \(\.agents\/skills\/\)/)
+  assert.match(flow, /Never install globally/)
+  assert.match(
+    flow,
+    /`npx skills add <skill> -a opencode -y`, one command per skill, joined with `&&`/,
+  )
+  assert.match(flow, /read it before you attach it/)
 })
 
-test('Specialists are instructed to read SKILL.md before writing code', () => {
-  const brontes = read('../src/agents/brontes.md')
-  const aphrodite = read('../src/agents/aphrodite.md')
-  const demeter = read('../src/agents/demeter.md')
-
-  assert.match(brontes, /read its `SKILL\.md` first/i)
-  assert.match(aphrodite, /read its `SKILL\.md` before writing code/i)
-  assert.match(demeter, /read its `SKILL\.md` before generating migrations/i)
+test('Specialists are instructed to read SKILL.md before they start', () => {
+  for (const id of ['brontes', 'aphrodite', 'demeter']) {
+    assert.match(read(`../src/agents/${id}.md`), /names a skill, read its `SKILL\.md` first/)
+  }
 })
 
 test('orchestrate-with-zeus prompt guides proactive project skill installation', () => {

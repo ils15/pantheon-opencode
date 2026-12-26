@@ -147,6 +147,8 @@ const REGISTRATION_OWNERS: Readonly<Record<string, string>> = {
   'hook:context': 'vision-history-sanitization (#266)',
   'hook:prompt': 'prompt-admission (vision prompt context)',
   'hook:compaction': 'compaction-context (#266)',
+  'hook:experimental.idle':
+    'exempt: the second review notice (review-due); without this hook only the first one arrives',
   'transform:agent':
     'exempt: Phase 1 agent transform; its reductions are already seeded (agent-transform, agent-model-overrides)',
   'transform:command':

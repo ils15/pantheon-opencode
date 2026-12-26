@@ -17,9 +17,9 @@
  *                       section marker). The installer/sync emits this into
  *                       the user's global config dir as AGENTS.md.
  *
- * Zero overlap: each rule lives in exactly one artifact. Agent-scoped
- * instruction bodies are still rendered into only their matching agent
- * prompt. The instruction files remain the source of truth; both artifacts
+ * Zero overlap: each rule lives in exactly one artifact. A rule for a single
+ * agent belongs in that agent's prompt (src/agents/roster.json), never here:
+ * every instruction file is shared. They remain the source of truth; both artifacts
  * are committed build artifacts, never hand-edited. Each carries a version
  * header (generated-at + short git sha) so a stale artifact is detectable;
  * `--check` ignores that volatile line and byte-compares everything else.
@@ -33,10 +33,10 @@
  * git, not the wall clock).
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ACTIONS, fingerprintOutput, isRecording, recordChange } from './install/plan.mjs'
+import { ACTIONS, fingerprintOutput, recordChange } from './install/plan.mjs'
 import { assertNoSymlinkAncestors, assertPathWithin, verifyRegularFile } from './install/verify.mjs'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
@@ -166,7 +166,7 @@ const INSTRUCTIONS_PREAMBLE = `---
 
 # Agent Instructions
 
-Shared rules from \`src/instructions/*.instructions.md\`, embedded here because the OpenCode 2.x host ignores the \`instructions\` config key. Repo-specific setup stays in that project's AGENTS.md, so no rule loads twice; agent-scoped rules live only in the matching prompt.`
+Shared rules from \`src/instructions/*.instructions.md\`, embedded here because the OpenCode 2.x host ignores the \`instructions\` config key. Repo-specific setup stays in that project's AGENTS.md, so no rule loads twice; what only one agent needs is in that agent's prompt.`
 
 // ---------------------------------------------------------------------------
 // Frontmatter parsing (stdlib only — no yaml dependency)
@@ -432,215 +432,6 @@ export function writeAgentsMdManaged(filePath, generated, dryRun = false, record
     recorder,
   )
   return 'merged'
-}
-
-const GENERATED_AGENT_BLOCK =
-  /\n?<!-- Pantheon selective instructions: generated -->[\s\S]*?<!-- \/Pantheon selective instructions -->\n?/g
-
-/**
- * Default hard ceiling (in UTF-8 bytes) for a rendered agent prompt with inline instructions.
- * Raised 32_000 -> 34_000 for the v2.8 PR15 command-autorouting section on the zeus
- * base prompt (rendered zeus prompt: 33_345 bytes); all other agents stay far below.
- */
-export const MAX_RENDERED_AGENT_PROMPT_BYTES = 34_000
-
-/**
- * Raised when a rendered agent prompt would exceed its byte ceiling.
- *
- * There is deliberately no truncation, stub, or fenced-block stripping fallback:
- * the previous progressive compaction silently replaced a whole instruction body
- * with a two-line pointer that named no file, so a rule (council synthesis,
- * timeout/retry, anti-stall) could disappear from the shipped prompt while the
- * build stayed green. Overflow is now a build failure that names the offending
- * bodies and their sizes.
- */
-export class AgentPromptBudgetError extends Error {
-  /** @param {{ agentName: string, totalBytes: number, maxBytes: number, baseBytes: number, bodies: Array<{ file: string, bytes: number }> }} details */
-  constructor({ agentName, totalBytes, maxBytes, baseBytes, bodies }) {
-    const listed = bodies
-      .map(({ file, bytes }) => `  - src/instructions/${file}: ${bytes} bytes`)
-      .join('\n')
-    super(
-      `Rendered agent-${agentName}.md exceeds its ${maxBytes}-byte prompt budget: ` +
-        `${totalBytes} bytes (+${totalBytes - maxBytes}).\n` +
-        `Base prompt: ${baseBytes} bytes. Appended instruction bodies (largest first):\n${listed}\n` +
-        'Overflow is never resolved by truncating. Move bulk detail into an on-demand ' +
-        'skill reference file (src/skills/<id>/references/) and leave a short pointer naming ' +
-        'that path or the skill id in the always-on body, or raise the ceiling as a reviewed change.',
-    )
-    this.name = 'AgentPromptBudgetError'
-    this.agentName = agentName
-    this.totalBytes = totalBytes
-    this.maxBytes = maxBytes
-    this.bodies = bodies
-  }
-}
-
-/**
- * Render the agent-specific instruction set into the supported agent prompt.
- * The shared rules remain in AGENTS.md; file globs are retained as scope
- * guidance and are never used as agent selectors.
- *
- * Supports an optional `options.maxBytes` (or `PANTHEON_MAX_AGENT_PROMPT_BYTES`)
- * ceiling. Exceeding it throws {@link AgentPromptBudgetError} instead of
- * degrading the prompt: an always-on body is never stubbed or trimmed.
- *
- * @param {string} agentName - Canonical agent name from the prompt filename
- * @param {string} prompt - Canonical source agent prompt
- * @param {Array<{ file: string, name: string, body: string, applyTo?: string | null,
- *   agents?: string[], fallback?: string | null }>} instructions
- * @param {{ maxBytes?: number }} [options]
- * @returns {string}
- * @throws {AgentPromptBudgetError} when the rendered prompt exceeds the ceiling
- */
-export function generateAgentPrompt(
-  agentName,
-  prompt,
-  instructions = readInstructions(),
-  options = {},
-) {
-  const basePrompt = prompt.replace(GENERATED_AGENT_BLOCK, '').trimEnd()
-  const selected = instructions.filter(
-    (instr) => instr.agents && !instr.agents.includes('*') && instr.agents.includes(agentName),
-  )
-  if (selected.length === 0) {
-    return [
-      basePrompt,
-      '',
-      '<!-- Pantheon selective instructions: generated -->',
-      'No agent-specific instructions are assigned; follow the shared rules in AGENTS.md.',
-      '<!-- /Pantheon selective instructions -->',
-      '',
-    ].join('\n')
-  }
-
-  const envMax = Number(process.env.PANTHEON_MAX_AGENT_PROMPT_BYTES)
-  const maxBytes =
-    typeof options?.maxBytes === 'number' && options.maxBytes > 0
-      ? options.maxBytes
-      : Number.isFinite(envMax) && envMax > 0
-        ? envMax
-        : MAX_RENDERED_AGENT_PROMPT_BYTES
-
-  const renderSection = (instr) => {
-    const scope = instr.applyTo
-      ? `\n\n> Apply only when a target workspace file matches \`${instr.applyTo}\`.`
-      : ''
-    return [
-      `<!-- Source: src/instructions/${instr.file} -->`,
-      `## ${instr.name}${scope}`,
-      '',
-      instr.body.trimEnd(),
-    ].join('\n')
-  }
-
-  // The shared-scope pointer is emitted once for the whole block instead of once
-  // per body: five identical copies of the same sentence were pure payload.
-  const sharedFallback = selected.some((instr) => instr.fallback === 'shared')
-    ? '\n\n> For work outside these scopes, use the shared rules in AGENTS.md.'
-    : ''
-  const sections = selected.map((instr) => renderSection(instr)).join('\n\n')
-
-  const rendered = [
-    basePrompt,
-    '',
-    '<!-- Pantheon selective instructions: generated -->',
-    `${sections}${sharedFallback}`,
-    '<!-- /Pantheon selective instructions -->',
-    '',
-  ].join('\n')
-
-  const totalBytes = Buffer.byteLength(rendered, 'utf8')
-  if (totalBytes > maxBytes) {
-    throw new AgentPromptBudgetError({
-      agentName,
-      totalBytes,
-      maxBytes,
-      baseBytes: Buffer.byteLength(basePrompt, 'utf8'),
-      bodies: selected
-        .map((instr) => ({ file: instr.file, bytes: Buffer.byteLength(instr.body, 'utf8') }))
-        .sort((a, b) => b.bytes - a.bytes),
-    })
-  }
-
-  return rendered
-}
-
-/**
- * Copy agent prompts with scoped instructions embedded in each actual prompt.
- * Used by both init and postinstall sync so the installed runtime receives the
- * same selection without a per-turn injection hook.
- *
- * @param {string} sourceDir - Canonical src/agents directory
- * @param {string} targetDir - OpenCode agents directory
- * @param {boolean} dryRun - Do not write when true
- * @param {boolean} existingOnly - Refresh installed prompts without adding missing agents
- * @param {(change: object) => void} [recorder] - optional change recorder for --dry-run preview
- * @returns {{ created: number, skipped: number }}
- */
-export function copyAgentPrompts(
-  sourceDir,
-  targetDir,
-  dryRun = false,
-  existingOnly = false,
-  recorder = null,
-) {
-  assertNoSymlinkAncestors(targetDir)
-  const instructions = readInstructions()
-  if (!dryRun && !existingOnly) {
-    assertNoSymlinkAncestors(targetDir)
-    mkdirSync(targetDir, { recursive: true })
-    assertNoSymlinkAncestors(targetDir)
-  }
-  let created = 0
-  let skipped = 0
-  for (const file of readdirSync(sourceDir)
-    .filter((entry) => entry.endsWith('.md'))
-    .sort()) {
-    if (file.toLowerCase() === 'readme.md') continue
-    const sourcePath = join(sourceDir, file)
-    if (!statSync(sourcePath).isFile()) continue
-    const agentName = file.replace(/\.md$/, '')
-    const output = generateAgentPrompt(agentName, readFileSync(sourcePath, 'utf8'), instructions)
-    const targetPath = join(targetDir, file)
-    assertPathWithin(targetDir, targetPath)
-    assertNoSymlinkAncestors(targetPath)
-    if (existingOnly && !existsSync(targetPath)) continue
-    const existing = existsSync(targetPath) ? readFileSync(targetPath, 'utf8') : null
-    if (existing === output) {
-      skipped++
-      if (isRecording(recorder)) {
-        recordChange(
-          {
-            path: targetPath,
-            action: ACTIONS.UNCHANGED,
-            bytes: Buffer.byteLength(output, 'utf8'),
-            outputFingerprint: fingerprintOutput(output),
-          },
-          recorder,
-        )
-      }
-    } else {
-      if (!dryRun) {
-        assertNoSymlinkAncestors(targetPath)
-        writeFileSync(targetPath, output, 'utf8')
-        verifyRegularFile(targetPath, output)
-      }
-      created++
-      if (isRecording(recorder)) {
-        recordChange(
-          {
-            path: targetPath,
-            action: existing === null ? ACTIONS.CREATE : ACTIONS.UPDATE,
-            bytes: Buffer.byteLength(output, 'utf8'),
-            outputFingerprint: fingerprintOutput(output),
-          },
-          recorder,
-        )
-      }
-    }
-  }
-  return { created, skipped }
 }
 
 /**
