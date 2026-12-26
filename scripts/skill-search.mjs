@@ -295,10 +295,22 @@ export const SKILL_SEARCH_SOURCES = Object.freeze(['anthropic', 'skills-sh', 'gi
 
 const SEARCH_CACHE = new Map()
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000 // 24 hours
+/** A source that ran out of time is left alone for this long: without a network it would again. */
+const UNREACHABLE_MS = 5 * 60 * 1000
+const unreachableUntil = new Map()
+
+/** `spawn` whose commands share one deadline, so a retry cannot double the wait. */
+function withDeadline(spawn, waitMs) {
+  const deadline = Date.now() + waitMs
+  return (cmd, args, options = {}) => {
+    const left = Math.max(1, deadline - Date.now())
+    return spawn(cmd, args, { ...options, timeout: Math.min(options.timeout ?? left, left) })
+  }
+}
 
 export async function searchSkillSources(
   query,
-  { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn = spawnAsync } = {},
+  { limit = DEFAULT_LIMIT, owner, sources = SKILL_SEARCH_SOURCES, spawn = spawnAsync, waitMs } = {},
 ) {
   const cacheKey = JSON.stringify({
     query: String(query).toLowerCase().trim(),
@@ -318,14 +330,22 @@ export async function searchSkillSources(
   const failures = []
   const settled = await Promise.all(
     sources.map(async (source) => {
+      if (waitMs !== undefined && Date.now() < (unreachableUntil.get(source) ?? 0)) {
+        return { source, result: { ok: false, error: 'did not answer in time a moment ago' } }
+      }
+      const started = Date.now()
+      const run = waitMs === undefined ? spawn : withDeadline(spawn, waitMs)
       const result =
         source === 'anthropic'
-          ? await searchAnthropicCatalog(query, { limit: perTier, spawn })
+          ? await searchAnthropicCatalog(query, { limit: perTier, spawn: run })
           : source === 'skills-sh'
-            ? await searchSkills(query, { limit: perTier, owner, spawn })
+            ? await searchSkills(query, { limit: perTier, owner, spawn: run })
             : source === 'github'
-              ? await searchGithubSkills(query, { limit: perTier, spawn })
+              ? await searchGithubSkills(query, { limit: perTier, spawn: run })
               : { ok: false, error: `unknown source: ${source}` }
+      if (waitMs !== undefined && !result.ok && Date.now() - started >= waitMs) {
+        unreachableUntil.set(source, Date.now() + UNREACHABLE_MS)
+      }
       return { source, result }
     }),
   )

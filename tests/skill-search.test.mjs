@@ -204,3 +204,37 @@ test('searchSkillSources: tier order preserved, one failed source tolerated', as
   assert.deepEqual(allFail.entries, [])
   assert.equal(allFail.failures.length, 2)
 })
+
+test('an empty first answer is asked again inside the same deadline', async () => {
+  const waits = []
+  const empty = async (_cmd, _args, { timeout }) => {
+    waits.push(timeout)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    return { status: 0, stdout: 'No skills found', stderr: '' }
+  }
+  await searchSkillSources('nothing', { sources: ['skills-sh'], spawn: empty, waitMs: 200 })
+  assert.equal(waits.length, 2)
+  assert.ok(waits[1] < waits[0])
+})
+
+// Last on purpose: the module remembers that this source did not answer.
+test('an outside source that hangs is waited for once, then skipped for a while', async () => {
+  const waits = []
+  const hang = (_cmd, _args, { timeout }) => {
+    waits.push(timeout)
+    return new Promise((resolve) =>
+      setTimeout(
+        () => resolve({ status: null, stdout: '', stderr: '', error: new Error('timed out') }),
+        timeout + 5,
+      ),
+    )
+  }
+  const search = () =>
+    searchSkillSources('docker', { sources: ['skills-sh'], spawn: hang, waitMs: 40 })
+  const first = await search()
+  assert.equal(first.ok, false)
+  assert.ok(waits[0] <= 40)
+  const again = await search()
+  assert.equal(waits.length, 1)
+  assert.match(again.failures[0], /did not answer in time a moment ago/)
+})
