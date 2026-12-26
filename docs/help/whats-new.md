@@ -10,6 +10,8 @@
 - **Done means proven.** A step needs proof, and every goal needs a step.
 - **Pause and stop.** Hold the team or stop everything from the dashboard. What was changed stays.
 - **Reserve models.** If the provider goes down, the work can [go on with another](../guides/models-and-cost.md). Off by default.
+- **Large projects.** The code map covers the whole project, not the first 500 files. In one with 21,000 files, a search by structure takes one second; before, it froze OpenCode for 14.
+- **Notes out of Git.** The `.pantheon/` folder stays [out of your commits](../reference/files.md) by itself.
 - **Pull requests.** Pantheon reads the failures and the comments and `@zeus` works through them.
 
 Some commands left, because OpenCode already does the same. See [Upgrade](upgrade.md).
