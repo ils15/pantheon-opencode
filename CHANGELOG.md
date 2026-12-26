@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **models** — plugin option `fallback_models`: a session goes on with your reserve model when its own is out of quota or down; off by default
 - **github** — `pantheon_pr_feedback` reads the failing checks and open comments of a pull request and says which agent fixes each part
 - **bench** — `bench/bin/compare.mjs` compares the team with a single agent on ten checked tasks, under a spending cap
+- **docs** — first comparison on a real model: on small tasks the team passed as many as one agent, at about three times the cost
 - **bench** — `bench/bin/context-cost.mjs` measures each agent's request on a real host, with no paid call
 
 ### Changed
@@ -51,6 +52,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **deepwork** — no task starts with an open dependency or while a `done_when` goal has no task; plans from before 2.13 are exempt
 - **agents** — a subagent no longer has the `question` tool: it returns `decisions_needed` and its caller asks you
 - **agents** — image, video and session tools are offered only to the agents whose prompts use them
+- **agents** — `@themis` no longer blocks over something the repository does not have, and `@apollo` says at once when an ask needs a shell
 - **agents** — worktree and scheduling tools and the two skills about OpenCode itself are offered only to `@zeus`
 - **agents** — cost, presets, schedules and agent creation show only for `@zeus`; review verdicts only for `@zeus` and `@themis`
 - **skills** — 26 skills became 17: repeated ones were joined, and three that OpenCode already covers are gone; most old names still resolve

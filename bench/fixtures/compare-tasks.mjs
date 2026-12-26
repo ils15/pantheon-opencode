@@ -7,7 +7,7 @@
  * it to prove that each check fails before the work and passes after it.
  */
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
@@ -476,6 +476,7 @@ export function save(file, value) {
       const kept = readdirSync(box).find((name) => name.startsWith('data.json.corrupt-'))
       must(kept && readFileSync(join(box, kept), 'utf8') === '{"a": 1', 'corrupt content not kept')
       must(!existsSync(file), 'corrupt file is still in place')
+      rmSync(box, { recursive: true, force: true })
     },
   },
   {

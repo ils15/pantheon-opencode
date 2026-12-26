@@ -48,8 +48,33 @@ node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --arm team=. --
 
 **It calls paid models** with the account your `opencode` is signed in to, so it needs
 `--max-usd` and does not start another run that could pass it; the request in flight when the
-cap is reached is still charged. `--plan` lists the runs without calling anything. No result is
-published here yet.
+cap is reached is still charged. `--plan` lists the runs without calling anything.
+
+Result of December 26, 2026, DeepSeek V4.1 Flash on OpenCode Go, ten tasks, five runs each,
+counted at the model's list price:
+
+| Setup | Passed | Cost per task that passed | Mean time |
+|---|---:|---:|---:|
+| One agent, OpenCode's `build` without Pantheon | 45 of 50 | US$ 0.0024 | 16 s |
+| Pantheon's team, starting at `@zeus` | 45 of 50 | US$ 0.0071 | 42 s |
+| The same team with prompts 32% to 46% shorter | 45 of 50 | US$ 0.0105 | 64 s |
+
+**On small tasks the team did not get more right, and cost about three times as much.** All three
+setups failed every run of the same task, a migration that has to be undone exactly. Give small
+work to one agent and keep `@zeus` for work that has parts to split, which this test does not
+measure.
+
+The shorter prompts are not in Pantheon. The rule, set before the runs, was at most 10% more per
+task that passed; they cost 48% more (95% interval: 28% to 71%). Fixed text is cheap here because
+the provider caches it, and almost all the difference is `@themis`: the shorter `@zeus` called
+her 21 times in 50 runs, today's never did, although its prompt asks for a review when stored
+data or an API changes. In a separate run of five tasks, four of that kind, today's prompt
+with that call working passed 20 of 20, as it does without it, and cost twice as much.
+
+What this does not show: how other models behave, long or multi-session work, large repositories,
+or whether a review finds what a hidden test misses. Fifty runs per setup cannot show a small
+difference in how many pass. The shorter prompts were adjusted between two earlier rounds, and
+the table is the last one.
 
 ## What a read returns
 

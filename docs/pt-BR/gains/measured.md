@@ -3,7 +3,7 @@
 Estes são os números que temos, como cada um foi obtido e o que ele não prova.
 
 > [!IMPORTANT]
-> Todos contam **tokens enviados**, com um modelo simulado que responde sempre igual. Não medem a qualidade do código, o tempo nem a sua conta. A comparação com modelos de verdade ainda está por fazer: o programa já está [pronto para rodar](#compare-com-modelos-de-verdade).
+> Os três primeiros contam **tokens enviados**, com um modelo simulado que responde sempre igual. Não medem a qualidade do código, o tempo nem a sua conta. O [último](#compare-com-modelos-de-verdade) usa um modelo de verdade.
 
 ## Ler quatro arquivos inteiros
 
@@ -59,6 +59,17 @@ Ele abre um OpenCode de verdade em uma pasta temporária, com um modelo falso. N
 
 O mesmo repositório tem uma comparação de dez tarefas pequenas, com a equipe e com um agente só. Ela executa o resultado de cada uma para saber se está certo, e diz o custo por tarefa certa.
 
+Com o DeepSeek V4.1 Flash, cinco vezes cada tarefa:
+
+| | Certas | Custo por tarefa certa | Tempo médio |
+|---|---:|---:|---:|
+| Um agente só, sem o Pantheon | 45 de 50 | US$ 0,0024 | 16 s |
+| A equipe, começando pelo `@zeus` | 45 de 50 | US$ 0,0071 | 42 s |
+
+**Em tarefas pequenas, a equipe acertou o mesmo tanto e custou cerca de três vezes mais.** Para elas, [chame o agente direto](../guides/small-change.md). O teste não tem um trabalho grande, que é para o que a equipe serve, então não diz se ela compensa ali. É um modelo barato só, e cinco vezes por tarefa não mostram diferenças pequenas. [Os detalhes, em inglês](../../reference/performance.md).
+
+Para repetir:
+
 ```bash
 node bench/bin/compare.mjs --model <provedor/modelo> --max-usd 10 --plan
 ```
@@ -66,4 +77,4 @@ node bench/bin/compare.mjs --model <provedor/modelo> --max-usd 10 --plan
 > [!WARNING]
 > Com `--plan`, ela só lista o que faria. Sem isso, **faz chamadas pagas** na sua conta, até o teto de `--max-usd`.
 
-*Medido em 25 de dezembro de 2026, no OpenCode 2.6.7. Um token foi contado como quatro caracteres.*
+*Medido em 25 e 26 de dezembro de 2026, no OpenCode 2.6.7. Nas tabelas de tokens, um token foi contado como quatro caracteres.*
