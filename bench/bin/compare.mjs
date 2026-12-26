@@ -9,11 +9,15 @@
  * Usage:
  *   node bench/bin/compare.mjs --model <provider/model> --max-usd <n>
  *     [--arm team=. --arm short=<other checkout> --arm single=none]
- *     [--set small|large | --tasks-file tasks.mjs] [--diffs folder] [--config opencode.json] [--rounds 2] [--tasks label,cursor] [--price in,out,cached] [--plan]
+ *     [--set small|large|everyday | --tasks-file tasks.mjs] [--diffs folder] [--config opencode.json] [--rounds 2] [--tasks label,cursor] [--price in,out,cached] [--minutes 15] [--keep folder] [--plan]
  *
  * An arm is a name and the checkout whose plugin it loads; `none` is OpenCode
  * alone with its own `build` agent. --plan prints the runs and calls nothing.
  * --set large runs the five tasks on a 32-file shop instead of the ten small ones.
+ * --set everyday runs six jobs for one invented bakery: logo, site, API, panel, app and a
+ * later change. Each is a checklist, scored by using the result; the page checks need
+ * BENCH_BROWSER, a module whose default export launches a Chromium.
+ * --keep saves what each run delivered, with pictures of the screens.
  * --tasks-file runs the array of tasks a module exports, for scenarios kept out of this repo.
  * --diffs saves what each run changed.
  * --config adds a base OpenCode config, for a provider declared by hand.
@@ -24,20 +28,30 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { EVERYDAY_TASKS } from '../everyday/tasks.mjs'
 import { COMPARE_TASKS } from '../fixtures/compare-tasks.mjs'
 import { LARGE_TASKS } from '../fixtures/compare-tasks-large.mjs'
 import { median } from '../lib/aggregate.mjs'
 import { assertNoSecrets } from '../lib/redact.mjs'
 import { extractSessionId, parseEvents, resolveBenchEnv } from '../lib/runner.mjs'
 
-const SETS = { small: COMPARE_TASKS, large: LARGE_TASKS }
-const RUN_LIMIT_MS = 15 * 60_000
+const SETS = { small: COMPARE_TASKS, large: LARGE_TASKS, everyday: EVERYDAY_TASKS }
 const CHECK_LIMIT_MS = 60_000
+/** A checklist opens servers and browsers, item by item, each with a limit of its own. */
+const CHECKLIST_LIMIT_MS = 8 * 60_000
 const POLL_MS = 2_000
 const RESULTS = resolve(import.meta.dirname, '..', 'results')
 
@@ -52,6 +66,8 @@ export function parseCompareArgs(argv) {
     model: null,
     maxUsd: null,
     price: null,
+    minutes: 15,
+    keep: null,
     plan: false,
   }
   const number = (value, name, ok) => {
@@ -73,10 +89,13 @@ export function parseCompareArgs(argv) {
       options.rounds = number(value, flag, (n) => Number.isInteger(n) && n > 0)
     else if (flag === '--config') options.config = JSON.parse(readFileSync(value, 'utf8'))
     else if (flag === '--set') {
-      if (!Object.hasOwn(SETS, value)) throw new Error(`--set: "${value}" is not small or large`)
+      if (!Object.hasOwn(SETS, value))
+        throw new Error(`--set: "${value}" is not ${Object.keys(SETS).join(', ')}`)
       options.set = value
     } else if (flag === '--tasks-file') options.tasksFile = resolve(value)
     else if (flag === '--diffs') options.diffs = resolve(value)
+    else if (flag === '--keep') options.keep = resolve(value)
+    else if (flag === '--minutes') options.minutes = number(value, flag, (n) => n > 0)
     else if (flag === '--tasks') options.tasks = value.split(',')
     else if (flag === '--price') {
       const [input, output, cached] = value
@@ -115,8 +134,12 @@ function assertKnown(ids, tasks) {
 /** The tasks a module exports as an array. */
 async function tasksFrom(file) {
   const found = Object.values(await import(pathToFileURL(file).href)).find(Array.isArray)
-  if (!found?.every((task) => task.id && task.prompt && task.files && task.check)) {
-    throw new Error(`${file} exports no array of tasks with id, prompt, files and check`)
+  if (
+    !found?.every((task) => task.id && task.prompt && (task.files || task.prepare) && task.check)
+  ) {
+    throw new Error(
+      `${file} exports no array of tasks with id, prompt, files or prepare, and check`,
+    )
   }
   return found
 }
@@ -174,15 +197,52 @@ function configFor(arm, { model, config: base }, home) {
 
 function sandbox(task, home) {
   const dir = mkdtempSync(join(home, `${task.id}-`))
-  for (const [file, text] of Object.entries(task.files)) {
+  task.prepare?.(dir)
+  for (const [file, text] of Object.entries(task.files ?? {})) {
     mkdirSync(dirname(join(dir, file)), { recursive: true })
     writeFileSync(join(dir, file), text)
   }
   const git = (...args) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' })
   git('init', '-q')
   git('add', '-A')
-  git('-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '-qm', 'start')
+  git('-c', 'user.name=bench', '-c', 'user.email=bench@localhost', 'commit', '--allow-empty', '-qm', 'start')
   return dir
+}
+
+/** A checklist's verdict: usable when every essential item is right, and how many of all items are. */
+export function score(items, total = items.length) {
+  const wrong = items.filter((item) => !item.ok)
+  const essential = wrong.filter((item) => item.essential)
+  const unseen = total - items.length // an API that does not start has no other item to show
+  return {
+    why: essential.length
+      ? essential
+          .map((item) => `${item.id}: ${item.why}`)
+          .join(' | ')
+          .slice(0, 600)
+      : null,
+    points: total - unseen - wrong.length,
+    of: total,
+    wrong: wrong.map(({ id, why }) => ({ id, why })),
+  }
+}
+
+/** Uses the result item by item. A check that breaks says so instead of counting against the agent. */
+async function judgeList(task, dir, shots) {
+  let timer
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error('the check did not finish')), CHECKLIST_LIMIT_MS)
+  })
+  try {
+    return score(await Promise.race([task.check(dir, { shots }), late]), task.items)
+  } catch (error) {
+    return {
+      ...score([], task.items),
+      why: `CHECK BROKE: ${String(error?.message ?? error).slice(0, 300)}`,
+    }
+  } finally {
+    clearTimeout(timer)
+  }
 }
 
 /** Why the result is not good, or `null`. A promise nobody waits for fails it, as it would the program. */
@@ -212,7 +272,7 @@ async function judge(task, dir) {
 /** One run. Killed when it passes its time or what is left of the budget. */
 async function runTask(
   { task, arm, round },
-  { model, home, configs, price, left, database, diffs },
+  { model, home, configs, price, left, database, diffs, keep, minutes },
 ) {
   const dir = sandbox(task, home)
   const env = resolveBenchEnv(process.env, { configDir: configs.get(arm.name), cwd: dir })
@@ -243,7 +303,7 @@ async function runTask(
         err = (err + chunk).slice(-2_000)
       })
       const watch = setInterval(() => {
-        if (performance.now() - started > RUN_LIMIT_MS) stopped = 'time limit'
+        if (performance.now() - started > minutes * 60_000) stopped = 'time limit'
         else if (usageOf(database, session, price).usd > left) stopped = 'spending cap'
         if (stopped) child.kill('SIGKILL')
       }, POLL_MS)
@@ -271,13 +331,28 @@ async function runTask(
     })
     writeFileSync(join(diffs, `${task.id}-${arm.name}-${round}.diff`), patch)
   }
-  const why = await judge(task, dir)
+  let kept = null
+  if (keep) {
+    // Before the check: it may start the program and leave data behind.
+    kept = join(keep, `${task.id}-${arm.name}-${round}`)
+    rmSync(kept, { recursive: true, force: true })
+    cpSync(dir, join(kept, 'files'), {
+      recursive: true,
+      filter: (from) => !['node_modules', '.git', '.pantheon'].includes(basename(from)),
+    })
+    mkdirSync(join(kept, 'shots'))
+  }
+  const verdict = task.items
+    ? await judgeList(task, dir, kept && join(kept, 'shots'))
+    : { why: await judge(task, dir) }
+  const { why, ...points } = verdict
   // Agents look around: a finished run left on disk would show the next one an answer.
   for (const folder of [dir, env.TMPDIR]) rmSync(folder, { recursive: true, force: true })
   const { agents, ...usage } = usageOf(database, session, price)
   return {
     passed: why === null,
     why,
+    ...points,
     stopped,
     exitCode,
     session,
@@ -298,6 +373,11 @@ export function summarize(records, arms) {
       arm: name,
       runs: all.length,
       passed: passed.length,
+      ...(all.some((record) => record.of)
+        ? {
+            points: `${all.reduce((sum, r) => sum + (r.points ?? 0), 0)}/${all.reduce((sum, r) => sum + (r.of ?? 0), 0)}`,
+          }
+        : {}),
       usd: Number(usd.toFixed(4)),
       usdPerPass: passed.length ? Number((usd / passed.length).toFixed(4)) : null,
       reviewed: `${all.filter((r) => r.reviewAsked && r.agents.includes('themis')).length}/${all.filter((r) => r.reviewAsked).length}`,
@@ -328,7 +408,7 @@ async function main() {
   let dearest = 0
   let end = 'complete'
   mkdirSync(RESULTS, { recursive: true })
-  const file = join(RESULTS, `compare-${new Date().toISOString().replace(/[:.]/g, '-')}.json`)
+  const file = join(RESULTS, `compare-${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.json`)
   for (const run of runs) {
     // Room for one more run like the dearest so far, so the cap is not hit halfway through one.
     if (spent + dearest > options.maxUsd) {
@@ -348,7 +428,7 @@ async function main() {
     spent += result.usd
     dearest = Math.max(dearest, result.usd)
     console.log(
-      `${String(records.length).padStart(3)}/${runs.length} ${run.task.id} ${run.arm.name}: ${result.passed ? 'ok' : `failed (${result.stopped ?? result.why})`} US$ ${result.usd.toFixed(3)} (${spent.toFixed(2)})`,
+      `${String(records.length).padStart(3)}/${runs.length} ${run.task.id} ${run.arm.name}: ${result.passed ? 'ok' : `failed (${result.stopped ?? result.why})`}${result.of ? ` ${result.points}/${result.of}` : ''} US$ ${result.usd.toFixed(3)} (${spent.toFixed(2)})`,
     )
     if (result.usd === 0 && result.input + result.output > 0) {
       end = 'stopped: the host reports no cost for this model; pass --price'
