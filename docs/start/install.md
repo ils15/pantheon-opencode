@@ -28,13 +28,9 @@ Close and open OpenCode. Plugins load only at the start.
 
 *Captured from OpenCode 2.6.7.*
 
-## Keep its notes out of Git
+## Its notes stay out of Git
 
-Pantheon saves plans, memory and logs in the project's `.pantheon/` folder. Add it to your `.gitignore`:
-
-```bash
-echo ".pantheon/" >> .gitignore
-```
+Pantheon saves plans, memory and logs in the project's `.pantheon/` folder, and adds that folder to `.git/info/exclude`, so it never enters a commit by accident. Your `.gitignore` is not changed. [How to commit part of it](../reference/files.md).
 
 ## Make `@zeus` the default
 

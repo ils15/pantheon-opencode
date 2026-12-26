@@ -28,13 +28,9 @@ Feche e abra o OpenCode. Os plugins só são carregados no início.
 
 *Capturada do OpenCode 2.6.7.*
 
-## Deixe as notas fora do Git
+## As notas ficam fora do Git
 
-O Pantheon guarda planos, memória e registros na pasta `.pantheon/` do projeto. Acrescente ao seu `.gitignore`:
-
-```bash
-echo ".pantheon/" >> .gitignore
-```
+O Pantheon guarda planos, memória e registros na pasta `.pantheon/` do projeto e põe essa pasta em `.git/info/exclude`, para ela nunca entrar em um commit por acidente. O seu `.gitignore` não muda. [Como versionar uma parte dela](../reference/files.md).
 
 ## Deixar `@zeus` como padrão
 

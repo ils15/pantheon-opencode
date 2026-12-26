@@ -2,10 +2,10 @@
 
 Everything about a project stays in its `.pantheon/` folder, except the decisions, which go to `docs/adr/`.
 
-Pantheon does not change your `.gitignore`. Add the folder to it, so that notes and logs do not end up in a commit:
+Pantheon adds the folder to `.git/info/exclude`, git's private ignore list, so notes and logs do not end up in a commit. Your `.gitignore` is not changed, and a project that already commits part of the folder is left as it is. To share a file with your team, such as the settings:
 
 ```bash
-echo ".pantheon/" >> .gitignore
+git add -f .pantheon/overrides.json
 ```
 
 ## In the project

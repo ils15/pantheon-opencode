@@ -2,10 +2,10 @@
 
 Tudo sobre um projeto fica na pasta `.pantheon/` dele, menos as decisões, que vão para `docs/adr/`.
 
-O Pantheon não muda o seu `.gitignore`. Acrescente a pasta, para notas e registros não irem parar em um commit:
+O Pantheon põe a pasta em `.git/info/exclude`, a lista particular do git, para notas e registros não irem parar em um commit. O seu `.gitignore` não muda, e um projeto que já versiona parte da pasta fica como está. Para dividir um arquivo com a equipe, como as configurações:
 
 ```bash
-echo ".pantheon/" >> .gitignore
+git add -f .pantheon/overrides.json
 ```
 
 ## No projeto
