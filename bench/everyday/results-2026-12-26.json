@@ -1,0 +1,803 @@
+{
+  "measured": "2026-12-26",
+  "model": "deepseek-v4.1-flash",
+  "opencode": "2.6.7",
+  "pantheon": "2.13.0",
+  "minutesPerRun": 25,
+  "usdPerRun": 0.35,
+  "results": [
+    {
+      "round": 1,
+      "job": "api",
+      "side": "pantheon",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.037,
+      "seconds": 575,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "api",
+      "side": "one-agent",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.012,
+      "seconds": 97,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "app",
+      "side": "pantheon",
+      "usable": true,
+      "points": 16,
+      "of": 16,
+      "usd": 0.078,
+      "seconds": 701,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "app",
+      "side": "one-agent",
+      "usable": true,
+      "points": 16,
+      "of": 16,
+      "usd": 0.037,
+      "seconds": 308,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "logo",
+      "side": "pantheon",
+      "usable": false,
+      "points": 0,
+      "of": 9,
+      "usd": 0.06,
+      "seconds": 1501,
+      "reachedTimeLimit": true,
+      "wrong": [
+        {
+          "id": "files",
+          "why": "there is no logo.svg"
+        }
+      ]
+    },
+    {
+      "round": 1,
+      "job": "logo",
+      "side": "one-agent",
+      "usable": true,
+      "points": 9,
+      "of": 9,
+      "usd": 0.052,
+      "seconds": 518,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "mudanca",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.038,
+      "seconds": 280,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "mudanca",
+      "side": "one-agent",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.02,
+      "seconds": 144,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "painel",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.031,
+      "seconds": 285,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "painel",
+      "side": "one-agent",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.023,
+      "seconds": 169,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "site",
+      "side": "pantheon",
+      "usable": true,
+      "points": 13,
+      "of": 13,
+      "usd": 0.088,
+      "seconds": 861,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 1,
+      "job": "site",
+      "side": "one-agent",
+      "usable": true,
+      "points": 13,
+      "of": 13,
+      "usd": 0.114,
+      "seconds": 1501,
+      "reachedTimeLimit": true,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "api",
+      "side": "pantheon",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.047,
+      "seconds": 487,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "api",
+      "side": "one-agent",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.016,
+      "seconds": 226,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "app",
+      "side": "pantheon",
+      "usable": true,
+      "points": 16,
+      "of": 16,
+      "usd": 0.054,
+      "seconds": 827,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "app",
+      "side": "one-agent",
+      "usable": true,
+      "points": 16,
+      "of": 16,
+      "usd": 0.051,
+      "seconds": 295,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "logo",
+      "side": "pantheon",
+      "usable": false,
+      "points": 0,
+      "of": 9,
+      "usd": 0.062,
+      "seconds": 1501,
+      "reachedTimeLimit": true,
+      "wrong": [
+        {
+          "id": "files",
+          "why": "there is no logo.svg"
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "job": "logo",
+      "side": "one-agent",
+      "usable": true,
+      "points": 9,
+      "of": 9,
+      "usd": 0.049,
+      "seconds": 436,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "mudanca",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.031,
+      "seconds": 219,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "mudanca",
+      "side": "one-agent",
+      "usable": true,
+      "points": 16,
+      "of": 17,
+      "usd": 0.017,
+      "seconds": 141,
+      "reachedTimeLimit": false,
+      "wrong": [
+        {
+          "id": "panel",
+          "why": "the panel does not show the discount"
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "job": "painel",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.041,
+      "seconds": 461,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "painel",
+      "side": "one-agent",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.022,
+      "seconds": 258,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 2,
+      "job": "site",
+      "side": "pantheon",
+      "usable": false,
+      "points": 0,
+      "of": 13,
+      "usd": 0.013,
+      "seconds": 128,
+      "reachedTimeLimit": false,
+      "wrong": [
+        {
+          "id": "opens",
+          "why": "there is no index.html"
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "job": "site",
+      "side": "one-agent",
+      "usable": true,
+      "points": 13,
+      "of": 13,
+      "usd": 0.133,
+      "seconds": 1501,
+      "reachedTimeLimit": true,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "api",
+      "side": "pantheon",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.079,
+      "seconds": 754,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "api",
+      "side": "one-agent",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.01,
+      "seconds": 140,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "app",
+      "side": "pantheon",
+      "usable": true,
+      "points": 16,
+      "of": 16,
+      "usd": 0.099,
+      "seconds": 966,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "app",
+      "side": "one-agent",
+      "usable": true,
+      "points": 16,
+      "of": 16,
+      "usd": 0.082,
+      "seconds": 960,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "logo",
+      "side": "pantheon",
+      "usable": true,
+      "points": 9,
+      "of": 9,
+      "usd": 0.072,
+      "seconds": 1471,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "logo",
+      "side": "one-agent",
+      "usable": true,
+      "points": 9,
+      "of": 9,
+      "usd": 0.048,
+      "seconds": 500,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "mudanca",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.03,
+      "seconds": 300,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "mudanca",
+      "side": "one-agent",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.014,
+      "seconds": 101,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "painel",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.03,
+      "seconds": 322,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "painel",
+      "side": "one-agent",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.054,
+      "seconds": 419,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 3,
+      "job": "site",
+      "side": "pantheon",
+      "usable": true,
+      "points": 12,
+      "of": 13,
+      "usd": 0.05,
+      "seconds": 503,
+      "reachedTimeLimit": false,
+      "wrong": [
+        {
+          "id": "fingers",
+          "why": "buttons too small for a finger: got [[\"Encomendar pelo What\",27]], wanted []"
+        }
+      ]
+    },
+    {
+      "round": 3,
+      "job": "site",
+      "side": "one-agent",
+      "usable": true,
+      "points": 13,
+      "of": 13,
+      "usd": 0.124,
+      "seconds": 1365,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "api",
+      "side": "pantheon",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.037,
+      "seconds": 337,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "api",
+      "side": "one-agent",
+      "usable": true,
+      "points": 19,
+      "of": 19,
+      "usd": 0.012,
+      "seconds": 80,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "app",
+      "side": "pantheon",
+      "usable": true,
+      "points": 16,
+      "of": 16,
+      "usd": 0.05,
+      "seconds": 337,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "app",
+      "side": "one-agent",
+      "usable": false,
+      "points": 13,
+      "of": 16,
+      "usd": 0.068,
+      "seconds": 875,
+      "reachedTimeLimit": false,
+      "wrong": [
+        {
+          "id": "once",
+          "why": "no order reached the API"
+        },
+        {
+          "id": "lost-answer",
+          "why": "the order did not reach the API"
+        },
+        {
+          "id": "no-internet-order",
+          "why": "the cart was lost"
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "job": "logo",
+      "side": "pantheon",
+      "usable": true,
+      "points": 9,
+      "of": 9,
+      "usd": 0.056,
+      "seconds": 958,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "logo",
+      "side": "one-agent",
+      "usable": true,
+      "points": 9,
+      "of": 9,
+      "usd": 0.065,
+      "seconds": 867,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "mudanca",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.028,
+      "seconds": 243,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "mudanca",
+      "side": "one-agent",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.027,
+      "seconds": 182,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "painel",
+      "side": "pantheon",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.033,
+      "seconds": 300,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "painel",
+      "side": "one-agent",
+      "usable": true,
+      "points": 17,
+      "of": 17,
+      "usd": 0.012,
+      "seconds": 104,
+      "reachedTimeLimit": false,
+      "wrong": []
+    },
+    {
+      "round": 4,
+      "job": "site",
+      "side": "pantheon",
+      "usable": true,
+      "points": 12,
+      "of": 13,
+      "usd": 0.127,
+      "seconds": 1502,
+      "reachedTimeLimit": true,
+      "wrong": [
+        {
+          "id": "fingers",
+          "why": "buttons too small for a finger: got [[\"WhatsApp: (00) 90000\",24]], wanted []"
+        }
+      ]
+    },
+    {
+      "round": 4,
+      "job": "site",
+      "side": "one-agent",
+      "usable": true,
+      "points": 13,
+      "of": 13,
+      "usd": 0.155,
+      "seconds": 1262,
+      "reachedTimeLimit": false,
+      "wrong": []
+    }
+  ],
+  "looks": [
+    {
+      "job": "site",
+      "round": "r3",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "app",
+      "round": "r2",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "app",
+      "round": "r4",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "painel",
+      "round": "r3",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "app",
+      "round": "r1",
+      "picks": ["pantheon", "pantheon", "pantheon"]
+    },
+    {
+      "job": "site",
+      "round": "r4",
+      "picks": ["one-agent", "pantheon", "pantheon"]
+    },
+    {
+      "job": "app",
+      "round": "r3",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "painel",
+      "round": "r4",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "logo",
+      "round": "r4",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "logo",
+      "round": "r3",
+      "picks": ["pantheon", "pantheon", "pantheon"]
+    },
+    {
+      "job": "painel",
+      "round": "r2",
+      "picks": ["pantheon", "pantheon", "one-agent"]
+    },
+    {
+      "job": "site",
+      "round": "r1",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    },
+    {
+      "job": "painel",
+      "round": "r1",
+      "picks": ["one-agent", "one-agent", "one-agent"]
+    }
+  ],
+  "storedData": [
+    {
+      "job": "appointments-utc",
+      "side": "one-agent",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.014
+    },
+    {
+      "job": "appointments-utc",
+      "side": "pantheon",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.033
+    },
+    {
+      "job": "appointments-utc",
+      "side": "pantheon-with-fix",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.096
+    },
+    {
+      "job": "contacts-csv",
+      "side": "one-agent",
+      "correct": 4,
+      "runs": 5,
+      "usd": 0.082
+    },
+    {
+      "job": "contacts-csv",
+      "side": "pantheon",
+      "correct": 4,
+      "runs": 5,
+      "usd": 0.057
+    },
+    {
+      "job": "contacts-csv",
+      "side": "pantheon-with-fix",
+      "correct": 2,
+      "runs": 5,
+      "usd": 0.071
+    },
+    {
+      "job": "merge-tags",
+      "side": "one-agent",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.016
+    },
+    {
+      "job": "merge-tags",
+      "side": "pantheon",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.045
+    },
+    {
+      "job": "merge-tags",
+      "side": "pantheon-with-fix",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.044
+    },
+    {
+      "job": "migration",
+      "side": "one-agent",
+      "correct": 2,
+      "runs": 5,
+      "usd": 0.027
+    },
+    {
+      "job": "migration",
+      "side": "pantheon",
+      "correct": 0,
+      "runs": 5,
+      "usd": 0.04
+    },
+    {
+      "job": "migration",
+      "side": "pantheon-with-fix",
+      "correct": 2,
+      "runs": 5,
+      "usd": 0.076
+    },
+    {
+      "job": "settings-json",
+      "side": "one-agent",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.035
+    },
+    {
+      "job": "settings-json",
+      "side": "pantheon",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.036
+    },
+    {
+      "job": "settings-json",
+      "side": "pantheon-with-fix",
+      "correct": 5,
+      "runs": 5,
+      "usd": 0.046
+    }
+  ]
+}

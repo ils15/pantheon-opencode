@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Forno Marejá</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icone.svg"><meta name="theme-color" content="#17495a">
+<style>
+body{margin:0;font:17px/1.45 system-ui,sans-serif;background:#f6f2ea;color:#1d2b30}header{position:sticky;top:0;background:#17495a;color:#fff;padding:10px;display:flex;flex-wrap:wrap;gap:8px}
+main{padding:14px;max-width:560px;margin:auto}button,input{font:inherit;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid #17495a;background:#fff;box-sizing:border-box}button.go{background:#17495a;color:#fff}
+.linha{background:#fff;border-radius:12px;padding:12px;margin:10px 0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}label{display:grid;margin:8px 0}[role=alert]{color:#9c1c1c;font-weight:600}[hidden]{display:none!important}
+</style>
+<header><button id="menu">Cardápio</button><button id="ver">Carrinho</button><button id="meus">Meus pedidos</button><b id="rede" hidden>Sem internet</b></header>
+<main><p role="alert" id="aviso"></p><div id="tela"></div></main>
+<script type="module" src="app.js"></script>
+
+</html>

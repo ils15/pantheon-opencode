@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - **docs** — four wiki pages: real jobs and what came out, notices and refusals, what leaves your computer, and frequent questions
+- **docs** — a gallery of six everyday jobs made from zero by Pantheon and by one agent alone, with what failed
+- **bench** — `--set everyday` runs those six jobs and checks each result by using it
 
 ### Changed
 - **docs** — the wiki's home page shows one request from start to end, the test with a real model and what the review missed

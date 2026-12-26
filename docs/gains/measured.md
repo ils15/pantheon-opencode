@@ -78,6 +78,29 @@ What this does not show:
 - **That the review finds more.** Two readers looked at 42 changes without knowing whose they were. The ones `@themis` reviewed did not have fewer serious defects than the ones `@zeus` read again. It was the same model in both roles.
 - **Large jobs or other models.** No project had more than 32 files, none took hours, and it was one cheap model.
 
+## Everyday jobs, from zero
+
+After the release we gave Pantheon 2.13.0 six everyday jobs for an invented bakery: a logo, a site, an API, a staff panel, a phone app and a change to a system in use. Same model, four runs of each job.
+
+| | Ready to use | Items right | Cost of a run | Mean time |
+|---|---:|---:|---:|---:|
+| Pantheon 2.13.0 | 21 of 24 | 331 of 364 | US$ 0.053 | 11 min |
+| One agent alone | 23 of 24 | 360 of 364 | US$ 0.051 | 9 min |
+
+**One agent alone got more right.** Pantheon delivered nothing in three runs: two logos that never left a temporary folder and a site that was only promised. [See everything they made](bakery.md).
+
+## A fix that did not go in
+
+A small migration has failed since the first tests, and `@themis` approves it. We tried telling both agents what to look for, on that migration and four new jobs with stored data, five runs of each.
+
+| | Correct | Cost of a run |
+|---|---:|---:|
+| Pantheon 2.13.0 | 19 of 25 | US$ 0.008 |
+| With the fix | 19 of 25 | US$ 0.013 |
+| One agent alone | 21 of 25 | US$ 0.007 |
+
+It got the migration right twice, against none before, but lost two runs of another job and cost 58% more. By the rule written before the test, it stays out.
+
 ## The earlier test
 
 Before the change, ten small tasks, five runs of each, on the same model:

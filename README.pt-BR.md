@@ -48,7 +48,7 @@ O passo a passo, com um projeto de exemplo, está em [Sua primeira tarefa](docs/
 
 ## Quanto custa
 
-Na 2.13, `@zeus` faz o trabalho em vez de distribuir tudo. Em doze trabalhos com um modelo de verdade, isso acertou o mesmo tanto que antes (35 de 37) por 36% menos em cada trabalho certo. Um agente só, sem o Pantheon, custa cerca de 10% menos que isso, e o teste não tem trabalho grande. [O que ele mostra e o que não mostra](docs/pt-BR/gains/measured.md).
+Na 2.13, `@zeus` faz o trabalho em vez de distribuir tudo. Em doze trabalhos com um modelo de verdade, isso acertou o mesmo tanto que antes (35 de 37) por 36% menos em cada trabalho certo. Um agente só, sem o Pantheon, custa cerca de 10% menos que isso, e o teste não tem trabalho grande. Em [seis trabalhos do dia a dia, do zero](docs/pt-BR/gains/bakery.md), um agente sozinho se saiu melhor: 23 de 24 prontos para usar, contra 21. [O que ele mostra e o que não mostra](docs/pt-BR/gains/measured.md).
 
 Na 2.13, ler quatro arquivos por inteiro gasta 46% menos tokens de entrada que na 2.12: de 127.915 para 68.655. Medido no OpenCode 2.6.7 com um modelo simulado, que mostra o que é enviado e não a qualidade das respostas. O teste e os números por agente estão em [Resultados medidos](docs/pt-BR/gains/measured.md).
 

@@ -48,7 +48,7 @@ The walkthrough, with a sample project, is in [Your first task](docs/start/first
 
 ## What it costs
 
-In 2.13 `@zeus` does the work instead of handing it all out. On twelve jobs with a real model, that got the same number right as before (35 of 37) for 36% less per correct job. One agent without Pantheon costs about 10% less than that, and the test has no large job. [What it shows and what it does not](docs/gains/measured.md).
+In 2.13 `@zeus` does the work instead of handing it all out. On twelve jobs with a real model, that got the same number right as before (35 of 37) for 36% less per correct job. One agent without Pantheon costs about 10% less than that, and the test has no large job. On [six everyday jobs from zero](docs/gains/bakery.md), one agent alone did better: 23 of 24 ready to use, against 21. [What it shows and what it does not](docs/gains/measured.md).
 
 In 2.13, reading four files in full takes 46% fewer input tokens than in 2.12: from 127,915 to 68,655. Measured on OpenCode 2.6.7 with a simulated model, which shows what is sent and not the quality of the answers. The test and the numbers per agent are in [Measured results](docs/gains/measured.md).
 

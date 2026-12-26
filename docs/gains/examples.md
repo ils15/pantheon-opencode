@@ -4,6 +4,8 @@ These are jobs we really gave to Pantheon, with the request as it was written, h
 
 All of them are public, in [`bench/fixtures`](https://github.com/ils15/pantheon-opencode/tree/main/bench/fixtures). Nobody reads the code and gives a grade: a script runs what the agent delivered and compares it with the right answer.
 
+For jobs you can look at, see [the bakery](bakery.md): a logo, a site and an app made from zero.
+
 ## Five jobs in an online shop
 
 A project of 32 files, with a database, an API, pages and tests that already pass. Each job has a trap that the request does not spell out, as real ones do.

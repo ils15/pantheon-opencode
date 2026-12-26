@@ -24,7 +24,8 @@ OpenCode alone is already a complete tool. This page says what Pantheon adds, wh
 
 - you make small changes and review each one yourself;
 - your project already has agents and rules that work well;
-- you are on a very small quota.
+- you are on a very small quota;
+- you use a cheap model to make something from zero: [in our test](bakery.md), one agent alone delivered more often.
 
 ## It tends to help if
 
