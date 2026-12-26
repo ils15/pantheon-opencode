@@ -29797,11 +29797,12 @@ function resolveReviewer(options) {
 function formatReviewDue(flags, last, reviewer = "themis") {
   const listed = flags.slice(0, MAX_LISTED2).map(({ path: path5, reason }) => `- ${path5} (${reason})`);
   if (flags.length > MAX_LISTED2) listed.push(`- and ${flags.length - MAX_LISTED2} more`);
+  const stored = flags.some(({ reason }) => reason === "stored data");
   return [
     "[Pantheon] REVIEW DUE",
     "This change touches what a mistake would damage:",
     ...listed,
-    reviewer === "self" ? "Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores. Repair what you find and check the repair. If you find nothing, answer the user without telling about this look." : last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it."
+    reviewer === "self" ? "Before you answer, read the change once as someone who did not write it: `git diff`, and the new files. For each one, look for the input that breaks it, old rows or callers it forgets, two requests at the same time, someone getting in, and a rule of the docs it ignores." : last ? "It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it." : "When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it."
   ].join("\n");
 }
 var reviewDue = createReviewDue();
