@@ -149,8 +149,8 @@ test('the scan covers the shipped documentation surface', () => {
     'ROADMAP.md',
     'docs/opencode.md',
     'docs/INSTALLATION.md',
-    'docs/guides/cookbook.md',
-    'docs/pt-BR/guides/cookbook.md',
+    'docs/reference/commands.md',
+    'docs/pt-BR/reference/commands.md',
     'prompts/README.md',
   ]) {
     assert.ok(files.includes(expected), `the scan must include ${expected}`)

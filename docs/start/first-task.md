@@ -77,5 +77,5 @@ If something is not what you wanted, answer in the same conversation. The reques
 
 ## Next
 
-- **Asking for something bigger?** Start from a plan with `/pantheon-deepwork`, in [Deepwork](../guides/deepwork.md).
-- **Want to know who does what?** See [what each agent can do](../AGENT-CAPABILITY-MATRIX.md).
+- **Asking for something bigger?** Start from a plan with `/pantheon-deepwork`, in [A project in phases](../guides/big-project.md).
+- **Want to know who does what?** See [Agents and permissions](../reference/agents.md).

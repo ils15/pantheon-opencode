@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * docs-check-cookbook.mjs — enforce parity between Pantheon's shipped
- * commands, TUI surfaces, core native workflows, package minor version,
- * and both Practical Cookbooks (docs/guides/cookbook.md & docs/pt-BR/guides/cookbook.md).
+ * docs-check-commands.mjs — keep the wiki's Commands and Tools pages, in both
+ * languages, in step with the commands and aliases Pantheon ships, its core
+ * tools and the package minor version.
  *
- * Exits 1 when either cookbook drifts behind code or version bumps.
+ * Exits 1 when a page drifts behind code or version bumps.
  */
 
 import { existsSync, readFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -19,15 +19,11 @@ export const REQUIRED_CORE_MARKERS = [
   'hashline_edit',
   'pantheon_step_ledger',
   'pantheon_review_verdict',
-  'detect_stack',
   'pantheon_agent_forge',
   'memory_search',
-  'APPROVE',
-  'APPROVE_WITH_NOTES',
-  'BLOCK',
 ]
 
-export const STALE_COOKBOOK_PATTERNS = [
+export const STALE_PATTERNS = [
   {
     pattern: /\bPASS_WITH_NOTES\b/,
     reason: 'obsolete verdict label PASS_WITH_NOTES (use APPROVE / APPROVE_WITH_NOTES / BLOCK)',
@@ -156,19 +152,15 @@ function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-function checkCookbookDocument(
-  label,
-  content,
-  { expectedTag, commands, aliases = [], coreMarkers },
-) {
+function checkPages(label, content, { expectedTag, commands, aliases = [], coreMarkers }) {
   const findings = []
   if (!expectedTag) {
     findings.push(`${label}: could not determine package.json major.minor version`)
   } else {
-    const tagMarker = `<!-- pantheon:cookbook-version ${expectedTag} -->`
+    const tagMarker = `<!-- pantheon:docs-version ${expectedTag} -->`
     if (!content.includes(tagMarker)) {
       findings.push(
-        `${label}: missing current minor sync marker '${tagMarker}' — review and update recipes for ${expectedTag}`,
+        `${label}: missing current minor sync marker '${tagMarker}' — review the page for ${expectedTag}`,
       )
     }
   }
@@ -190,11 +182,11 @@ function checkCookbookDocument(
   for (const marker of coreMarkers) {
     const markerRe = new RegExp(`\\b${escapeRegExp(marker)}\\b`)
     if (!markerRe.test(content)) {
-      findings.push(`${label}: missing v2.2+ core workflow/tool marker '${marker}'`)
+      findings.push(`${label}: missing core tool '${marker}'`)
     }
   }
 
-  for (const rule of STALE_COOKBOOK_PATTERNS) {
+  for (const rule of STALE_PATTERNS) {
     if (rule.pattern.test(content)) {
       findings.push(`${label}: contains ${rule.reason}`)
     }
@@ -203,13 +195,11 @@ function checkCookbookDocument(
   return findings
 }
 
-export function checkCookbookParity(rootDir = ROOT) {
+export function checkCommandDocs(rootDir = ROOT) {
   const findings = []
   const pkgPath = join(rootDir, 'package.json')
   const pluginPath = join(rootDir, 'src', 'plugin.ts')
   const tuiPath = join(rootDir, 'src', 'plugins', 'tui', 'src', 'index.tsx')
-  const enPath = join(rootDir, 'docs', 'guides', 'cookbook.md')
-  const ptPath = join(rootDir, 'docs', 'pt-BR', 'guides', 'cookbook.md')
 
   if (!existsSync(pkgPath)) {
     return {
@@ -240,17 +230,15 @@ export function checkCookbookParity(rootDir = ROOT) {
     )
   }
 
-  for (const [label, filePath] of [
-    ['docs/guides/cookbook.md', enPath],
-    ['docs/pt-BR/guides/cookbook.md', ptPath],
-  ]) {
-    if (!existsSync(filePath)) {
-      findings.push(`${label}: file missing`)
+  for (const folder of ['docs/reference', 'docs/pt-BR/reference']) {
+    const pages = ['commands.md', 'tools.md'].map((name) => join(rootDir, folder, name))
+    const missing = pages.filter((page) => !existsSync(page))
+    if (missing.length > 0) {
+      findings.push(...missing.map((page) => `${relative(rootDir, page)}: file missing`))
       continue
     }
-    const content = readFileSync(filePath, 'utf8')
     findings.push(
-      ...checkCookbookDocument(label, content, {
+      ...checkPages(folder, pages.map((page) => readFileSync(page, 'utf8')).join('\n'), {
         expectedTag,
         commands: discoveredCommands,
         aliases: aliasOwners,
@@ -265,16 +253,16 @@ export function checkCookbookParity(rootDir = ROOT) {
 const isDirectRun = process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href
 
 if (isDirectRun) {
-  const { findings, discoveredCommands, discoveredAliases, expectedTag } = checkCookbookParity(ROOT)
+  const { findings, discoveredCommands, discoveredAliases, expectedTag } = checkCommandDocs(ROOT)
   if (findings.length > 0) {
-    console.error(`docs:check-cookbook failed (${findings.length} finding(s)):`)
+    console.error(`docs:check-commands failed (${findings.length} finding(s)):`)
     for (const finding of findings) {
       console.error(`  - ${finding}`)
     }
     process.exitCode = 1
   } else {
     console.log(
-      `docs:check-cookbook OK — EN + pt-BR cookbooks match ${expectedTag} (${discoveredCommands.length} commands, ${discoveredAliases.length} aliases, ${REQUIRED_CORE_MARKERS.length} core markers).`,
+      `docs:check-commands OK — EN + pt-BR pages match ${expectedTag} (${discoveredCommands.length} commands, ${discoveredAliases.length} aliases, ${REQUIRED_CORE_MARKERS.length} core tools).`,
     )
   }
 }

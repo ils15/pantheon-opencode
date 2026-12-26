@@ -77,5 +77,5 @@ Se algo não ficou como você queria, responda na mesma conversa. O pedido volta
 
 ## Próximo passo
 
-- **Vai pedir algo maior?** Comece por um plano com `/pantheon-deepwork`, em [Deepwork](../guides/deepwork.md).
-- **Quer saber quem faz o quê?** Veja [o que cada agente pode fazer](../AGENT-CAPABILITY-MATRIX.md).
+- **Vai pedir algo maior?** Comece por um plano com `/pantheon-deepwork`, em [Um projeto em fases](../guides/big-project.md).
+- **Quer saber quem faz o quê?** Veja [Agentes e permissões](../reference/agents.md).

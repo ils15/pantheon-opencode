@@ -16,7 +16,7 @@ Deterministic queries that do not require inference (status reads, lint/check sc
 
 | Proposed Mode | Current Code Equivalent | Status |
 |---|---|---|
-| **Direct** | `fast-path` in `src/pantheon/delegation-policy.ts` + advisory `src/pantheon/local-decision-router.ts` (`decision: 'route'`) | `local-decision-router.ts` is default-off (`PANTHEON_LOCAL_DECISION_ROUTER=1`), explicitly excludes `zeus` (`ROUTABLE_AGENTS` returns `UNROUTABLE_ROLE`), and does not validate whether a target agent's effective project `mode` allows `primary` vs `subagent`. |
+| **Direct** | `fast-path` in `src/pantheon/delegation-policy.ts` | Advice in the prompt; nothing enforces which agent takes a direct request. |
 | **Standard** | Zeus fast-path orchestration + risk-based `@themis` review (`src/agents/zeus.md`) | `delegation-policy.ts` exposes 2 enum values (`fast-path` \| `deep-track`). `files > 2`, `diff > 50` or `risk === 'medium'` select `deep-track` and require review, but since v2.9.1 they keep `skipAthenaPlanning: true`: only an explicit request sets it to `false`, as in `zeus.md`. |
 | **Deep** | `deep-track` with explicit planning request (`src/agents/zeus.md`) | Aligned with Athena handoff + Gate 1 approval. Errors, timeouts, quota exhaustion, or cancelled questions must **never** escalate the mode or grant authorization. |
 

@@ -580,6 +580,156 @@ Two host flags matter to scripted runs, and to nothing in the runtime path:
 
 Neither flag appears in a user-facing Pantheon code path.
 
+## Host context caps and compaction
+
+- **Host context caps / auto-compaction defaults (v2.6.0):** the host applies
+  provider context caps with automatic compaction around the reported
+  defaults — Claude **432k** context / auto-compact near **367.2k**, and OpenAI
+  **GPT-6.1+** **500k** / **272k**. These are host defaults, not Pantheon
+  settings; Pantheon never replaces the host compaction summary.
+- **Opt-out flags:** disable the host caps per provider with
+  `-opencode.provider.claude-context-caps` (Claude) or
+  `-opencode.provider.openai-context-caps` (OpenAI).
+- **`limit.context`:** Pantheon's Sidebar Context gauge and Cockpit read the
+  window from host/model metadata (`model.limit.context`, via the host model
+  catalog) rather than a hardcoded window constant. When the limit is unknown,
+  the gauge omits the percentage/limit instead of inventing one.
+- **Idle/Fold compaction payloads:** `session.hook("compaction")` accepts both
+  id carriers (`sessionID` and `session.id`), validates `messages`/`system`
+  before mutating, preserves the existing context injection for known shapes,
+  and is a **total no-op** on unknown Fold/idle shapes (no prune, no inject, no
+  throw). Malformed `messages` or object `system` values are never mutated.
+- **Manual host 2.6.0 gate:** the real hook payload must be re-measured on
+  OpenCode v2.6.0 before claiming measured support. Enable the shape-only
+  canary with `PANTHEON_COMPACTION_CANARY=1`; it appends one
+  `[compaction-canary]` line (payload keys, id-carrier types, channel kinds and
+  lengths — never values or secrets) to `.pantheon/logs/hooks.log`. It is
+  inert by default (`0`/`false`/`off`/`no` also disable it).
+
+## Host automations bridge
+
+- **Feature-detected (OpenCode 2.4.1+ / 2.6.0):** Pantheon's
+  `src/pantheon/host-automations-bridge.ts` bridges `.pantheon/schedules.json`
+  entries to the host automation API (`ctx.experimental.automation`) only when
+  `create`, `list` and `delete` are callable; `update` is optional and checked
+  before use. On hosts without the API the bridge is a no-op: no store writes,
+  no markers, no tool registered, no discovery log, and the
+  schedules in the file do not run, because Pantheon has no scheduler of its own.
+- **Explicit invocation (no silent automation):** plugin setup constructs the
+  bridge I/O-free and registers the `pantheon_host_automations` tool (action
+  `status` default, `sync`, or `import`) only when the host automation API is
+  present. Setup never auto-syncs or auto-creates host automations. `status`
+  reports capabilities/guidance without host calls, `sync` mirrors local
+  schedules, `import` adopts host-managed automations. Reload/dispose clears
+  the bridge and the tool; the discovery hint (`[host-automations]` in
+  `.pantheon/logs/hooks.log`, methods only) is logged once per setup lifecycle
+  and logs nothing on legacy hosts.
+- **Workspace/directory scoping:** every host `list` and `create` carries
+  `directory: <resolved workspace directory>`; listed `Info.directory` and
+  `Info.projectID` are verified before update, delete, adoption or import, and
+  matching/orphan sweep/import are filtered to the verified scope. When the
+  host returns `Info.directory` (and `Info.projectID` on both sides), two
+  worktrees or checkouts sharing a `projectID` never collide on
+  `pantheon:<scheduleId>` or delete/adopt each other's jobs; when a listed
+  `Info` omits those fields, the scoped `list({ directory })` query is the
+  isolation boundary, so cross-worktree isolation then depends on the host
+  honoring that query.
+- **Mapping:** cron schedules map to host `cron` triggers with an explicit
+  timezone — Pantheon resolves an unset schedule timezone to `UTC`, so the
+  forwarded `tz` is `timezone ?? "UTC"`. `intervalMs` maps to host `every`
+  duration triggers using the host `DurationString` grammar with millisecond
+  precision (`1.5 seconds`, `500 millis`; no upward rounding to whole
+  seconds), also carrying an explicit `tz` (`timezone ?? "UTC"`) to match the
+  host's resolved `Info.tz` and keep hashes stable. Actions map only from
+  explicit host-shaped payloads:
+  `kind: "shell"` with `payload.command`, `kind: "code"` with
+  `payload.code`/`args`, and `kind: "prompt"` with `payload.prompt` (optional
+  `to`/`session`/`subagent`). Internal PantheonBus event triggers (`on`) and
+  other action kinds are not bridged. The
+  schedule id must match `^[A-Za-z0-9][A-Za-z0-9._-]*$` before a host name is
+  built.
+- **Idempotency:** host automations are named deterministically
+  `pantheon:<scheduleId>`, and mirrored entries persist `hostAutomationId`,
+  `hostAutomationHash` and `hostAutomationSyncedAt` in `schedules.json`.
+  Re-syncing creates only missing automations, updates changed ones in place
+  when host `update` exists (otherwise delete-then-create), adopts a lost
+  marker by deterministic name, and removes duplicate host entries — repeated
+  syncs never duplicate jobs. When `update` is absent and the listed host
+  descriptor already matches local intent, the lost marker is adopted in place
+  with no delete/create/update. The hash is computed from the actual listed
+  host descriptor (normalized), so host drift is detected and restored on the
+  next sync. Partial host failures return `status: "partial"` with an accurate
+  `failed` count instead of a clean `synced`.
+- **Deletion and orphans:** disabled mirrored entries (or entries whose action
+  no longer maps) have their host automation deleted; re-enabling creates and
+  remirrors it. After local entries are processed, in-scope host `pantheon:*`
+  automations whose schedule id no longer exists locally are swept as
+  `orphan`, so deleting an entry from `.pantheon/schedules.json` sticks and
+  import does not resurrect it. Import adopts only active, in-scope `pantheon:*`
+  entries (run `sync` after deleting local entries to sweep first). **Run
+  `import` before the first `sync`:** sync treats the local store as
+  authoritative, so syncing a fresh or empty `.pantheon/schedules.json` sweeps
+  (deletes) pre-existing in-scope host `pantheon:*` automations that are not
+  represented locally; `import` is what adopts them first.
+- **Mirrored payloads & privacy:** mirrored `shell` command, `code` and
+  `prompt` action payloads (plus optional timeout/target) are stored by the
+  host automation service and are visible through the host `/automation`
+  command/tools. Pantheon logs only the discovery hint method list — never
+  payloads or secrets. Do not place secrets in mirrored payloads unless the
+  host automation store is an acceptable place for them.
+- **OpenCode runs the schedules, not Pantheon.** An entry runs once it is
+  mirrored, which the `hostAutomationId` marker shows. One that was never synced
+  is only a line in the file. Run `sync` after editing `schedules.json` by hand.
+  Event triggers (`on`) that an earlier version accepted never ran; they stay in
+  the file, and `sync` reports them as `unsupported-trigger`.
+- **Timeout mapping:** an explicit `wallClockMs` on a Pantheon schedule is
+  translated to the host action `timeout` duration string (for example
+  `"90 seconds"`, or `"1.5 seconds"` for non-whole seconds), minimum 1 second.
+  Shell actions are clamped to the host 2.6.0 foreground shell cap of 10
+  minutes (600 seconds); OpenCode 2.6 no longer caps code automations at the
+  old 30s default, so longer explicit code timeouts are preserved. Omitting
+  `wallClockMs` leaves the host default in place — Pantheon never invents a
+  timeout. The offline 2.4.1 schema predates the 2.6 `timeout` field, so this
+  mapping is structural and verified against the 2.6.0 host in the manual gate
+  below.
+- **Import status/timezone:** host `status` `paused`/`done` automations are
+  skipped (never imported as enabled); only `active` is adopted. A host-side
+  paused automation stays paused on sync — the local entry is disabled/absent
+  so the job does not fire anywhere, and the host owns re-enabling it. Timezone
+  uses the trigger `tz` with fallback to `Info.tz`; a `cron` automation with no
+  recoverable timezone is rejected (`missing-timezone`). The import summary's
+  `failed` counter is reserved (malformed/foreign entries are reported in
+  `skipped` entries with a reason).
+- **`/automation` discovery:** the host owns the `/automation` command and its
+  automation tools; Pantheon registers no conflicting slash command and only
+  logs a discovery hint when the automation API is present.
+- **Manual host 2.6.0 validation gate:** before claiming measured support,
+  verify on a real OpenCode v2.6.0 host that `create`/`list`/`delete` (and
+  `update` when wired) round-trip, that `directory` scoping and `Info.directory`/
+  `projectID`/`status`/`tz` fields behave as documented, that the `update` and
+  `timeout` fields (unconfirmed offline — the local 2.4.1 schema predates them)
+  are accepted on the intended action payload, that fractional-second durations
+  are accepted, and that `/automation` lists the mirrored jobs without duplicate
+  scheduling.
+
+## Image model and host media
+
+Pasting an image is covered in [Work from images](guides/images.md). The model
+that reads it is resolved in this order: `PANTHEON_VISION_MODEL`, `visionModel`
+in the config file (project, then user), the active preset's `vision.model`,
+automatic discovery in the host catalog, and the built-in default.
+`PANTHEON_VISION_MODE` overrides the config `mode`. A pinned model that cannot
+read images is dropped and the automatic choice takes over.
+
+The credential is `PANTHEON_OPENCODE_API_KEY`, then `OPENCODE_API_KEY`, then the
+login already made in OpenCode for that model's provider. With no usable model or
+credential, `vision_describe` says so in its answer; it never invents a
+description.
+
+`generate_image`, `generate_video` and `experimental.generate.transcription`
+belong to the host. Agents use them only when the session exposes them, and say
+what was skipped when it does not. The host's own approval prompts still apply.
+
 ## Unsupported features
 
 The plugin reports these gaps through `getUnsupportedFeatures()` (the seed in

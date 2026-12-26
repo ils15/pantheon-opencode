@@ -1,6 +1,6 @@
 # Pantheon Memory
 
-> 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/MEMORY.md)
+> 🇧🇷 **Versão em Português disponível:** [Leia em Português](pt-BR/concepts/memory.md)
 
 Pantheon has three context tiers. Since v2.8.0, the native toolset and the Node
 MCP bridge share one unified SQLite WAL store for tiers 1–2 (see

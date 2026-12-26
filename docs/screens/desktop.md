@@ -30,4 +30,4 @@ While there is work, the top of the window has **Pause** and **Stop all**. Stopp
 
 ## What it changes on your computer
 
-The window reads the project's `.pantheon/` files. It writes only your settings, the messages you send to the agents, a pause or a stop, and the clean-up you confirm in a second step. Approvals stay in the conversation.
+The window reads the project's `.pantheon/` files. It writes only your settings, the messages you send to the agents, a pause or a stop, and the clean-up you confirm in a second step. Approvals stay in the conversation. What the plugin declares to the app is in [Platforms](../PLATFORMS.md#desktop-plugin-contract).

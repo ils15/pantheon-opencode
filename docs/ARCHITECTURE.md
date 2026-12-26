@@ -38,7 +38,7 @@ Zeus orchestrates but never implements. He routes bounded work to one
 specialist and adds planning, discovery, parallel work, and review when scope
 and risk call for them. `/pantheon-deepwork` is the checkpointed workflow for
 heavy multi-phase work. The canonical agent files live in `src/agents/*.md`;
-[Agents & Skills](agents/README.md) indexes them.
+[Agents and permissions](reference/agents.md) lists them.
 
 The quality gates are qualitative, not file/line thresholds: self-contained work
 stays inline; one bounded specialist task goes to one agent; independent fronts

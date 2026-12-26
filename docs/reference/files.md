@@ -30,6 +30,7 @@ echo ".pantheon/" >> .gitignore
 |---|---|
 | `~/.config/opencode/pantheon-overrides.json` | Checks turned on or off for all projects |
 | `~/.config/opencode/opencode-vision.json` | The model for pictures, for all projects |
+| `~/.config/opencode/.pantheon/whats-new.json` | The last version whose news you closed. Delete it to see them again |
 
 ## Send it to another computer?
 

@@ -6,7 +6,7 @@ Esta página registra, para o usuário, o trabalho de alinhamento ao OpenCode
 **v2.6.0** feito no Pantheon **v2.8.1**: o que mudou, o que foi verificado e o
 que ainda falta antes de o v2.6.0 poder ser chamado de *medido* de ponta a ponta.
 A política de suporte e as regras do portão de host continuam em
-[Compatibilidade](COMPATIBILITY.md).
+[Compatibilidade](reference/compatibility.md).
 
 ## Visão geral
 
@@ -18,7 +18,7 @@ A política de suporte e as regras do portão de host continuam em
   permanece opt-in ou somente observação até um gate manual de host confirmar.
 - **Status de medição:** o portão `host` de release e o teste de permissões
   passaram na `2.6.0` e na `2.6.7` em 2026-12-22 (veja
-  [Compatibilidade](COMPATIBILITY.md)). O Desktop v2.6.0 ainda é um gate manual;
+  [Compatibilidade](reference/compatibility.md)). O Desktop v2.6.0 ainda é um gate manual;
   veja [O que ainda falta](#o-que-ainda-falta).
 - **Estado:** este trabalho saiu no Pantheon v2.8.2. Os resultados abaixo são de
   2026-12-17 e ficam como registro.
@@ -62,7 +62,7 @@ Evidência: `tests/pantheon/auto-permissions.test.ts`. As regras para o usuário
 | A2 | Removida a flag obsoleta `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` dos scripts do pacote e dos docs EN/pt-BR; sessões nativas v2.6 e o `ctx.session.*` do step runner passam a ser documentados. |
 | A3 | Corrigida a defasagem de docs (nota de instalação `plugin.use` v2.5.0, comentário `//overrides`), adicionada linha honesta de 2.6.0 na tabela de evidências de compatibilidade e uma fronteira 2.6.0 em `scripts/release-gates.mjs` e no workflow de release, além do host smoke local (`scripts/host-acceptance-smoke.mjs`). |
 | A4 | **Precedência de console workspace config:** o Pantheon só altera IDs do roster, preserva agentes desconhecidos e o default do host, e mantém o system object/`SystemPart` e a string de policy append-only. `draft.default('zeus')` só é definido quando o roster inclui `zeus` **e** (o getter não reporta default **ou** existe marcador de instalação nova). Os docs dizem honestamente que hosts stock sem introspecção não recebem o default (defina `default_agent` manualmente); a limpeza de `LEGACY_AGENT_IDS` é a única exceção. Testes: `console-precedence` 12/12, `plugin-contract` 149/149. |
-| A5 | **Compaction payload fail-safe:** novo `src/pantheon/compaction-payload.ts` lê ambos os carriers de ID, valida toda a forma e é no-op total em payload malformado, Fold ou compaction idle. O canary shape-only é controlado por env (`PANTHEON_COMPACTION_CANARY=1`). A TUI não inventa mais fallback de 200k e mostra "limite de contexto indisponível" com honestidade. Os caps de contexto estão documentados em [Configurações](SETTINGS.md) §4: Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs e `limit.context`. Testes: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
+| A5 | **Compaction payload fail-safe:** novo `src/pantheon/compaction-payload.ts` lê ambos os carriers de ID, valida toda a forma e é no-op total em payload malformado, Fold ou compaction idle. O canary shape-only é controlado por env (`PANTHEON_COMPACTION_CANARY=1`). A TUI não inventa mais fallback de 200k e mostra "limite de contexto indisponível" com honestidade. Os caps de contexto estão documentados em [OpenCode 2.x](../opencode.md#host-context-caps-and-compaction): Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs e `limit.context`. Testes: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
 | A6 | **OpenTUI 0.9.18** (`@opentui/core`/`@opentui/solid`, solid-js 1.9.12 mantido) e **prefs da TUI namespaced** (`tui-prefs:<workspaceID\|directory>`) com migração one-shot da chave legada e cache por namespace. `check:tui-dist` passa. |
 | A7 | **Shims de capability do host:** novo `src/pantheon/host-capabilities.ts` adiciona interfaces opcionais 2.4.1–2.6.0 e helpers de presença fail-open (`hasForm`, `hasStepHook`, `hasAutomation`, `hasToolCall`, `hasModelCatalog`) que nunca lançam. Pins mantidos em `@opencode/plugin` 2.4.1 (2.6.x removeu o export legado `./gui`) e `@opencode-ai/*` 1.19.6. |
 
@@ -114,7 +114,7 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
   feature-detectada para `generate_image` (até 16 referências, `aspect`,
   `resolution`, múltiplas saídas), `generate_video` e
   `experimental.generate.transcription` em `src/agents/roster.json` e agentes
-  gerados, na skill visual-review e em [Visão](guides/vision.md). Sem imports em
+  gerados, na skill visual-review e em [Trabalhar com imagens](guides/images.md). Sem imports em
   runtime.
 
 ### Trabalho estrutural (C1a, C1b, C2)
@@ -182,7 +182,7 @@ Todas são feature-detectadas e têm fallback funcional em hosts antigos:
   - A tool `pantheon_host_automations` (`status`/`sync`/`import`) só é exposta
     quando a API de automações do host existe e é bloqueada para agentes
     read-only.
-  - Docs em [Configurações](SETTINGS.md) §5; a visão **Autonomy** da TUI
+  - Docs em [OpenCode 2.x](../opencode.md#host-automations-bridge); a visão **Autonomy** da TUI
     espelha o estado do host (`scheduled by host`, `skipped_mirrored`).
 
 ## Qualidade e verificação
@@ -273,11 +273,11 @@ Notas:
 
 Documentação relacionada:
 
-- [Compatibilidade](COMPATIBILITY.md)
-- [Configurações & TUI](SETTINGS.md)
-- [Instalação](INSTALLATION.md)
+- [Compatibilidade](reference/compatibility.md)
+- [Ajustes](screens/settings.md)
+- [Instalação](start/install.md)
 - [Plataformas](../PLATFORMS.md)
 - [MCP](MCP.md)
-- [Artefatos](ARTIFACTS.md)
+- [Documentos](screens/documents.md)
 - [Code Mode](../reference/code-mode.md)
-- [Visão](guides/vision.md)
+- [Trabalhar com imagens](guides/images.md)

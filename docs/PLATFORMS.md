@@ -15,7 +15,7 @@ extension. All three share the same `opencode.json` (`plugins: ["pantheon-openco
   roster, the skills, the server slash commands, the native TypeScript toolset,
   security/edit guardrails, worktree shared `.pantheon/` stores, and GFM/Mermaid
   artifacts work in both.
-- **CLI TUI (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Team`, `Tasks`), the interactive commands (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings`) and the **What's New** card, which opens once after an upgrade. See [Settings & TUI](SETTINGS.md).
+- **CLI TUI (`./tui`):** the `@opentui/solid` sidebar (`Context`, `Team`, `Tasks`), the interactive commands (`/pantheon-cockpit`, `/pantheon-artifacts`, `/pantheon-todo`, `/pantheon-settings`) and the **What's New** card, which opens once after an upgrade. See [Terminal](screens/terminal.md).
 - **Desktop GUI (`./gui-experimental`):** a **Pantheon** button, a status pill in the composer, a settings page and a six-tab window. The technical contract is [below](#desktop-plugin-contract).
 - **Windows:** WSL2 (Linux) is the fully supported environment today; native
   `win32` outside WSL2 currently rejects POSIX `getuid`/`0o077` config guards in

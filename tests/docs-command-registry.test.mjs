@@ -6,7 +6,7 @@ import { afterEach, describe, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
-const SCRIPT = join(ROOT, 'scripts/docs-check-cookbook.mjs')
+const SCRIPT = join(ROOT, 'scripts/docs-check-commands.mjs')
 const tempDirs = []
 
 afterEach(() => {
@@ -15,12 +15,12 @@ afterEach(() => {
   }
 })
 
-function makeTempRepo({ serverEntries, tuiSlash, cookbookEn = '', cookbookPt = '' }) {
+function makeTempRepo({ serverEntries, tuiSlash, pageEn = '', pagePt = '' }) {
   const dir = mkdtempSync(join(tmpdir(), 'pantheon-registry-check-'))
   tempDirs.push(dir)
   mkdirSync(join(dir, 'src/plugins/tui/src'), { recursive: true })
-  mkdirSync(join(dir, 'docs/guides'), { recursive: true })
-  mkdirSync(join(dir, 'docs/pt-BR/guides'), { recursive: true })
+  mkdirSync(join(dir, 'docs/reference'), { recursive: true })
+  mkdirSync(join(dir, 'docs/pt-BR/reference'), { recursive: true })
   writeFileSync(
     join(dir, 'package.json'),
     JSON.stringify({ name: 'pantheon-opencode', version: '2.2.0' }),
@@ -30,17 +30,18 @@ function makeTempRepo({ serverEntries, tuiSlash, cookbookEn = '', cookbookPt = '
     `const CANONICAL_SLASH_COMMANDS = [\n${serverEntries.join('\n')}\n]\n`,
   )
   writeFileSync(join(dir, 'src/plugins/tui/src/index.tsx'), tuiSlash)
-  writeFileSync(join(dir, 'docs/guides/cookbook.md'), cookbookEn)
-  writeFileSync(join(dir, 'docs/pt-BR/guides/cookbook.md'), cookbookPt)
+  writeFileSync(join(dir, 'docs/reference/commands.md'), pageEn)
+  writeFileSync(join(dir, 'docs/pt-BR/reference/commands.md'), pagePt)
+  for (const folder of ['docs/reference', 'docs/pt-BR/reference'])
+    writeFileSync(join(dir, folder, 'tools.md'), '')
   return dir
 }
 
 const VALID_BODY = `
-<!-- pantheon:cookbook-version v2.2 -->
+<!-- pantheon:docs-version v2.2 -->
 Uses /pantheon, /pantheon-cockpit, /cockpit,
 ast_search, ast_rewrite, hashline_edit, pantheon_step_ledger,
-pantheon_worktree, pantheon_review_verdict, detect_stack,
-pantheon_agent_forge, memory_search, APPROVE, APPROVE_WITH_NOTES, BLOCK.
+pantheon_worktree, pantheon_review_verdict, pantheon_agent_forge, memory_search.
 `
 
 describe('command registry extraction (replaces 2500-char TUI window)', () => {
@@ -154,16 +155,16 @@ describe('command registry validation', () => {
   })
 })
 
-describe('cookbook parity covers aliases, not just names', () => {
+describe('page parity covers aliases, not just names', () => {
   test('fails when an alias is documented in EN but missing from pt-BR', async () => {
-    const { checkCookbookParity } = await import(SCRIPT)
+    const { checkCommandDocs } = await import(SCRIPT)
     const dir = makeTempRepo({
       serverEntries: [`  { name: 'pantheon', description: 'desc' },`],
       tuiSlash: `function PantheonSettingsCommandLayer() {\n  const cmds = [\n    { slash: { name: 'pantheon-cockpit', aliases: ['cockpit'] } },\n  ]\n}\n`,
-      cookbookEn: VALID_BODY,
-      cookbookPt: VALID_BODY.replace('/cockpit', '/cockpit-x'),
+      pageEn: VALID_BODY,
+      pagePt: VALID_BODY.replace('/cockpit', '/cockpit-x'),
     })
-    const result = checkCookbookParity(dir)
+    const result = checkCommandDocs(dir)
     assert.ok(
       result.findings.some((f) => f.includes('pt-BR') && f.includes('/cockpit') && /alias/.test(f)),
       `expected pt-BR alias finding, got: ${result.findings.join(' | ')}`,

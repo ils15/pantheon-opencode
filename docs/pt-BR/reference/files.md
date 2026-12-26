@@ -30,6 +30,7 @@ echo ".pantheon/" >> .gitignore
 |---|---|
 | `~/.config/opencode/pantheon-overrides.json` | Conferências ligadas ou desligadas em todos os projetos |
 | `~/.config/opencode/opencode-vision.json` | O modelo para imagens, em todos os projetos |
+| `~/.config/opencode/.pantheon/whats-new.json` | A última versão cujas novidades você fechou. Apague para vê-las de novo |
 
 ## Levar para outro computador?
 

@@ -139,4 +139,4 @@ Lida com dados efêmeros da sessão atual:
 - `goal_create`, `goal_get`, `goal_update` e `goal_done` — Metas manuais, para outros clientes MCP e para ler metas antigas. No OpenCode, use o `/goal`.
 
 ### 5. `pantheon-vision`
-Só responde que a ferramenta `vision_describe` do próprio plugin deve ser usada. Para imagens no OpenCode, veja [Visão](guides/vision.md).
+Só responde que a ferramenta `vision_describe` do próprio plugin deve ser usada. Para imagens no OpenCode, veja [Trabalhar com imagens](guides/images.md).

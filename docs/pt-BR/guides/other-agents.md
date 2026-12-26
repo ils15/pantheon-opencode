@@ -44,6 +44,15 @@ Dê ao agente de fora uma lista curta de ferramentas. `all` também inclui rodar
 - **Para qualquer agente:** a pasta [`integrations/pantheon-opencode`](https://github.com/ils15/pantheon-opencode/tree/main/integrations/pantheon-opencode) tem um `SKILL.md`. Copie para onde seu agente lê skills.
 - **Para o Hermes Agent,** da Nous Research, em um servidor sempre ligado: veja o [guia completo](../../guides/hermes-integration.md) (em inglês).
 
+## Se der errado
+
+| O que aparece | O que fazer |
+|---|---|
+| Outro agente respondeu | Escolha com `--agent`, e não dentro do texto. |
+| Trava esperando aprovação | A variável não chegou ao OpenCode. Use `--standalone`. |
+| `[non-interactive] approval required` | Essa etapa precisa de uma pessoa. Faça com o OpenCode aberto. |
+| Um script é recusado | Não foi aprovado, ou mudou depois disso. Revise e aprove de novo. |
+
 ## Quando vale a pena
 
 Entregue o trabalho que pede ler o projeto, mudar e testar. O que seu agente resolve sozinho em uma edição custa mais para passar adiante do que para fazer.

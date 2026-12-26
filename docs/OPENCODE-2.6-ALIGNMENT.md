@@ -61,7 +61,7 @@ Evidence: `tests/pantheon/auto-permissions.test.ts`. User-facing rules are in
 | A2 | Removed the obsolete `OPENCODE_EXPERIMENTAL_BACKGROUND_SUBAGENTS` flag from package scripts and EN/pt-BR docs; native sessions v2.6 and the step runner's `ctx.session.*` are documented instead. |
 | A3 | Fixed documentation drift (`plugin.use` v2.5.0 install note, `//overrides` comment), added an honest 2.6.0 row to the compatibility evidence table and a 2.6.0 boundary to `scripts/release-gates.mjs` and the release workflow, and added the local host smoke (`scripts/host-acceptance-smoke.mjs`). |
 | A4 | **Console workspace config precedence:** Pantheon only mutates roster IDs, preserves unknown agents and the host default, and keeps the system object/`SystemPart` and append-only policy string. `draft.default('zeus')` is set only when the roster includes `zeus` **and** (the getter reports no default **or** a fresh-install marker is present). Docs state honestly that stock hosts without introspection will not get the default set (set `default_agent` manually); `LEGACY_AGENT_IDS` cleanup is the one exception. Tests: `console-precedence` 12/12, `plugin-contract` 149/149. |
-| A5 | **Compaction payload fail-safe:** new `src/pantheon/compaction-payload.ts` parses both ID carriers, validates the full shape, and is a complete no-op on malformed payloads, Fold, or idle compactions. Shape-only canary is env-gated (`PANTHEON_COMPACTION_CANARY=1`). The TUI no longer invents a 200k fallback and shows an honest "context limit unavailable". Context caps are documented in [Settings](SETTINGS.md) §4: Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs, and `limit.context`. Tests: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
+| A5 | **Compaction payload fail-safe:** new `src/pantheon/compaction-payload.ts` parses both ID carriers, validates the full shape, and is a complete no-op on malformed payloads, Fold, or idle compactions. Shape-only canary is env-gated (`PANTHEON_COMPACTION_CANARY=1`). The TUI no longer invents a 200k fallback and shows an honest "context limit unavailable". Context caps are documented in [OpenCode 2.x](opencode.md#host-context-caps-and-compaction): Claude 432k auto-compact 367.2k, OpenAI 500k/272k, opt-outs, and `limit.context`. Tests: `compaction-failsafe` 5/5, `tui-cockpit` 24/24. |
 | A6 | **OpenTUI 0.9.18** (`@opentui/core`/`@opentui/solid`, solid-js 1.9.12 kept) and **namespaced TUI preferences** (`tui-prefs:<workspaceID\|directory>`) with a one-shot migration from the legacy key and a per-namespace cache. `check:tui-dist` passes. |
 | A7 | **Host capability shims:** new `src/pantheon/host-capabilities.ts` adds optional 2.4.1–2.6.0 interfaces and fail-open presence helpers (`hasForm`, `hasStepHook`, `hasAutomation`, `hasToolCall`, `hasModelCatalog`) that never throw. Package pins: `@opencode/plugin` 2.6.6 since 2.10 and `@opencode-ai/*` 1.19.6. |
 
@@ -110,7 +110,7 @@ All are feature-detected with a working fallback on older hosts:
   for `generate_image` (up to 16 references, `aspect`, `resolution`, multiple
   outputs), `generate_video`, and `experimental.generate.transcription` in
   `src/agents/roster.json` and generated agents, the visual-review skill, and
-  [Vision](guides/vision.md). No runtime imports.
+  [Work from images](guides/images.md). No runtime imports.
 
 ### Structural work (C1a, C1b, C2)
 
@@ -172,7 +172,7 @@ All are feature-detected with a working fallback on older hosts:
     with drift detection.
   - Tool `pantheon_host_automations` (`status`/`sync`/`import`) is exposed only
     when the host automation API exists and is blocked for read-only agents.
-  - Docs in [Settings](SETTINGS.md) §5; the
+  - Docs in [OpenCode 2.x](opencode.md#host-automations-bridge); the
     TUI **Autonomy** view mirrors host state (`scheduled by host`,
     `skipped_mirrored`).
 
@@ -263,10 +263,10 @@ Notes:
 Related documentation:
 
 - [Compatibility](COMPATIBILITY.md)
-- [Settings & TUI](SETTINGS.md)
+- [Settings](screens/settings.md)
 - [Installation](INSTALLATION.md)
 - [Platforms](PLATFORMS.md)
 - [MCP](MCP.md)
-- [Artifacts](ARTIFACTS.md)
+- [Documents](screens/documents.md)
 - [Code Mode](reference/code-mode.md)
-- [Vision](guides/vision.md)
+- [Work from images](guides/images.md)

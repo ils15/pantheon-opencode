@@ -862,4 +862,4 @@ Where another document is authoritative, this one defers to it:
 - Design rationale for delegation, sync and memory tiers — [ARCHITECTURE](ARCHITECTURE.md)
 - Orchestrator protocol: timeouts, fallback chains, the subtask decision tree,
   session reuse — the orchestrator's instructions, consolidated into `AGENTS.global.md`
-- Models per agent — [Route validation](ROUTE-VALIDATION.md)
+- Models per agent — [Models and cost](guides/models-and-cost.md)

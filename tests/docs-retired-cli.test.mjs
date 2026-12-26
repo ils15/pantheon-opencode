@@ -185,9 +185,9 @@ test('the scan covers the shipped documentation surface', () => {
     'docs/MCP.md',
     'docs/mcp-tools.md',
     'docs/reference/native-decisions.md',
-    'docs/guides/cookbook.md',
-    'docs/pt-BR/guides/cookbook.md',
-    'docs/pt-BR/INSTALLATION.md',
+    'docs/reference/commands.md',
+    'docs/pt-BR/reference/commands.md',
+    'docs/pt-BR/start/install.md',
     'commands/pantheon-optimize.md',
     'prompts/README.md',
   ]) {
