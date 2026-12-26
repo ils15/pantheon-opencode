@@ -38,10 +38,10 @@ export const DECISION_ROUTER_MODELS = Object.freeze({
     'openai/gpt-6-luna-decisions',
   ]),
   'opencode-go-jev': Object.freeze([
+    'gemini-decision-2',
+    'gemini-decision-1',
     'jev-1.16',
     'jev-1.14',
-    'gemini-decision-1',
-    'gemini-decision-2',
     'gpt-6-luna-decision',
   ]),
   'opencode-console-jev': Object.freeze([

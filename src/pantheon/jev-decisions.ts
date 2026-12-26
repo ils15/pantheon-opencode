@@ -1,5 +1,5 @@
 /**
- * Native Jev Decisions selection, preparation, and consumption.
+ * Native Decisions selection, preparation, and consumption, for any decision model.
  *
  * It selects a decision-capable model route from the
  * user-level decision-router configuration, prepares a bounded typed request,
@@ -491,7 +491,7 @@ export function prepareJevDecisionRequest(
  * Ready-made single-question requests over Pantheon's own catalog.
  *
  * The point is speed with breadth: a free deterministic local prefilter picks
- * the skill shortlist when it can (≤ 4 skills), and Jev decides over it in one
+ * the skill shortlist when it can (≤ 4 skills), and the decision model decides over it in one
  * typed call; when nothing pre-matches, the whole skill catalog is offered
  * instead. Both presets always include `none` — advice may abstain, and
  * `effect` stays `none` no matter what comes back.

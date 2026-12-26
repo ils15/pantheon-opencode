@@ -42,6 +42,7 @@ import {
   buildDecisionTab,
   DEFAULT_DECISION_CONFIG,
   type DecisionConfigRead,
+  decisionChoiceLabel,
   readAuthProviders,
   readDecisionRouterConfig,
   writeDecisionRouterConfig,
@@ -443,7 +444,8 @@ export function SettingsWindow(props: {
         return undefined
     }
   }
-  const formatValueDisplay = (val: string) => {
+  const formatValueDisplay = (value: string) => {
+    const val = decisionChoiceLabel(value)
     if (!isPt()) return val
     switch (val) {
       case 'active':

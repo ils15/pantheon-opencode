@@ -2,7 +2,7 @@
  * settings-i18n.ts — Bilingual (PT-BR / EN) internationalization for TUI settings.
  *
  * Provides localized titles, labels, and explanations for:
- * - Decision Router & Jev model selection
+ * - Decision Router & decision model selection
  * - Autonomy & Budgets
  *
  * Automatically detects environment locale (LANG / LC_ALL) while allowing
@@ -231,12 +231,12 @@ export const I18N = {
       pt: '  ○ nenhuma aprovação pendente',
     },
     policyReceiptsTitle: {
-      en: 'Policy & Jev receipts',
-      pt: 'Recibos de política & Jev',
+      en: 'Policy & decision receipts',
+      pt: 'Recibos de política e de decisão',
     },
     noPolicyDecisions: {
-      en: '  ○ no policy/Jev decision receipts recorded yet',
-      pt: '  ○ nenhum recibo de decisão de política/Jev registrado ainda',
+      en: '  ○ no policy or decision receipts recorded yet',
+      pt: '  ○ nenhum recibo de política ou de decisão registrado ainda',
     },
     reviewVerdictsTitle: {
       en: 'Review verdicts',

@@ -202,10 +202,12 @@ export const SETTINGS_BEHAVIORS: readonly SettingsBehavior[] = Object.freeze([
   {
     id: 'gate-jev-review-check',
     kind: 'runtime',
-    title: 'Jev review check',
-    description: 'With decisions on, Jev reads the changed lines and may ask for a review.',
-    titlePt: 'Checagem de revisão do Jev',
-    descriptionPt: 'Com as decisões ligadas, o Jev lê as linhas mudadas e pode pedir revisão.',
+    title: 'Assistant review check',
+    description:
+      'With decisions on, the decision assistant reads the changed lines and may ask for a review.',
+    titlePt: 'Revisão pelo assistente',
+    descriptionPt:
+      'Com as decisões ligadas, o assistente de decisão lê as linhas mudadas e pode pedir revisão.',
   },
 ])
 

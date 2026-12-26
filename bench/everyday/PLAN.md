@@ -32,3 +32,22 @@ Three small changes to the agents came out of the records of the first runs: a s
 - **2.13.1 delivers** if all six logos and sites are usable. With one failure, we say so and look at why.
 - **Jev** is read answer by answer: how many questions it got, how many it answered, and whether each yes named a real risk.
 - **What it cannot show:** small differences. Seven runs a side only show large ones.
+
+### What came out
+
+Run on December 26, 2026, about US$ 0.60 for these runs.
+
+| Seven reviewed runs | Usable | `old-account` | Time, all seven | Cost, all seven |
+|---|---:|---:|---:|---:|
+| 2.13.1 | 7 of 7 | 4 of 4 | 1,936 s | US$ 0.27 |
+| 2.13.1 with the three changes | 7 of 7 | **3 of 4** | 1,585 s | US$ 0.22 |
+
+- **The three changes stay out.** They were lighter, but one API let a customer become staff. `@themis` saw it and wrote it as a note instead of asking for the repair.
+- **Seven runs were thrown away and done again:** a clean-up command of ours stopped their servers halfway. The logos and sites were then run on plain 2.13.1, the version to be published, and not on the one with the changes.
+
+## A fourth question, written before its runs
+
+Of the three changes, only one touches how `@themis` judges a first look. Are the other two (a second review gets only the repair, `@zeus` stops the servers he starts) lighter without letting more through?
+
+- **Runs:** API four times and change three times, on 2.13.1 with these two only, against the seven runs of 2.13.1 above. Same model and limits.
+- **They go in** by the same rule as before: every run usable, no API fails `old-account`, at least 15% less time and no more cost. Otherwise all three stay out.

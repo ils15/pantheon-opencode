@@ -1,5 +1,5 @@
 /**
- * What a model writes when it asks Jev something, turned into the one shape the
+ * What a model writes when it asks the decision model something, turned into the one shape the
  * request builders accept.
  *
  * The builders are strict on purpose, but a model that wrote `"options": ["a",

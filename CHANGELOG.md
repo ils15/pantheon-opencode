@@ -17,8 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 🆕 What's New
 - **Pictures reach the model** — a model that sees now looks at images itself; before, every picture was hidden from it
-- **Jev works by itself** — with decisions on, it looks at each finished change and asks for a review when it sees a risk
-- **Jev understands you** — plain questions are accepted, every refusal says what to do, and a failed call costs nothing
+- **The decision model works by itself** — turned on, it looks at each finished change and asks for a review when it sees a risk
+- **Any decision model** — Jev, Gemini Decision or GPT-6 Luna: same questions, same limits; plain questions are accepted and a failed call costs nothing
 - **A promise is not an answer** — a turn that stops at "I will do it" is told once to do it
 - **Fewer false alarms** — harmless commands of `@themis` run, and a commit no longer asks for a second review
 
@@ -33,7 +33,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - **agents** — a page, a logo or a picture is saved in its final place first and improved after, with at most two rounds of looking
-- **decisions** — a question waits at most 15 seconds for its answer
+- **decisions** — a question `@zeus` asks waits at most 15 seconds for its answer; the automatic check, 8
+- **decisions** — `gemini-decision-2` comes first for OpenCode Go: of the five we compared on real changes, it caught every risk and gave no false alarm. A model you already picked stays
+- **settings** — screens say "decision assistant" where they said "Jev", and show the service and the model (`OpenCode Go · gemini-decision-2`) instead of the config id
+- **docs** — the decision models page opens with where they work and how they are used, and says which ones we tried
 - **docs** — the bakery page says what the test led us to fix, and what the review caught that our check did not try
 - **docs** — the wiki's home page shows one request from start to end, the test with a real model and what the review missed
 - **docs** — the first guides show what each command answers, and the example program speaks English

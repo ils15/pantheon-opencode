@@ -161,11 +161,11 @@ Resolution order for the effective model is env `PANTHEON_VISION_MODEL` → conf
 catalog → built-in default; `PANTHEON_VISION_MODE` overrides the config `mode`.
 Credential rules are in [Image model and host media](opencode.md#image-model-and-host-media).
 
-### Decision routing (Jev)
+### Decision models
 
 The Zeus-only `pantheon_jev_decide` advisory tool registers automatically on
 hosts that expose the native Decisions API, and does nothing until you pick a model
-in `/pantheon-settings` → **Decision**. Your choice is a JSON file at
+in `/pantheon-settings` → **Decisions**. Your choice is a JSON file at
 `$XDG_CONFIG_HOME/pantheon/decision-router.json` (default
 `~/.config/pantheon/decision-router.json`), written with mode `0600`, plus the
 SQLite admission ledger at `$XDG_STATE_HOME/pantheon/decision-budget.sqlite`.

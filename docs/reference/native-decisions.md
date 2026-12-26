@@ -1,20 +1,35 @@
-# Native Decisions (Jev)
+# Native Decisions (decision models)
 
-**Status: two call sites — the review check that Pantheon runs by itself, and the
-`pantheon_jev_decide` tool that `@zeus` may call.** Both are off until you pick a
-model in `/pantheon-settings`, Decisions tab.
-This targets the OpenCode host native Decisions API,
-`ctx.experimental.generate.decisions({ model, input, questions })`, available
-from OpenCode 2.2.0 and exercised on 2.2.5. Pantheon targets current OpenCode
-hosts only; a host without the API simply does not register the tool. All
-Pantheon features are built for the current host generation — there is no
-legacy plugin line to consider.
+A decision model does not write text. It gets a short question with fixed
+answers and gives back a probability, a pick or a score, in a fraction of a
+second. Jev is one of them; Gemini Decision and GPT-6 Luna Decision are others.
+Pantheon treats them all the same way: same questions, same limits, same reading
+of the answer. In settings files and tool names the word `jev` stays
+(`opencode-go-jev`, `pantheon_jev_decide`, `gate-jev-review-check`), so that what
+you already saved keeps working. It does not tie anything to that model.
 
-The **per-turn prompt hook** remains local-only: no native call, no fetch, no
-provider request, no credential read, no prompt-content change, no permission
-narrowing, no agent dispatch, and no review/approval gate change. The local
-per-turn advisory recommendation is unchanged. Both call sites run entirely
-through the host's own provider layer.
+## Where they work
+
+- **In Pantheon:** with OpenCode 2.2 or newer and a model picked in
+  `/pantheon-settings`, tab **Decisions**. Nothing is asked until you pick one.
+- **The review check** also needs the host's hook for the end of a turn, in the
+  plugin API since 2.2.1. We tested it on 2.6.0 and 2.6.7. On a host without it
+  only the tool works; on a host without decisions, neither does.
+- **From three services:** OpenCode Go, OpenRouter and OpenCode, with the login or
+  key you already have there. [Which ones we tried](#what-we-measured) is below.
+
+## How they are used
+
+| When | Who asks | What it changes |
+| --- | --- | --- |
+| Before `@zeus` answers, when files changed and no fixed rule asked for a review | Pantheon, by itself | A clear yes brings the `REVIEW DUE` notice |
+| `@zeus` hesitates over a small choice: which skill, which agent, which of a few options, whether a claim holds | `@zeus`, with `pantheon_jev_decide`, when it thinks it helps | Nothing by itself: the answer is advice |
+| A [council](../guides/council.md) still disagrees after weighing the evidence | `@zeus`, with the same tool, because the council's instructions say so | Nothing by itself: the answer is advice |
+
+Only the first one happens without an agent choosing it. No answer runs a tool,
+calls an agent, changes a permission or skips a review.
+
+The hook that runs on every prompt is local: it calls no model and sends nothing.
 
 ## The review check (2.13.1)
 
@@ -32,8 +47,9 @@ model one yes or no question about it, once per message of yours, just before
   the fixed rules, with the reason "the decision assistant sees a risk".
 - **What it can never do:** skip a review, block or change anything. Off,
   refused, over the limit, slower than 8 seconds or unsure all mean the same: the
-  change goes on as it would without it.
-- **Turning only this off:** `/pantheon-settings`, **Jev review check**, or
+  change goes on as it would without it. (You are waiting for the answer then; a
+  question that `@zeus` asks with the tool may take up to 15 seconds.)
+- **Turning only this off:** `/pantheon-settings`, **Assistant review check**, or
   `{ "gate-jev-review-check": { "action": "disable" } }` in
   `.pantheon/overrides.json`.
 
@@ -42,22 +58,51 @@ receipts.
 
 ## Setup and decision models
 
-Decision models are **not chat models**: they never appear in the host model
-catalog (`opencode models`) at all — field-measured on 2.2.5 (561 catalog
-entries, zero jev models, while the decisions API answers the same model ref
-directly). Route resolution therefore reads only your Pantheon config, never
-the catalog. Pantheon never maps or switches providers on your behalf.
+Decision models are **not chat models**: they do not appear in `opencode models`.
+Pantheon reads your choice from its own config and never maps or switches a
+provider on your behalf.
 
-| Decision model | Config candidate | Host reference | Billing / auth | Route requirement |
+| Service | Config id | Models in the list | Login | What the host is asked for |
 | --- | --- | --- | --- | --- |
-| OpenRouter-hosted Jev | `openrouter-jev` / `typesafe/jev-1.16` (default), `typesafe/jev-1.14`, `typesafe/jev-1.13`, `~typesafe/jev-latest`, `google/gemini-decision-2`, `liquid/d1.3-ultra`, `liquid/d1.3`, `perplexity/pplx-decider-v1.3:free`, `openai/gpt-6-luna-decisions` | `{ providerID: "openrouter", id: "<model>" }` | OpenRouter credits (`OPENROUTER_API_KEY`; `/connect` or env) | None — host-native (verified live on OpenCode 2.x) |
-| OpenCode Go Jev | `opencode-go-jev` / `jev-1.16` (default), `jev-1.14`, `gemini-decision-1`, `gpt-6-luna-decision` | `{ providerID: "opencode-go", id: "<model>" }` | OpenCode Go login | None — host-native (verified live on OpenCode 2.x) |
-| OpenCode Console Jev | `opencode-console-jev` / `jev-1.13-free` (default), `jev-1.16`, `jev-1.14`, `jev-1.13`, `gemini-decision-2`, `gemini-decision-1`, `gpt-6-luna-decision` | `{ providerID: "opencode", id: "<model>" }` | OpenCode login; only `jev-1.13-free` is free | None — host-native (verified live on OpenCode 2.x) |
+| OpenCode Go | `opencode-go-jev` | `gemini-decision-2` (first in the list), `gemini-decision-1`, `jev-1.16`, `jev-1.14`, `gpt-6-luna-decision` | OpenCode Go | `{ providerID: "opencode-go", id: "<model>" }` |
+| OpenRouter | `openrouter-jev` | `typesafe/jev-1.16` (first in the list), `typesafe/jev-1.14`, `typesafe/jev-1.13`, `~typesafe/jev-latest`, `google/gemini-decision-2`, `liquid/d1.3-ultra`, `liquid/d1.3`, `perplexity/pplx-decider-v1.3:free`, `openai/gpt-6-luna-decisions` | OpenRouter credits (`OPENROUTER_API_KEY`, or `/connect`) | `{ providerID: "openrouter", id: "<model>" }` |
+| OpenCode | `opencode-console-jev` | `jev-1.13-free` (first in the list, free), `jev-1.16`, `jev-1.14`, `jev-1.13`, `gemini-decision-2`, `gemini-decision-1`, `gpt-6-luna-decision` | OpenCode | `{ providerID: "opencode", id: "<model>" }` |
 
-"Verified live" covers `jev-1.13` and `jev-1.14`. The models added in 2.11 are accepted by the config; the
-OpenCode ones are in its public catalog, and none has been called from Pantheon in a release test.
+The list is a suggestion. A decision model that is not in it works too, if the
+service has it: write its id in the config file, or use `setup-model`.
 
-The simplest way is `/pantheon-settings` → **Decision**: picking a model turns it on, with a limit of
+### What we measured
+
+On December 26, 2026 we asked the five models of OpenCode Go the same 21 questions,
+three times each, about the code of our [bakery test](../gains/bakery.md): 16 times
+"does this change need a review?", plus choices and scores. The right answers were
+written down before.
+
+| Model | Risky changes it caught, of 21 | False alarms, of 24 | Usual time | Longest | List price of a question |
+| --- | --- | --- | --- | --- | --- |
+| `gemini-decision-2` | 21 | 0 | 0.18 s | 0.61 s | US$ 0.00007 |
+| `gemini-decision-1` | 21 | 0 | 0.30 s | 0.50 s | US$ 0.00007 |
+| `jev-1.16` | 18 | 0 | 0.15 s | 0.53 s | US$ 0.00002 |
+| `jev-1.14` | 18 | 0 | 0.14 s | 0.43 s | US$ 0.00003 |
+| `gpt-6-luna-decision` | 15 | 0 | 0.20 s | 0.77 s | US$ 0.00005 |
+
+Both Jevs missed a price sent a hundred times too high; `gpt-6-luna-decision` missed
+that and a queue that could lose orders. That is why `gemini-decision-2` comes first
+for OpenCode Go. It is a small test: seven risky changes, one project, our own
+labels. One change we could not call right or wrong is left out of the count.
+
+The same day we ran all five inside Pantheon on OpenCode 2.6.7, in small jobs with a
+real chat model. The review check asked about a new discount and four of them said yes
+(91% to 98%), so `@themis` was called; asked about a new greeting, two of them said no
+(2% and 3%). `jev-1.16` said no to a new page. Through the tool, `gemini-decision-2` and
+`gpt-6-luna-decision` picked the storage for a small shop. Every answer came in less
+than 0.3 seconds.
+
+Not tested: every model through OpenRouter, and through OpenCode the ones other
+than Jev 1.13 and 1.14. We had no login there. They get the same request and their
+answer is read the same way, but we have not seen it.
+
+The simplest way is `/pantheon-settings` → **Decisions**: picking a model turns it on, with a limit of
 US$ 5 a month and US$ 0.10 a question, which you change in **Autonomy**. A new month opens by itself.
 
 From a clone of the repository, `node scripts/decision-router.mjs` also manages configuration, caps, period rollover, holds, and diagnostics:

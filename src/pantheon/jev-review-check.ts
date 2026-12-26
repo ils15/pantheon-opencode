@@ -1,5 +1,5 @@
 /**
- * Where Jev earns its place without anyone remembering to ask it.
+ * Where the decision model earns its place without anyone remembering to ask it.
  *
  * review-due.ts knows by the path and the text when a change surely needs a
  * review: stored data, an API, access. A change outside those rules can still be
@@ -12,7 +12,7 @@
  * out, and files that hold secrets only go by name.
  *
  * It can only add a review. Off, refused, out of money, slow or unsure all mean
- * the same: the change goes on as it would without Jev.
+ * the same: the change goes on as it would without it.
  *
  * @module jev-review-check
  */
@@ -54,7 +54,7 @@ export function excerptForReview(files: readonly ChangedFile[]): string {
   return text
 }
 
-/** Whether Jev sees a risk in the change. `false` whenever there is no clear yes. */
+/** Whether the decision model sees a risk in the change. `false` whenever there is no clear yes. */
 export type ReviewAdvisor = (sessionID: string, files: readonly ChangedFile[]) => Promise<boolean>
 
 export function createReviewAdvisor(options: {
