@@ -2,7 +2,7 @@
 
 What Pantheon writes in the conversation when something needs attention, why it shows up and what to do.
 
-The texts are real: they come from Pantheon 2.13.0 on OpenCode 2.6.7. They are written for the agent, in English, and in most cases it handles them alone.
+The texts are real: they come from Pantheon 2.13.1 on OpenCode 2.6.7. They are written for the agent, in English, and in most cases it handles them alone.
 
 ## Notices
 
@@ -24,16 +24,27 @@ Run the narrowest command that covers it, repair what fails, then answer. If not
 [Pantheon] REVIEW DUE
 This change touches what a mistake would damage:
 - src/auth/sessions.mjs (access or secrets)
-When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it.
+When the work is complete, dispatch @themis before you answer the user. Send what counts as done and the checks that ran; the diff goes with it. Then answer with what was done and where, not with the verdict.
 ```
 
-**Why:** the change touches stored data, an API, access or secrets, or a function that other files use. If `@zeus` is about to finish without the review, it is told once more:
+**Why:** the change touches stored data, an API, access or secrets, or a function that other files use. With the decision model on, it can also say `the decision assistant sees a risk`. If `@zeus` is about to finish without the review, it is told once more:
 
 ```text
 It was not reviewed. Dispatch @themis now, or tell the user that nobody reviewed it.
 ```
 
 **What to do:** read the end of the answer. It is a notice, not a lock, and [you can always ask for the review](../guides/review.md).
+
+### The work was announced, not done
+
+```text
+[Pantheon] NOT DONE YET
+Your turn is ending on what you are about to do, and nothing was changed. After this answer nothing else runs.
+```
+
+**Why:** the agent wrote "I will build the page now" and was about to stop there. It gets this once.
+
+**What to do:** nothing. If the answer still only promises, ask again.
 
 ### The same call, three times
 

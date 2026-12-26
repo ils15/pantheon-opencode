@@ -14,7 +14,7 @@ Ele faz dois pedidos, e nenhum diz nada sobre você ou o seu projeto:
 ## O que só acontece se você pedir ou ligar
 
 - **[Imagens](../guides/images.md).** Quando seu modelo não enxerga, a imagem vai para o modelo que você escolheu para isso.
-- **[Modelo de decisão](../screens/settings.md#ligar-o-modelo-de-decisão).** A pergunta, com um resumo do caso, vai para o provedor que você escolheu. Vem desligado.
+- **[Modelo de decisão](../screens/settings.md#ligar-o-modelo-de-decisão).** A pergunta, com um resumo do caso, vai para o provedor que você escolheu. Antes de cada resposta, vão também os nomes dos arquivos mudados e as linhas mudadas, sem o que parece segredo. Vem desligado, e [essa checagem tem sua própria chave](../guides/review.md#um-segundo-olhar-em-toda-mudança).
 - **[Busca por significado](../concepts/memory.md#como-a-busca-funciona).** O texto das memórias vai para um provedor. Vem desligada e precisa de duas variáveis.
 - **Procurar uma skill nova.** As palavras da busca vão para os catálogos públicos de skills e para o GitHub.
 - **[Consertar um pull request](../guides/review.md#conserte-um-pull-request).** O Pantheon lê o pull request no GitHub com o seu próprio `gh`, já conectado.

@@ -19,7 +19,10 @@ const AGENT_NAMES = [
 test('what costs a call is limited where it is used', () => {
   const flat = (name) => agent(name).replaceAll(/\s+/g, ' ')
   assert.match(flat('zeus'), /`vision_describe\(\{ path, prompt \}\)`, once/)
-  assert.match(flat('aphrodite'), /call `vision_describe\(\{ path, prompt \}\)` once for that image/)
+  assert.match(
+    flat('aphrodite'),
+    /call `vision_describe\(\{ path, prompt \}\)` once for that image/,
+  )
   assert.match(flat('athena'), /`memory_search` once/)
   assert.match(flat('iris'), /Store only when the brief asks/)
 })
