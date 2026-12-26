@@ -1,0 +1,94 @@
+{
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "maxUsd": 0.1,
+  "spentUsd": 0.0669,
+  "end": "complete",
+  "summary": [
+    {
+      "arm": "team",
+      "runs": 2,
+      "passed": 2,
+      "usd": 0.0304,
+      "usdPerPass": 0.0152,
+      "medianSeconds": 60.5,
+      "medianInput": 392867,
+      "medianOutput": 10838
+    },
+    {
+      "arm": "short",
+      "runs": 2,
+      "passed": 2,
+      "usd": 0.0365,
+      "usdPerPass": 0.0183,
+      "medianSeconds": 110,
+      "medianInput": 333223.5,
+      "medianOutput": 15392
+    }
+  ],
+  "records": [
+    {
+      "task": "discount",
+      "group": "three layers",
+      "arm": "team",
+      "round": 1,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 53,
+      "sessions": 2,
+      "usd": 0.011636586,
+      "input": 43131,
+      "output": 7873,
+      "cached": 147712
+    },
+    {
+      "task": "discount",
+      "group": "three layers",
+      "arm": "short",
+      "round": 1,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 79,
+      "sessions": 3,
+      "usd": 0.012710256000000001,
+      "input": 38100,
+      "output": 10837,
+      "cached": 164352
+    },
+    {
+      "task": "discount",
+      "group": "three layers",
+      "arm": "short",
+      "round": 2,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 141,
+      "sessions": 3,
+      "usd": 0.023802329999999997,
+      "input": 71035,
+      "output": 19947,
+      "cached": 392960
+    },
+    {
+      "task": "discount",
+      "group": "three layers",
+      "arm": "team",
+      "round": 2,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 68,
+      "sessions": 5,
+      "usd": 0.018714041999999997,
+      "input": 58827,
+      "output": 13803,
+      "cached": 536064
+    }
+  ]
+}

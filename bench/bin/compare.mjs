@@ -162,6 +162,8 @@ function sandbox(task, home) {
 function runTask({ task, arm }, { model, home, configs, price, left, database }) {
   const dir = sandbox(task, home)
   const env = resolveBenchEnv(process.env, { configDir: configs.get(arm.name), cwd: dir })
+  // Scratch files of its own, removed with the sandbox.
+  env.TMPDIR = mkdtempSync(join(home, 'tmp-'))
   const args = ['run', '--format', 'json', '--standalone', '--auto', '--archived']
   args.push('--agent', arm.plugin ? 'zeus' : 'build', '--model', model, task.prompt)
   const started = performance.now()
@@ -193,7 +195,7 @@ function runTask({ task, arm }, { model, home, configs, price, left, database })
           (error) => String(error?.message ?? error).slice(0, 300),
         )
       // Agents look around: a finished run left on disk would show the next one an answer.
-      rmSync(dir, { recursive: true, force: true })
+      for (const folder of [dir, env.TMPDIR]) rmSync(folder, { recursive: true, force: true })
       done({
         passed: why === null,
         why,

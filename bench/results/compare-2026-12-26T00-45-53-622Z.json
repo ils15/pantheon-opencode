@@ -1,0 +1,94 @@
+{
+  "model": "opencode-go/deepseek-v4.1-flash",
+  "maxUsd": 0.1,
+  "spentUsd": 0.0382,
+  "end": "complete",
+  "summary": [
+    {
+      "arm": "team",
+      "runs": 2,
+      "passed": 2,
+      "usd": 0.0176,
+      "usdPerPass": 0.0088,
+      "medianSeconds": 37.5,
+      "medianInput": 158096.5,
+      "medianOutput": 4151
+    },
+    {
+      "arm": "short",
+      "runs": 2,
+      "passed": 2,
+      "usd": 0.0205,
+      "usdPerPass": 0.0103,
+      "medianSeconds": 58.5,
+      "medianInput": 142490,
+      "medianOutput": 8298.5
+    }
+  ],
+  "records": [
+    {
+      "task": "store",
+      "group": "data",
+      "arm": "team",
+      "round": 1,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 32,
+      "sessions": 2,
+      "usd": 0.007045452000000001,
+      "input": 33766,
+      "output": 2931,
+      "cached": 73984
+    },
+    {
+      "task": "store",
+      "group": "data",
+      "arm": "short",
+      "round": 1,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 72,
+      "sessions": 3,
+      "usd": 0.014736143999999998,
+      "input": 53936,
+      "output": 10474,
+      "cached": 120448
+    },
+    {
+      "task": "store",
+      "group": "data",
+      "arm": "short",
+      "round": 2,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 45,
+      "sessions": 2,
+      "usd": 0.005812512,
+      "input": 12292,
+      "output": 6123,
+      "cached": 98304
+    },
+    {
+      "task": "store",
+      "group": "data",
+      "arm": "team",
+      "round": 2,
+      "passed": true,
+      "why": null,
+      "stopped": null,
+      "exitCode": 0,
+      "seconds": 43,
+      "sessions": 3,
+      "usd": 0.01059273,
+      "input": 45883,
+      "output": 5371,
+      "cached": 162560
+    }
+  ]
+}

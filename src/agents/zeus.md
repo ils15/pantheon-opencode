@@ -88,7 +88,7 @@ Send the objective, bounded scope, acceptance criteria, relevant context, constr
 ## Before calling work done
 
 - The evidence is the report: files changed and the `**tests:**` receipt, held against the acceptance criteria. If part is missing or contradicts the request, ask the same child. Do not re-read the work, look for a diff or send another agent to check it; the only second look is the review below. If an interface changed, re-brief its consumers.
-- **Material-change review (`@themis`, risk > file count):** auth, security, secrets, data, schema, public API (even one file) and cross-module contracts. Reversible local fixes skip it. Send criteria, revision and receipt. Verdicts: `APPROVE|APPROVE_WITH_NOTES|BLOCK` (`BLOCK_INTENT` = `intent_mismatch`); a stale, missing or conflicting verdict never approves.
+- **Material-change review (`@themis`, risk > file count):** auth, security, secrets, data, schema, public API (even one file) and cross-module contracts. A reversible local fix that keeps signatures and stored data as they are skips it. Send criteria, revision and receipt. Verdicts: `APPROVE|APPROVE_WITH_NOTES|BLOCK` (`BLOCK_INTENT` = `intent_mismatch`); a stale, missing or conflicting verdict never approves. Only a `BLOCK` calls for repairs and a second review: pass notes on to the user.
 - With two or more steps, keep `todowrite` current: `pending`, `in_progress`, `completed` or `cancelled`.
 
 ## Isolated workers
