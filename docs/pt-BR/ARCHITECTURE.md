@@ -81,9 +81,6 @@ ferramentas nativas em TypeScript (`src/pantheon/`), dispensando runtime Python:
   `pantheon_pr_feedback` e `pantheon_skill_search`.
 - **Ferramentas dependentes do host:**
   - `vision_describe` — adicionada quando `ctx.model.list` está disponível (`src/pantheon/native-vision.ts`).
-  - `pantheon_bounded_read` — adicionada quando o hook `tool.execute.before` e
-    as APIs de permissão/sessão estão expostas (`src/pantheon/bounded-read.ts`;
-    apenas sessões raiz do Zeus).
   - As ferramentas nativas `todowrite`/`todoread` do host são preservadas quando
     já registradas para manter o painel nativo de Todo funcionando.
 

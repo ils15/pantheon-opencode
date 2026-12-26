@@ -209,20 +209,6 @@ until paired measurements resolve those gaps. The full observations and
 limitations are in the
 [Vasco baseline report](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/harness-optimization-vasco-baseline-2026-10-27.md).
 
-### Bounded workspace reads (F3b)
-
-On OpenCode v2.0.29, the V2 plugin can expose `pantheon_bounded_read` when the
-host provides its native permission and session APIs. Only a root Zeus session
-can use it. Each call asks the host for `read` permission to one exact
-workspace-relative file, with an empty save scope; content is read only after
-approval and is scanned by the existing fail-closed secret scanner. Limits are
-two calls and two distinct files, 400 lines and 32 KiB per assistant message.
-Traversal, symlinks, directories, sensitive scopes, recognized binary/media
-formats, and scanner failures are rejected. This is scoped to a local workspace
-without concurrent writers; it does not claim adversarial filesystem isolation
-or whole-file binary classification. The host-backed evidence is in
-[`f3b-v229-bounded-read-2026-10-15.md`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/f3b-v229-bounded-read-2026-10-15.md).
-
 ## Plugin V2 TypeScript coverage
 
 `npm run coverage:plugin` runs `tests/pantheon/plugin-contract.test.ts` with

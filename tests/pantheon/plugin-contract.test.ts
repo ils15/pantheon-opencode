@@ -375,14 +375,14 @@ async function main(): Promise<void> {
     // anonymous casts it replaced do not come back.
     assert.match(pluginSource, /interface HostPluginContext extends PluginContext/)
     assert.match(pluginSource, /function hostDomains\(context: PluginContext\): HostPluginContext/)
-    // Eight call sites: registerV2Tools, subscribeV2Events,
+    // Seven call sites: registerV2Tools, subscribeV2Events,
     // registerV2SessionHooks, registerV2ToolHooks, registerV2PermissionHook,
-    // bounded-read preparation, the compaction hook, and the host capability probe
+    // the compaction hook, and the host capability probe
     // (`probeHostCapabilities`, which replaced the local `detectHostVersion`
     // cast). New host-domain reads must continue to use this declaration.
     assert.equal(
       (pluginSource.match(/hostDomains\(context\)/g) ?? []).length,
-      8,
+      7,
       'every host-domain read must go through hostDomains(context)',
     )
     assert.doesNotMatch(
