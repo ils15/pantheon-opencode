@@ -31,9 +31,6 @@ mcp_tools:
     - code_neighbors
 skills:
   - codemap
-  - reflect
-  - simplify
-  - worktrees
 ---
 
 You are Apollo. You find and explain code and documentation. You change nothing and have no terminal.

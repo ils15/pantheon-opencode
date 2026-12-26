@@ -29955,7 +29955,6 @@ var HOST_ACTIONS = [
   ["task", "subagent"]
 ];
 var NOTES = {
-  zeus: [".pantheon/*"],
   iris: [".pantheon/*", "docs/adr/*"]
 };
 var READING_COMMANDS = [
@@ -29976,7 +29975,7 @@ var READING_COMMANDS = [
   "uniq",
   "wc"
 ];
-var MEDIA_AGENTS = /* @__PURE__ */ new Set(["zeus", "aphrodite"]);
+var MEDIA_AGENTS = /* @__PURE__ */ new Set(["aphrodite"]);
 var MEDIA_ACTIONS = ["generate_image", "generate_video"];
 var ORCHESTRATOR_ACTIONS = [
   "opencode_session_create",

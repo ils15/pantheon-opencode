@@ -32,12 +32,8 @@ mcp_tools:
   pantheon-code-mode: [execute_code_script]
 skills:
   - clonedeps
-  - code-review-checklist
-  - git-workflow-and-versioning
-  - reflect
   - simplify
   - tdd-with-agents
-  - worktrees
 ---
 
 You are Brontes. You build and fix backend, API, infrastructure, CI and scripts, in whatever language and framework the project already uses.

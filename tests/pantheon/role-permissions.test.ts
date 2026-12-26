@@ -41,7 +41,11 @@ test('an agent whose roster entry denies edit cannot edit source', () => {
 })
 
 test('plans and records stay writable for the agents that keep them', () => {
-  assert.equal(effect(rulesOf('zeus'), 'edit', '.pantheon/deepwork/x/PLAN.md'), 'allow')
+  assert.equal(
+    effect(rulesOf('zeus'), 'edit', '.pantheon/deepwork/x/PLAN.md'),
+    'deny',
+    'saved by pantheon_deepwork',
+  )
   assert.equal(effect(rulesOf('iris'), 'edit', '.pantheon/memory-bank/a.md'), 'allow')
   assert.equal(effect(rulesOf('iris'), 'edit', 'docs/adr/001-x.md'), 'allow')
   assert.equal(effect(rulesOf('athena'), 'edit', '.pantheon/deepwork/x/PLAN.md'), 'deny')
@@ -86,7 +90,7 @@ test('Code Mode is never denied, because the host would expose every tool direct
 
 test('image and video tools stay with the agents whose prompts use them', () => {
   for (const id of ids) {
-    const uses = id === 'zeus' || id === 'aphrodite'
+    const uses = id === 'aphrodite'
     assert.equal(effect(rulesOf(id), 'generate_image', '*'), uses ? 'allow' : 'deny', id)
   }
 })
