@@ -280,6 +280,7 @@ async function runTask(
     why,
     stopped,
     exitCode,
+    session,
     seconds,
     ...usage,
     agents: agents.split(',').filter(Boolean).sort(),

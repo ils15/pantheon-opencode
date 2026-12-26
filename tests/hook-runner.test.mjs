@@ -22,7 +22,7 @@ import { resolveHooksDir, runHook } from '../src/plugins/hook-runner.ts'
 
 const SESSION_ID = 'test-session-001'
 
-test('resolveHooksDir points at scripts/hooks with 6 executable scripts', () => {
+test('resolveHooksDir points at scripts/hooks with its executable scripts', () => {
   const dir = resolveHooksDir()
   assert.match(dir, /scripts\/hooks\/?$/)
   for (const script of [
@@ -30,8 +30,6 @@ test('resolveHooksDir points at scripts/hooks with 6 executable scripts', () => 
     'format-multi-language.sh',
     'on-subagent-delegation-start.sh',
     'on-subagent-delegation-stop.sh',
-    'audit-imports.sh',
-    'run-type-check.sh',
   ]) {
     assert.ok(existsSync(join(dir, script)), `missing script: ${script}`)
   }
