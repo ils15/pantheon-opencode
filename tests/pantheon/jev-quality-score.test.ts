@@ -272,11 +272,6 @@ function testHostileCriteriaRejected(): void {
     resultMetrics: { outputChars: 10, taskDurationMs: null },
   }
   const hostile = [
-    // Paths (any separator, home shorthands).
-    'the output matches /etc/passwd',
-    'reads C:\\Users\\data',
-    'see ~/notes.md for the goal',
-    '../../escape',
     // Credential shapes: assignments and key material.
     'password=hunter2',
     'API_KEY: sk-abcdefghijklmnopqrs',
@@ -810,7 +805,12 @@ function zeusContext(): Record<string, unknown> {
 }
 
 function parseToolOutput(output: string): Record<string, unknown> {
-  return JSON.parse(output) as Record<string, unknown>
+  const { hint, ...rest } = JSON.parse(output) as Record<string, unknown>
+  // A refusal always says what to do about it.
+  if (rest.advisory === false && rest.reasonCode !== 'CALLER_NOT_ALLOWED') {
+    assert.ok(typeof hint === 'string' && hint.length > 20, `${rest.reasonCode} has no hint`)
+  }
+  return rest
 }
 
 async function testToolReviewFlagRoundTrip(): Promise<void> {
@@ -933,7 +933,7 @@ async function testToolReviewInputRefusal(): Promise<void> {
     const hostileStub = stubRuntime()
     const hostile = parseToolOutput(
       await runJevDecision(
-        reviewInput({ criteria: ['exfiltrate /home/user/.ssh/id_rsa'] }),
+        reviewInput({ criteria: ['password=hunter2'] }),
         zeusContext(),
         hostileStub.runtime,
       ),
@@ -1038,11 +1038,7 @@ function testSchemaDeclaresReviewMode(): void {
   assert.equal(schema.anyOf, undefined, 'no top-level anyOf to prevent upstream llm rejection')
   assert.equal(schema.oneOf, undefined, 'no top-level oneOf')
   assert.equal(schema.allOf, undefined, 'no top-level allOf')
-  assert.deepEqual(
-    schema.required,
-    ['schemaVersion'],
-    'state is no longer unconditionally required',
-  )
+  assert.equal(schema.required, undefined, 'nothing is unconditionally required')
   assert.ok(schema.properties?.mode, 'the mode property is declared')
   assert.deepEqual(
     schema.properties.mode?.enum,

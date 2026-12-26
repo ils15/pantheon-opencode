@@ -30,9 +30,8 @@
  * criteria count), and the criteria are the ONLY free text admitted, riding
  * the score question's instructions. Criteria are caller-provided instruction
  * strings (1–120 chars each, at most {@link REVIEW_MAX_CRITERIA} of them) that
- * come from the tool schema, never user text; hostile shapes — paths, path
- * separators, credential assignments and key material, control characters,
- * over-length — are rejected `CRITERIA_INVALID`, never sanitized on the way
+ * come from the tool schema, never user text; unsafe shapes — credential
+ * assignments and key material, control characters, over-length — are rejected `CRITERIA_INVALID`, never sanitized on the way
  * in. The delegate id must be a canonical Pantheon agent token; the metrics
  * must be bounded non-negative integers (a `null` duration means "unknown").
  *
@@ -56,6 +55,7 @@
 
 import { PANTHEON_AGENTS } from './delegation-policy.ts'
 import { consumeJevDecisionResult } from './jev-decisions.ts'
+import { isUnsafeLine } from './jev-input.ts'
 import type { NativeDecisionRequest, ResolvedNativeDecisionRoute } from './native-decisions.ts'
 
 /** Telemetry point id for the output-quality review (J-series: Jev uplift). */
@@ -165,51 +165,12 @@ const REVIEW_INSTRUCTIONS =
   'higher means review is more warranted. A yes is advisory only; it never blocks, retries, ' +
   'or alters the result.'
 
-/** Path separators in any position: a criterion is prose, never a location. */
-const PATH_PATTERN = /[/\\]/
-
-/**
- * Control characters (C0 and DEL — newlines and tabs included): criteria are
- * single-line prose. An explicit code-point scan, not a regex, so the hostile
- * input check stays lint-clean without a rule suppression.
- */
-function hasControlCharacter(value: string): boolean {
-  for (let index = 0; index < value.length; index += 1) {
-    const code = value.charCodeAt(index)
-    if (code <= 0x1f || code === 0x7f) return true
-  }
-  return false
-}
-/** Key material shapes: PEM headers, AWS/SDK/Git token literals, key files. */
-const KEY_MATERIAL_PATTERNS: readonly RegExp[] = Object.freeze([
-  /-----BEGIN/,
-  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
-  /\bsk-[A-Za-z0-9_-]{16,}\b/,
-  /\bgh[pousr]_[A-Za-z0-9]{20,}\b/,
-  /\b[a-z0-9._-]+\.(?:key|pem|p12|pfx|kdbx)\b/i,
-])
-/**
- * Credential ASSIGNMENT shapes only: naming a concept is prose ("handles
- * secrets without echoing them" stays admissible); binding a value to it
- * ("password=hunter2") is a credential shape and is rejected.
- */
-const CREDENTIAL_ASSIGNMENT_PATTERN =
-  /\b(?:password|passwd|secret|token|api[-_]?key|credential)s?\s*[:=]\s*\S+/i
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function isBoundedCount(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= METRICS_MAX
-}
-
-/** Whether one criterion is a hostile shape (rejected, never scrubbed). */
-function isHostileCriterion(criterion: string): boolean {
-  if (PATH_PATTERN.test(criterion)) return true
-  if (hasControlCharacter(criterion)) return true
-  if (KEY_MATERIAL_PATTERNS.some((pattern) => pattern.test(criterion))) return true
-  return CREDENTIAL_ASSIGNMENT_PATTERN.test(criterion)
 }
 
 /**
@@ -255,7 +216,7 @@ export function buildQualityScoreRequest(
       text.length < 1 ||
       text.length > REVIEW_CRITERIA_MAX_LENGTH ||
       text.trim().length === 0 ||
-      isHostileCriterion(text)
+      isUnsafeLine(text)
     ) {
       return {
         ok: false,

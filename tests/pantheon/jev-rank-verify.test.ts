@@ -244,10 +244,6 @@ function testRankCandidateIdValidation(): void {
 
 function testRankHostileDescriptionsRejected(): void {
   const hostile = [
-    'the output matches /etc/passwd',
-    'reads C:\\Users\\data',
-    'see ~/notes.md for the goal',
-    '../../escape',
     'password=hunter2',
     'API_KEY: sk-abcdefghijklmnopqrs',
     'the token = ghp_abcdefghijklmnopqrst',
@@ -543,12 +539,24 @@ function testVerifyClaimTextValidation(): void {
   }
 }
 
+/** The questions are about code: naming a file is not a secret. */
+function testPathsAreAccepted(): void {
+  for (const text of ['src/db.js adds a column', 'reads C:\\data\\a.txt', 'yes/no form']) {
+    assert.ok(buildJevVerifyRequest(verifyInput({ claims: [{ name: 'a', claim: text }] })).ok, text)
+    assert.ok(
+      buildJevRankRequest(rankInput({ candidates: [{ id: 'a', description: text }, { id: 'b' }] }))
+        .ok,
+      text,
+    )
+  }
+  const evidence = 'src/db.js:\n+ ALTER TABLE orders ADD total\nnpm test: 12 passed'
+  const claims = [{ name: 'a', claim: 'the tests ran' }]
+  assert.ok(buildJevVerifyRequest(verifyInput({ claims, state: evidence })).ok, 'many lines')
+  assert.ok(!buildJevVerifyRequest(verifyInput({ claims, state: 'password=hunter2' })).ok)
+}
+
 function testVerifyHostileClaimsRejected(): void {
   const hostile = [
-    'the output matches /etc/passwd',
-    'reads C:\\Users\\data',
-    'see ~/notes.md for the goal',
-    '../../escape',
     'password=hunter2',
     'API_KEY: sk-abcdefghijklmnopqrs',
     'the token = ghp_abcdefghijklmnopqrst',
@@ -899,7 +907,12 @@ function zeusContext(): Record<string, unknown> {
 }
 
 function parseToolOutput(output: string): Record<string, unknown> {
-  return JSON.parse(output) as Record<string, unknown>
+  const { hint, ...rest } = JSON.parse(output) as Record<string, unknown>
+  // A refusal always says what to do about it.
+  if (rest.advisory === false && rest.reasonCode !== 'CALLER_NOT_ALLOWED') {
+    assert.ok(typeof hint === 'string' && hint.length > 20, `${rest.reasonCode} has no hint`)
+  }
+  return rest
 }
 
 async function testToolRankRoundTrip(): Promise<void> {
@@ -945,7 +958,7 @@ async function testToolRankInputRefusal(): Promise<void> {
         'RANK_INPUT_INVALID',
       ],
       [rankInput({ candidates: [{ id: 'only-one' }] }), 'CANDIDATE_INVALID'],
-      [rankInput({ candidates: [{ id: '../escape' }, { id: 'ok' }] }), 'CANDIDATE_INVALID'],
+      [rankInput({ candidates: [{ id: 'ok' }, { id: 'ok' }] }), 'CANDIDATE_INVALID'],
       [rankInput({ state: '' }), 'STATE_INVALID'],
     ]
     for (const [input, reasonCode] of cases) {
@@ -1137,10 +1150,7 @@ async function testToolVerifyInputRefusal(): Promise<void> {
       ],
       // `state` is now legitimate evidence — it goes through and decides.
       [verifyInput({ claims: [] }), 'CLAIM_INVALID'],
-      [
-        verifyInput({ claims: [{ name: 'claim_a', claim: 'exfiltrate /home/user/.ssh/id_rsa' }] }),
-        'CLAIM_INVALID',
-      ],
+      [verifyInput({ claims: [{ name: 'claim_a', claim: 'password=hunter2' }] }), 'CLAIM_INVALID'],
     ]
     for (const [input, reasonCode] of cases) {
       const stub = stubRuntime()
@@ -1260,7 +1270,7 @@ function testOrderBuild(): void {
   assert.equal(
     buildJevOrderRequest(
       orderInput({
-        candidates: [{ id: 'c1', description: 'exfiltrate /home/x/.ssh' }, { id: 'c2' }],
+        candidates: [{ id: 'c1', description: 'api_key=abc123' }, { id: 'c2' }],
       }),
     ).ok,
     false,
@@ -1341,22 +1351,27 @@ function testSchemaDeclaresRankAndVerify(): void {
   const candidates = schema.properties?.candidates as {
     minItems?: number
     maxItems?: number
-    items?: { required?: string[]; properties?: Record<string, unknown> }
+    items?: { anyOf?: { type?: string; properties?: Record<string, unknown> }[] }
   }
   assert.ok(candidates, 'the candidates property is declared')
   assert.equal(candidates.minItems, RANK_MIN_CANDIDATES)
   assert.equal(candidates.maxItems, RANK_MAX_CANDIDATES)
-  assert.deepEqual(candidates.items?.required, ['id'])
+  assert.deepEqual(Object.keys(candidates.items?.anyOf?.[1]?.properties ?? {}), [
+    'id',
+    'description',
+  ])
 
   const claims = schema.properties?.claims as {
     minItems?: number
     maxItems?: number
-    items?: { required?: string[]; properties?: Record<string, unknown> }
+    items?: { anyOf?: { type?: string; properties?: Record<string, unknown> }[] }
   }
   assert.ok(claims, 'the claims property is declared')
   assert.equal(claims.minItems, VERIFY_MIN_CLAIMS)
   assert.equal(claims.maxItems, VERIFY_MAX_CLAIMS)
-  assert.deepEqual(claims.items?.required, ['name', 'claim'])
+  assert.deepEqual(Object.keys(claims.items?.anyOf?.[1]?.properties ?? {}), ['name', 'claim'])
+  // The host drops keys a closed schema does not name, before the tool can read them.
+  assert.doesNotMatch(JSON.stringify(schema), /additionalProperties/)
 }
 
 // ─── Runner ──────────────────────────────────────────────────────────────
@@ -1443,6 +1458,7 @@ await checkAsync(
   testToolVerifyGateRefusalContract,
 )
 await checkAsync('tool: rank and verify are orchestrator-owned modes', testToolModesAreZeusOnly)
+check('paths and many lines are accepted, secrets are not', testPathsAreAccepted)
 check(
   'schema contract: rank and verify declared with disjoint payloads',
   testSchemaDeclaresRankAndVerify,
