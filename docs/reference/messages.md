@@ -89,8 +89,10 @@ A script that `@themis` runs can still write files, because Pantheon does not kn
 | Two workers want the same file | `Step "api2" has overlapping ownedFiles with concurrent same-wave step(s) "api": src/api/orders.mjs` |
 | You paused the team | `The user paused this mission, so no new worker starts.` |
 | You have changes that are not committed | `This worker started from the last commit and did not see these changes.` |
+| `plan` tries to start someone who edits | `@plan does not edit files, so it cannot have @brontes do it. From here only @apollo can start, to read and search.` |
+| A worker tries to start another one | `A worker cannot start another worker. Hand the result back to whoever started it.` |
 
-**What to do:** in the first, wait for the other to finish. In the second, press `p` in the dashboard. In the third, commit first if the work depends on those changes.
+**What to do:** in the first, wait for the other to finish. In the second, press `p` in the dashboard. In the third, commit first if the work depends on those changes. In the fourth, change the conversation to `@zeus` or `build`. In the last, nothing. [Who can start whom](agents.md#when-you-talk-to-an-agent-that-is-not-pantheons).
 
 ## None of these?
 

@@ -18,6 +18,8 @@ Digite `/pantheon` no OpenCode para ver todos. Alguns têm nome curto.
 | `/pantheon-vision` | Escolhe o [modelo que enxerga imagens](../guides/images.md). `--global` para todos os projetos. |
 | `/pantheon-optimize` | Limpa planos antigos e memórias repetidas. Sem opção, só mostra. `--archive`, `--clean`, `--consolidate`. |
 
+Todos, menos `/pantheon-vision`, são conduzidos por `@zeus`: digitados na conversa de outro agente, eles passam a conversa para `@zeus`, que fica nela até você escolher outro agente.
+
 ## Telas
 
 | Comando | O que abre |

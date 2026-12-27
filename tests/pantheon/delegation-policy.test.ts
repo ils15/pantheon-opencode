@@ -128,7 +128,45 @@ assert.equal(
     origin('root', 'custom-agent', 'apollo'),
   ),
   'deny',
-  'an unrecognized caller cannot target Pantheon agents',
+  'a caller outside the roster is denied when nobody vouches for it',
+)
+for (const [target, expected] of [
+  ['apollo', 'allow'],
+  ['brontes', 'deny'],
+] as const) {
+  assert.equal(
+    evaluateV2Delegation(
+      event('root', target),
+      session('root', 'plan'),
+      undefined,
+      origin('root', 'plan', target),
+      { outsideCallerMayStart: (name) => name === 'apollo' },
+    ),
+    expected,
+    'a caller outside the roster gets what outside-caller.ts answers',
+  )
+}
+assert.equal(
+  evaluateV2Delegation(
+    event('child', 'apollo'),
+    session('child', 'build', 'root'),
+    undefined,
+    origin('child', 'build', 'apollo'),
+    { outsideCallerMayStart: () => true },
+  ),
+  'deny',
+  'a child session never delegates, whoever runs it',
+)
+assert.equal(
+  evaluateV2Delegation(
+    event('root', 'brontes'),
+    session('root', 'athena'),
+    undefined,
+    origin('root', 'athena', 'brontes'),
+    { outsideCallerMayStart: () => true },
+  ),
+  'deny',
+  'a specialist gains nothing from the rule for outside callers',
 )
 assert.equal(
   evaluateV2Delegation({ sessionID: 'root', resources: [] }, session('root', 'zeus')),

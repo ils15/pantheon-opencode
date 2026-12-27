@@ -6,6 +6,8 @@ Each agent has one role and one limit. The limit is a rule in OpenCode: it refus
 
 **`@zeus`** takes your requests and does the work: it reads the code, changes it, runs the tests and shows you the result. It calls another agent only for what that agent adds: independent parts done at the same time, a plan for something large, or a review of a risky change.
 
+You can also stay in `build`, the agent OpenCode opens with. It calls the same specialists and the same workers. What `@zeus` adds is knowing when to split the work and when to ask for a review. To talk to it, pick it in the list of agents or [make it the default](../start/install.md#make-zeus-the-default).
+
 **`@athena`** plans. It reads the project and returns steps, risks and how to check each one. It writes nothing.
 
 ## Who builds a part

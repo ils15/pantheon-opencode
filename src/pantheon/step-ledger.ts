@@ -67,6 +67,13 @@ import {
 } from './git-checkpoint.ts'
 import { cancelMission, cancelStep, recoverInterruptedSteps } from './mission-control.ts'
 import { type EvidenceSource, findObservedCommand } from './observed-commands.ts'
+import {
+  isOutsideCaller,
+  type OutsideCallerHost,
+  outsideCallerRefusal,
+  outsideCallerRuleRefusal,
+  resolveOutsideCaller,
+} from './outside-caller.ts'
 import { findOwnedFilesOverlap } from './owned-patterns.ts'
 import {
   buildDependencyGraph,
@@ -864,30 +871,59 @@ function validateSameWaveOwnedFilesOverlap(
   }
 }
 
-function enforceCallerTargetMatrix(
+type LaunchAction = 'execute_step' | 'spawn_ephemeral' | 'verify_ephemeral'
+
+/**
+ * Why this caller may not start `targetAgent`, or `undefined` when it may. The
+ * matrix decides for roster agents; the host is asked about any other one.
+ */
+async function launchDenial(
   context: unknown,
+  host: OutsideCallerHost,
   targetAgent: string,
-  action: 'execute_step' | 'spawn_ephemeral',
-  stepKey: string,
-): Record<string, unknown> | undefined {
+  action: LaunchAction,
+  stepKey: string | undefined,
+): Promise<Record<string, unknown> | undefined> {
   const rawCaller = (context as { agent?: unknown } | undefined)?.agent
   if (typeof rawCaller !== 'string' || rawCaller.trim().length === 0) {
     return undefined
   }
   const caller = rawCaller.trim().replace(/^@/, '').toLowerCase()
   const target = targetAgent.trim().replace(/^@/, '').toLowerCase()
-  if (!isCallerAllowedToTarget(caller, target)) {
-    return {
-      ok: false,
-      stepKey,
-      action,
-      error: 'delegation_denied',
-      caller,
-      target,
-      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only)`,
-    }
+  let message: string | undefined
+  if (isOutsideCaller(caller)) {
+    const outside = await resolveOutsideCaller(host, rawCaller, callerSessionID(context))
+    message = outsideCallerRefusal(outside, target) ?? outsideCallerRuleRefusal(outside, target)
+  } else if (!isCallerAllowedToTarget(caller, target)) {
+    message = `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only). Every launch of it from here gets this same answer: do your part and return the rest to the agent that called you, or tell the user to switch the conversation to @zeus.`
   }
-  return undefined
+  if (message === undefined) return undefined
+  return {
+    ok: false,
+    ...(stepKey === undefined ? {} : { stepKey }),
+    action,
+    error: 'delegation_denied',
+    caller,
+    target,
+    message,
+  }
+}
+
+/**
+ * `@themis` only reads, so any caller may ask for a review. Another agent named
+ * as the reviewer is a launch like any other.
+ */
+async function reviewerDenial(
+  context: unknown,
+  host: OutsideCallerHost,
+  verifierAgent: unknown,
+  stepKey?: string,
+): Promise<Record<string, unknown> | undefined> {
+  if (typeof verifierAgent !== 'string') return undefined
+  const reviewer = verifierAgent.trim().replace(/^@/, '').toLowerCase()
+  return reviewer === '' || reviewer === 'themis'
+    ? undefined
+    : launchDenial(context, host, reviewer, 'verify_ephemeral', stepKey)
 }
 
 function callerSessionID(context: unknown): string | undefined {
@@ -1420,7 +1456,15 @@ async function runMissionAction(
 export function createStepLedgerTool(
   fallbackDir?: string,
   sessionDomain?: SubSessionDomainLike,
+  getAgent?: OutsideCallerHost['getAgent'],
 ): PantheonToolDef {
+  const callerHost: OutsideCallerHost = {
+    getSession:
+      typeof sessionDomain?.get === 'function'
+        ? async (input) => sessionDomain.get?.(input)
+        : undefined,
+    getAgent,
+  }
   return {
     name: 'pantheon_step_ledger',
     description:
@@ -1700,6 +1744,8 @@ export function createStepLedgerTool(
               error: 'branches array is required for verify_ephemeral',
             })
           }
+          const reviewerRefused = await reviewerDenial(context, callerHost, input.verifierAgent)
+          if (reviewerRefused) return jsonResult(reviewerRefused)
           const parentSid = callerSessionID(context)
           const verifyOut = await verifyEphemeralBranches({
             branches,
@@ -1839,9 +1885,16 @@ export function createStepLedgerTool(
           })
           if (!outcome.ok) return jsonResult(outcome.failure)
 
+          // Said while planning, so nobody launches four workers to learn it.
+          const caller = (context as { agent?: unknown } | undefined)?.agent
+          const refused =
+            isOutsideCaller(caller) && agent !== 'specialist'
+              ? await launchDenial(context, callerHost, agent, 'spawn_ephemeral', key)
+              : undefined
           return jsonResult({
             ok: true,
             step: outcome.entry,
+            ...(refused ? { cannotLaunch: refused.message } : {}),
             ...(outcome.entry.state === 'pending' ? { unmet: outcome.unmetDeps } : {}),
           })
         }
@@ -1862,7 +1915,13 @@ export function createStepLedgerTool(
             typeof input.agent === 'string' && input.agent.trim()
               ? canonicalAgentName(input.agent.trim().replace(/^@/, ''))
               : (launchStore.steps[key]?.agent ?? 'brontes')
-          const delegationDenial = enforceCallerTargetMatrix(context, agent, 'execute_step', key)
+          const delegationDenial = await launchDenial(
+            context,
+            callerHost,
+            agent,
+            'execute_step',
+            key,
+          )
           if (delegationDenial) return jsonResult(delegationDenial)
           const effectiveOwnedFiles = declaredFiles(
             input.ownedFiles,
@@ -1965,13 +2024,21 @@ export function createStepLedgerTool(
               : input.readOnly === true
                 ? 'apollo'
                 : 'brontes'
-          const delegationDenial = enforceCallerTargetMatrix(
+          const delegationDenial = await launchDenial(
             context,
+            callerHost,
             targetBaseAgent,
             'spawn_ephemeral',
             key,
           )
           if (delegationDenial) return jsonResult(delegationDenial)
+          const reviewerRefused = await reviewerDenial(
+            context,
+            callerHost,
+            input.verifierAgent,
+            key,
+          )
+          if (reviewerRefused) return jsonResult(reviewerRefused)
           const effectiveOwnedFiles = declaredFiles(
             input.ownedFiles,
             launchStore.steps[key]?.ownedFiles,

@@ -217,3 +217,71 @@ test('step-ledger enforces caller->target matrix on execute_step and spawn_ephem
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('step-ledger lets the main conversation of another agent start the team', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-wiring-outside-'))
+  try {
+    initGitRepo(dir)
+    const domain = makeFakeSessionDomain()
+    const sessions: Record<string, unknown> = {
+      root: { id: 'root' },
+      child: { id: 'child', parentID: 'root' },
+    }
+    const allow = { action: '*', resource: '*', effect: 'allow' }
+    const permissions: Record<string, unknown[]> = {
+      build: [allow],
+      plan: [allow, { action: 'edit', resource: '*', effect: 'deny' }],
+    }
+    const tool = createStepLedgerTool(
+      dir,
+      {
+        ...domain,
+        get: async ({ sessionID }: { sessionID: string }) => sessions[sessionID],
+      } as never,
+      async ({ agentID }) => ({ data: { id: agentID, permissions: permissions[agentID] } }),
+    )
+    const init = (stepKey: string, agent: string, sessionID = 'root') =>
+      call(
+        tool,
+        { action: 'init_step', stepKey, objective: 'Run worker', agent: 'brontes' },
+        { agent, sessionID },
+      )
+    const launch = (input: Json, agent: string, sessionID = 'root') =>
+      call(tool, { objective: 'Run worker', ...input }, { agent, sessionID })
+
+    assert.equal('cannotLaunch' in (await init('b', 'build')), false)
+    const execute = { action: 'execute_step', stepKey: 'b', agent: 'brontes' }
+    const inChild = await launch(execute, 'build', 'child')
+    assert.equal(inChild.error, 'delegation_denied')
+    const fromMain = await launch(execute, 'build')
+    assert.notEqual(fromMain.error, 'delegation_denied')
+
+    // Said when the step is planned, and again if it is launched anyway.
+    const planned = await init('p', 'plan')
+    assert.equal(planned.ok, true)
+    assert.match(String(planned.cannotLaunch), /only @apollo can start/)
+    const spawn = { action: 'spawn_ephemeral', stepKey: 'p', baseAgent: 'brontes' }
+    assert.equal((await launch(spawn, 'plan')).message, planned.cannotLaunch)
+
+    // Naming the reviewer is not a way around the rule.
+    for (const agent of ['plan', 'athena']) {
+      const review = await launch(
+        { action: 'verify_ephemeral', branches: ['pantheon/eph/b'], verifierAgent: 'brontes' },
+        agent,
+      )
+      assert.equal(review.error, 'delegation_denied', agent)
+      const spawned = await launch(
+        { ...spawn, baseAgent: 'apollo', autoVerify: true, verifierAgent: 'demeter' },
+        agent,
+      )
+      assert.equal(spawned.error, 'delegation_denied', agent)
+    }
+    const themis = await launch(
+      { action: 'verify_ephemeral', branches: ['pantheon/eph/b'], verifierAgent: '@Themis' },
+      'plan',
+    )
+    assert.notEqual(themis.error, 'delegation_denied')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

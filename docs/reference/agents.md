@@ -17,6 +17,16 @@ What each agent may do when you change nothing. Your own `permissions` in OpenCo
 
 `@apollo` works only when called by another agent or with `@apollo` in your message. The others can also lead a conversation.
 
+## When you talk to an agent that is not Pantheon's
+
+| Who leads the conversation | Who it can start |
+|---|---|
+| OpenCode's `build`, or an agent of yours that edits files | Every specialist, your project's agents and temporary workers, but not `@zeus` |
+| OpenCode's `plan`, or an agent of yours whose rules deny `edit` | Only `@apollo`, which reads |
+| Any agent called by another one | Nobody |
+
+Your `subagent` rules still decide: `{ "action": "subagent", "resource": "demeter", "effect": "deny" }` keeps `@demeter` from being started.
+
 ## The files each builder expects to touch
 
 | Agent | Folders |

@@ -589,16 +589,30 @@ Three layers again, and this time they do not all agree.
 |---|---|---|
 | Frontmatter `permission.task` | Orchestrator: `"*": allow`. `brontes`/`athena`: `"*": deny, apollo: allow`. All others: `"*": deny`. | Nothing today, unless you write the rules into your own config. The block reaches no config file ([§2.4](#24-layer-3-the-plugins-runtime-guards)). Where a config carries such rules, the host applies these glob semantics — **measured, PASS**: D1 lets `apollo` complete with 1 child session, D2 denies `demeter` with 0 child sessions ([`bench/results/p05-permission-matrix-2026-10-22.md`](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/p05-permission-matrix-2026-10-22.md); [§5](#5-open-questions-and-known-issues) row 5) |
 | Routing matrix (`agents.<a>.subagent_can_delegate_to`) | Same intent, per agent. Enforced as a consistency invariant by the repo validator (`scripts/validate-routing.mjs`) and `can_delegate` by `scripts/validate-routing.mjs`. | The validator, not the runtime |
-| Runtime matrix (`isDelegationAllowed`) | Orchestrator → any Pantheon agent or vouched project agent; `athena`/`brontes` → `apollo` only; host built-ins `general`/`explore` denied for every Pantheon caller; **everything else denied** ([`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts)) | **The plugin's tool hook** |
+| Runtime matrix (`isDelegationAllowed`) | Orchestrator → any Pantheon agent or vouched project agent; `athena`/`brontes` → `apollo` only; host built-ins `general`/`explore` denied for every Pantheon caller; every other roster caller denied. A caller outside the roster is decided by the next paragraph ([`src/pantheon/delegation-enforce.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/delegation-enforce.ts)) | **The plugin's tool hook** |
 
 The runtime matrix is a hard-coded two-line function, not a table read from
 `routing.yml`. Its glob gate is dead in the plugin: the guard is constructed without
 the option that supplies the globs ([`src/plugin.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/plugin.ts)), so the glob check
 short-circuits on its fail-open branch ([`src/pantheon/permission-globs.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/permission-globs.ts)).
 
-**The ledger path checks the same matrix.** `execute_step` and `spawn_ephemeral`
+**Callers outside the roster.** OpenCode opens in `build`, so the matrix alone left most
+conversations without a team. [`src/pantheon/outside-caller.ts`](https://github.com/ils15/pantheon-opencode/blob/main/src/pantheon/outside-caller.ts)
+asks the host about the caller (`session.get`, `agent.get`) and answers by what it may do itself:
+
+- only a session the host confirms as a root starts anyone. A child, or a session the host
+  cannot describe, is denied;
+- a caller that may edit the project reaches every specialist but `@zeus`, and valid project agents;
+- a caller whose rules deny `edit` for every file, such as `plan`, reaches `@apollo` only, and so
+  does one whose rules the host does not return.
+
+**The ledger path checks the same rules.** `execute_step` and `spawn_ephemeral`
 create the child session themselves, so the host's permission hook never sees
-them. They run the matrix on their own before taking a slot.
+them. They run the check on their own before taking a slot, and for callers outside the roster
+they also read the caller's `subagent` rules: `deny` is refused, and so is `ask`, with a pointer to the
+native `subagent` tool, which can ask. `init_step` answers `cannotLaunch` when the step's agent is
+out of reach, so it is known before a launch. `verify_ephemeral` and `merge_ephemeral` are open to any
+caller, because `@themis` only reads; another agent named in `verifierAgent` is a launch like any other.
 
 ### 3.3 When a delegated agent does not answer
 
@@ -696,11 +710,12 @@ an allowed Zeus→Apollo root dispatch is admitted, while a matrix-valid
 Athena→Apollo call from a child is denied and creates no grandchild; an invalid
 Athena→Demeter root dispatch is denied without a child or extra model request
 ([the runtime admission evidence](https://github.com/ils15/pantheon-opencode/blob/main/bench/results/f4a-v229-admission-identity-2026-10-14.md)).
-The automated check is `npm run test:host-permissions`.
+The automated check is `npm run test:host-permissions`, which also runs the team from
+`build`, `plan` and a child session.
 
 **What this means for planning:** the caller/target matrix
 (Zeus may target any Pantheon agent; Athena and Brontes may target Apollo only;
-every other caller is denied) is a **control when the host registers the
+every other roster caller is denied, and the rest follow [§3.2](#32-who-may-delegate-to-whom)) is a **control when the host registers the
 permission hook**, and a **convention when it does not**. Read the install's
 unsupported markers and `doctor` output before relying on it. The separate rule
 that a read-only agent cannot delegate does not depend on that matrix: Apollo is

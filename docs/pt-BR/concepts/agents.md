@@ -6,6 +6,8 @@ Cada agente tem um papel e um limite. O limite é uma regra no OpenCode: ele rec
 
 **`@zeus`** recebe seus pedidos e faz o trabalho: lê o código, muda, roda os testes e mostra o resultado. Ele chama outro agente só pelo que esse agente acrescenta: partes independentes feitas ao mesmo tempo, um plano para algo grande, ou a revisão de uma mudança de risco.
 
+Você também pode ficar no `build`, o agente com que o OpenCode abre. Ele chama os mesmos especialistas e os mesmos trabalhadores. O que `@zeus` acrescenta é saber quando dividir o trabalho e quando pedir revisão. Para falar com ele, escolha-o na lista de agentes ou [deixe-o como padrão](../start/install.md#deixar-zeus-como-padrão).
+
 **`@athena`** planeja. Lê o projeto e devolve etapas, riscos e como conferir cada uma. Não escreve nada.
 
 ## Quem constrói uma parte

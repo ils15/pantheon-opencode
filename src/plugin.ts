@@ -239,6 +239,12 @@ import {
   type V2VisionRuntime,
 } from './pantheon/native-vision.ts'
 import { observeShellResult } from './pantheon/observed-commands.ts'
+import {
+  isOutsideCaller,
+  type OutsideCallerHost,
+  outsideCallerRefusal,
+  resolveOutsideCaller,
+} from './pantheon/outside-caller.ts'
 import { buildPlaybookContextBlock } from './pantheon/playbook-loop.ts'
 import {
   createProjectAgentTargetPredicate,
@@ -449,6 +455,7 @@ interface V2SessionDomain {
     resume?: boolean
   }) => Promise<unknown>
   switchModel?: (input: { sessionID: string; model: ReserveModel }) => Promise<unknown>
+  switchAgent?: (input: { sessionID: string; agent: string }) => Promise<unknown>
   /** OpenCode 2.6+ structured approvals; absent on older hosts, always checked. */
   form?: HostFormApi
   /** OpenCode 2.6+ native stop path; preferred over `abort` when present. */
@@ -532,6 +539,18 @@ interface HostPluginContext extends PluginContext {
  */
 function hostDomains(context: PluginContext): HostPluginContext {
   return context as HostPluginContext
+}
+
+/**
+ * `ctx.agent.get`, which the SDK types this file sees leave out. Read on hosts
+ * 2.0.29, 2.1.3, 2.6.0 and 2.6.7: it answers the agent with its permissions,
+ * the user's rules included.
+ */
+function hostAgentLookup(context: PluginContext): OutsideCallerHost['getAgent'] {
+  const domain = context.agent as unknown as {
+    get?: (input: { agentID: string }) => Promise<unknown>
+  }
+  return typeof domain?.get === 'function' ? async (input) => domain.get?.(input) : undefined
 }
 
 /** What the live host was observed to expose, read once per `setup()`. */
@@ -1120,23 +1139,54 @@ function resolveCanonicalCommandsDir(): string | undefined {
   return undefined
 }
 
-function readCanonicalCommandTemplate(commandName: string, fallbackDescription: string): string {
+interface CanonicalCommand {
+  readonly template: string
+  /** The command file says `agent: zeus`: it is written for the coordinator. */
+  readonly forZeus: boolean
+}
+
+function readCanonicalCommand(commandName: string, fallbackDescription: string): CanonicalCommand {
   try {
     const dir = resolveCanonicalCommandsDir()
     if (dir) {
       const mdPath = path.join(dir, `${commandName}.md`)
       if (existsSync(mdPath)) {
         const raw = readFileSync(mdPath, 'utf8')
+        const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? ''
+        const forZeus = /^agent:\s*["']?zeus["']?\s*$/m.test(header)
         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '').trim()
         // Helper scripts ship beside the commands, wherever the host installed the package.
         const scripts = path.resolve(dir, '..', 'scripts')
-        if (body) return body.replaceAll('{{PANTHEON_SCRIPTS}}', () => scripts)
+        if (body) {
+          return { template: body.replaceAll('{{PANTHEON_SCRIPTS}}', () => scripts), forZeus }
+        }
       }
     }
   } catch {
     /* fallback below */
   }
-  return `${fallbackDescription}\n\n$ARGUMENTS`
+  return { template: `${fallbackDescription}\n\n$ARGUMENTS`, forZeus: false }
+}
+
+/**
+ * Hand the conversation to `@zeus` before a command written for it, as the host
+ * does for a command file with `agent: zeus`. A command added by a plugin has no
+ * such field, so in a `build` conversation those commands ran without the
+ * coordinator. If the switch is not possible the command runs where it is.
+ */
+async function giveToZeus(
+  session: V2SessionDomain | undefined,
+  getAgent: OutsideCallerHost['getAgent'],
+  sessionID: string,
+): Promise<void> {
+  if (typeof session?.switchAgent !== 'function' || getAgent === undefined) return
+  try {
+    const zeus = (await getAgent({ agentID: 'zeus' })) as { data?: unknown } | null | undefined
+    if (!zeus || ('data' in zeus && !zeus.data)) return
+    await session.switchAgent({ sessionID, agent: 'zeus' })
+  } catch {
+    /* the command still runs with the agent the user picked */
+  }
 }
 
 function expandCommandTemplate(template: string, rawArgs: string): string {
@@ -1169,7 +1219,11 @@ function discoverWorkflowManifestsForTransform(): ReadonlyMap<string, WorkflowMa
   }
 }
 
-function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain): void {
+function transformCommands(
+  draft: CommandDraft,
+  sessionDomain?: V2SessionDomain,
+  getAgent?: OutsideCallerHost['getAgent'],
+): void {
   // PR9 declarative workflows: discovered once per transform; workflow-backed
   // commands render the typed execution plan, everything else keeps legacy.
   const workflowManifests = discoverWorkflowManifestsForTransform()
@@ -1213,7 +1267,7 @@ function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain)
     const maybeAdd = (draft as unknown as { add?: (def: unknown) => void }).add
     if (typeof maybeAdd === 'function') {
       for (const cmd of CANONICAL_SLASH_COMMANDS) {
-        const template = readCanonicalCommandTemplate(cmd.name, cmd.description)
+        const { template, forZeus } = readCanonicalCommand(cmd.name, cmd.description)
         const execute = async (invocation?: unknown) => {
           const promptFn = (
             sessionDomain as { prompt?: (input: Record<string, unknown>) => Promise<unknown> }
@@ -1234,6 +1288,7 @@ function transformCommands(draft: CommandDraft, sessionDomain?: V2SessionDomain)
           const text = workflow
             ? renderWorkflowPrompt(workflow, rawArgs).text
             : expandCommandTemplate(template, rawArgs)
+          if (forZeus) await giveToZeus(sessionDomain, getAgent, inv.sessionID)
           await promptFn.call(sessionDomain, {
             ...(inv.prompt ?? {}),
             sessionID: inv.sessionID,
@@ -1609,6 +1664,7 @@ async function registerV2Tools(
         ...(host.session !== undefined ? { sessionDomain: host.session } : {}),
         editPermission: createEditPermissionGate(permissionAssert),
         agentForgePermission: createAgentForgePermissionGate(permissionAssert),
+        getAgent: hostAgentLookup(context),
       },
       runtime,
       host.location?.directory,
@@ -3481,8 +3537,19 @@ async function registerV2PermissionHook(
 
       // Native-only resources remain under host policy. If a Pantheon target
       // appears anywhere, the shared policy evaluates the complete resource set.
+      const known = session
+      const outside =
+        origin !== undefined && known !== undefined && isOutsideCaller(origin.caller)
+          ? await resolveOutsideCaller(
+              { getSession: async () => known, getAgent: hostAgentLookup(context) },
+              // The origin holds a lowercase copy; the host needs the name as it is.
+              typeof event.agent === 'string' ? event.agent : origin.caller,
+              origin.sessionID,
+            )
+          : undefined
       decision = evaluateV2Delegation(event, session, event.effect, origin, {
         isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget,
+        outsideCallerMayStart: outside && ((t) => outsideCallerRefusal(outside, t) === undefined),
       })
 
       if (decision === 'deny') {
@@ -3502,7 +3569,10 @@ async function registerV2PermissionHook(
             : []),
         ].join(' ')
         appendV2HookLog(`[delegation-deny] ${diag} session=${String(event.sessionID ?? '')}`)
-        deny(`caller or target is not allowed by delegation policy (${diag})`)
+        const advice = outside && outsideCallerRefusal(outside, targets[0] ?? '')
+        deny(
+          `caller or target is not allowed by delegation policy (${diag})${advice ? `. ${advice}` : ''}`,
+        )
         return
       }
 
@@ -3747,7 +3817,9 @@ export const plugin: Plugin = {
       {
         feature: 'command-transform',
         register: () =>
-          context.command.transform((draft) => transformCommands(draft, setupHost.session)),
+          context.command.transform((draft) =>
+            transformCommands(draft, setupHost.session, hostAgentLookup(context)),
+          ),
       },
       {
         feature: 'reference-transform',
