@@ -6,7 +6,7 @@
 /pantheon-teamwork Traduza as telas de ajustes. Cada tela em src/screens/settings/ é independente. Pronto quando não sobrar texto no código e os testes passarem.
 ```
 
-Veja como a equipe revisou a câmera e a viagem guiada no [Sistema Solar em 3D](../gains/solar-system.md).
+Veja como o Pantheon organizou da montagem à entrega no [Sistema Solar em 3D](../gains/solar-system.md).
 
 ## O que acontece
 
