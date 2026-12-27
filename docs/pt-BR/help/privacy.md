@@ -6,10 +6,11 @@ O que você escreve e o código que os agentes leem vão para o provedor do mode
 
 ## O que o Pantheon faz sozinho
 
-Ele faz dois pedidos, e nenhum diz nada sobre você ou o seu projeto:
+Dois pedidos não dizem nada sobre você ou o seu projeto, e um pergunta aos seus próprios provedores:
 
 - **O número da versão mais nova, ao npm.** Quando o OpenCode abre, no máximo a cada 6 horas. Não há opção para desligar.
 - **A lista pública de preços, ao models.dev.** Serve para mostrar o custo. `PANTHEON_COST_OFFLINE=1` desliga.
+- **[Quanto do seu limite já foi usado](../../tui-quota-providers.md), a cada provedor em que você entrou.** Seu login vai só para o provedor dele, como quando você o usa. `/pantheon-settings` → **Visual (TUI)** → **Limites dos provedores** desliga.
 
 ## O que só acontece se você pedir ou ligar
 

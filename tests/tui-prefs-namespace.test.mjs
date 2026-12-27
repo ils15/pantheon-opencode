@@ -22,6 +22,8 @@ import {
 } from '../src/plugins/tui/src/tui-prefs.ts'
 
 const PREFS_SYMBOL = Symbol.for('pantheon.tui.prefs.v1')
+/** What the host accepts as a storage key (packages/tui/src/context/storage.tsx). */
+const HOST_KEY = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
 
 function resetPrefsRegistry() {
   delete globalThis[PREFS_SYMBOL]
@@ -37,6 +39,8 @@ function createStorage(seed = {}) {
     entries,
     calls,
     store(key, options) {
+      // The host does the same: it throws, and then nothing the user picks is saved.
+      if (!HOST_KEY.test(key)) throw new TypeError(`Invalid storage segment: ${key}`)
       calls.push(key)
       if (!entries.has(key)) entries.set(key, structuredClone(options.initial))
       const state = entries.get(key)
@@ -62,8 +66,13 @@ afterEach(() => {
 
 describe('storage key derivation', () => {
   it('namespaces by server/location key and defaults to the legacy key', () => {
-    assert.equal(resolveTuiPrefsStorageKey('workspace-abc'), 'tui-prefs:workspace-abc')
-    assert.equal(resolveTuiPrefsStorageKey('  workspace-abc  '), 'tui-prefs:workspace-abc')
+    const key = resolveTuiPrefsStorageKey('workspace-abc')
+    assert.equal(resolveTuiPrefsStorageKey('  workspace-abc  '), key)
+    const keys = ['workspace-abc', '/home/me/app', 'D:\\teste', 'https://a.example/x'].map(
+      (namespace) => resolveTuiPrefsStorageKey(namespace),
+    )
+    assert.equal(new Set(keys).size, keys.length)
+    for (const name of keys) assert.match(name, HOST_KEY)
     assert.equal(resolveTuiPrefsStorageKey(undefined), LEGACY_TUI_PREFS_STORAGE_KEY)
     assert.equal(resolveTuiPrefsStorageKey(''), LEGACY_TUI_PREFS_STORAGE_KEY)
     assert.equal(resolveTuiPrefsStorageKey('   '), LEGACY_TUI_PREFS_STORAGE_KEY)
@@ -98,14 +107,14 @@ describe('initTuiPrefs migration', () => {
       1,
       'legacy key is read once',
     )
-    assert.ok(storage.calls.includes('tui-prefs:ws-1'), 'namespaced key is opened')
+    assert.ok(storage.calls.includes(resolveTuiPrefsStorageKey('ws-1')), 'namespaced key is opened')
     assert.deepEqual(
       storage.entries.get(LEGACY_TUI_PREFS_STORAGE_KEY),
       legacyPrefs,
       'legacy entry stays untouched',
     )
 
-    const migrated = storage.entries.get('tui-prefs:ws-1')
+    const migrated = storage.entries.get(resolveTuiPrefsStorageKey('ws-1'))
     assert.equal(migrated.footer.prompt, false)
     assert.equal(migrated.sidebar.blocks.git, false)
     assert.equal(
@@ -126,7 +135,7 @@ describe('initTuiPrefs migration', () => {
       prefs.footer.prompt = false
     })
     const storage = createStorage({
-      'tui-prefs:ws-2': namespacedPrefs,
+      [resolveTuiPrefsStorageKey('ws-2')]: namespacedPrefs,
       [LEGACY_TUI_PREFS_STORAGE_KEY]: legacyPrefs,
     })
     const context = {
@@ -136,7 +145,7 @@ describe('initTuiPrefs migration', () => {
 
     initTuiPrefs(context)
 
-    assert.deepEqual(storage.calls, ['tui-prefs:ws-2'])
+    assert.deepEqual(storage.calls, [resolveTuiPrefsStorageKey('ws-2')])
     assert.equal(
       storage.calls.includes(LEGACY_TUI_PREFS_STORAGE_KEY),
       false,
@@ -168,8 +177,8 @@ describe('initTuiPrefs migration', () => {
       prefs.footer.home = false
     })
     const storage = createStorage({
-      'tui-prefs:ws-a': prefsA,
-      'tui-prefs:ws-b': prefsB,
+      [resolveTuiPrefsStorageKey('ws-a')]: prefsA,
+      [resolveTuiPrefsStorageKey('ws-b')]: prefsB,
     })
     const context = {
       location: { workspaceID: 'ws-a', directory: '/a' },
@@ -186,7 +195,7 @@ describe('initTuiPrefs migration', () => {
 
     initTuiPrefs(context, 'ws-a')
     assert.equal(savedTuiPrefs().footer.prompt, false)
-    assert.equal(storage.calls.filter((key) => key === 'tui-prefs:ws-a').length, 1)
-    assert.equal(storage.calls.filter((key) => key === 'tui-prefs:ws-b').length, 1)
+    assert.equal(storage.calls.filter((key) => key === resolveTuiPrefsStorageKey('ws-a')).length, 1)
+    assert.equal(storage.calls.filter((key) => key === resolveTuiPrefsStorageKey('ws-b')).length, 1)
   })
 })

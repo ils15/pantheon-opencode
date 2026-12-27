@@ -2725,8 +2725,28 @@ function handleMouseClick(event, action) {
 	action?.();
 }
 // src/tui-prefs.ts
+/**
+* tui-prefs.ts — the TUI personalization core (the settings window's TUI tab).
+*
+* TUI-local copy doctrine (same as cost-data.ts): the bundle must stay
+* self-contained. Persistence is the HOST's durable plugin storage
+* (`context.storage.store('tui-prefs', { initial })` — reactive solid store,
+* live-synced across TUI instances); this module owns the SHAPE and the pure
+* operations, never the store handle. When a location/server identity is
+* available the storage key is namespaced (`tui-prefs-<hash of serverKey>`); the
+* legacy `tui-prefs` key is migrated once and left intact.
+*
+* v1 surfaces: sidebar fixed headers, sidebar blocks, the Context block's
+* sub-lines and gauge style, and the two Pantheon footer lines. Everything
+* defaults to on — the window exists to turn things OFF. Host-owned
+* `prompt.hints` (TUI config) is intentionally not duplicated here: the local
+* `footer.prompt` toggle only gates Pantheon's additive running-delegation
+* line, and the home command hints honor the host setting when it is exposed.
+*/
 const LEGACY_TUI_PREFS_STORAGE_KEY = "tui-prefs";
-const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = "tui-prefs:";
+/** The host turns the key into a file name and refuses anything but letters, digits, `.`, `_`
+*  and `-`, so a directory goes in as a hash. */
+const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = "tui-prefs-";
 /** Marker used to detect a freshly-created namespaced store (no exists API). */
 const LEGACY_MIGRATION_PROBE_KEY = "__pantheonTuiPrefsMigrationProbe";
 const PREFS_SYMBOL = Symbol.for("pantheon.tui.prefs.v1");
@@ -2746,7 +2766,7 @@ function resolveTuiPrefsNamespace(location) {
 /** The host storage key for a namespace; absent/blank stays on the legacy key. */
 function resolveTuiPrefsStorageKey(namespace) {
 	const normalized = normalizeTuiPrefsNamespace(namespace);
-	return normalized === void 0 ? LEGACY_TUI_PREFS_STORAGE_KEY : `${NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX}${normalized}`;
+	return normalized === void 0 ? LEGACY_TUI_PREFS_STORAGE_KEY : `${NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX}${createHash("sha256").update(normalized).digest("hex").slice(0, 16)}`;
 }
 function deriveTuiPrefsNamespace(context) {
 	try {
@@ -3030,6 +3050,7 @@ const DEFAULT_TUI_PREFS = {
 		pinnedSessions: [],
 		blocks: {
 			context: true,
+			limits: true,
 			git: true,
 			todo: true,
 			dispatch: true
@@ -3097,6 +3118,7 @@ function normalizeTuiPrefs(raw) {
 			pinnedSessions: Array.isArray(sidebar.pinnedSessions) ? sidebar.pinnedSessions.filter((s) => typeof s === "string") : [],
 			blocks: {
 				context: asBool(blocks.context, true),
+				limits: asBool(blocks.limits, true),
 				git: asBool(blocks.git, true),
 				todo: asBool(blocks.todo, true),
 				dispatch: asBool(blocks.dispatch, true)
@@ -3223,6 +3245,7 @@ function buildTuiTab(prefs, languagePref) {
 				title: isPt ? "Blocos da barra lateral" : "Sidebar blocks",
 				rows: [
 					row("tui.sidebar.block.context", isPt ? "Bloco de contexto" : "Context block", prefs.sidebar.blocks.context, isPt ? "tokens, medidor, custo, uso de modelos" : "tokens, gauge, spend, model usage"),
+					row("tui.sidebar.block.limits", isPt ? "Limites dos provedores" : "Provider limits", prefs.sidebar.blocks.limits, isPt ? "quanto já foi usado, aqui e no painel" : "how much is used, here and in the cockpit"),
 					row("tui.sidebar.block.git", isPt ? "Bloco do Git" : "Git block", prefs.sidebar.blocks.git, isPt ? "branch + contagem de alterações" : "branch + working-tree counts"),
 					row("tui.sidebar.block.dispatch", isPt ? "Bloco Dispatch" : "Dispatch block", prefs.sidebar.blocks.dispatch, isPt ? "delegações em tempo real" : "live delegations + rollup")
 				]
@@ -3310,6 +3333,9 @@ function applyTuiRow(draft, id, value) {
 		case "tui.sidebar.block.context":
 			draft.sidebar.blocks.context = enabled;
 			return;
+		case "tui.sidebar.block.limits":
+			draft.sidebar.blocks.limits = enabled;
+			return;
 		case "tui.sidebar.block.git":
 			draft.sidebar.blocks.git = enabled;
 			return;
@@ -3370,6 +3396,7 @@ function tuiRowValue(prefs, id) {
 			case "tui.sidebar.header.preset": return prefs.sidebar.header.preset;
 			case "tui.sidebar.header.session": return prefs.sidebar.header.session;
 			case "tui.sidebar.block.context": return prefs.sidebar.blocks.context;
+			case "tui.sidebar.block.limits": return prefs.sidebar.blocks.limits;
 			case "tui.sidebar.block.git": return prefs.sidebar.blocks.git;
 			case "tui.sidebar.block.todo": return prefs.sidebar.blocks.todo;
 			case "tui.sidebar.block.dispatch": return prefs.sidebar.blocks.dispatch;
@@ -7568,6 +7595,7 @@ function Row(props) {
 		return _el$6;
 	})();
 }
+const limitColor = (ui, level) => level === "out" ? ui.error() : level === "near" ? ui.warning() : ui.text();
 function workerGlyph(ui, row) {
 	if (row.attention === "permission" || row.attention === "question") return {
 		glyph: ui.sym("◐", "~"),
@@ -8144,6 +8172,88 @@ function OverviewPage(props) {
 						});
 					}
 				}),
+				createComponent(Show, {
+					get when() {
+						return props.limits().length > 0;
+					},
+					get children() {
+						return createComponent(Panel, {
+							get ui() {
+								return props.ui;
+							},
+							get title() {
+								return props.isPt() ? "Limites" : "Limits";
+							},
+							get note() {
+								return props.isPt() ? "usado" : "used";
+							},
+							get children() {
+								return createComponent(For, {
+									get each() {
+										return props.limits();
+									},
+									children: (group) => [(() => {
+										var _el$14 = createElement("box"), _el$15 = createElement("text"), _el$16 = createElement("text");
+										insertNode(_el$14, _el$15);
+										insertNode(_el$14, _el$16);
+										setProp(_el$14, "flexDirection", "row");
+										setProp(_el$14, "justifyContent", "space-between");
+										setProp(_el$14, "height", 1);
+										setProp(_el$15, "wrapMode", "none");
+										insert(_el$15, () => group.name);
+										setProp(_el$16, "wrapMode", "none");
+										setProp(_el$16, "flexShrink", 0);
+										insert(_el$16, () => group.note);
+										effect((_p$) => {
+											var _v$0 = props.ui.text(), _v$1 = props.ui.muted();
+											_v$0 !== _p$.e && (_p$.e = setProp(_el$15, "fg", _v$0, _p$.e));
+											_v$1 !== _p$.t && (_p$.t = setProp(_el$16, "fg", _v$1, _p$.t));
+											return _p$;
+										}, {
+											e: void 0,
+											t: void 0
+										});
+										return _el$14;
+									})(), createComponent(For, {
+										get each() {
+											return group.rows;
+										},
+										children: (row) => (() => {
+											var _el$17 = createElement("box"), _el$18 = createElement("text"), _el$19 = createElement("text"), _el$20 = createElement("text");
+											insertNode(_el$17, _el$18);
+											insertNode(_el$17, _el$19);
+											insertNode(_el$17, _el$20);
+											setProp(_el$17, "flexDirection", "row");
+											setProp(_el$17, "justifyContent", "space-between");
+											setProp(_el$17, "height", 1);
+											setProp(_el$18, "wrapMode", "none");
+											setProp(_el$18, "flexShrink", 0);
+											insert(_el$18, () => `  ${pad(row.label, 8)}`);
+											setProp(_el$19, "wrapMode", "none");
+											setProp(_el$19, "flexGrow", 1);
+											insert(_el$19, () => row.percent.padStart(4));
+											setProp(_el$20, "wrapMode", "none");
+											setProp(_el$20, "flexShrink", 0);
+											insert(_el$20, () => row.end);
+											effect((_p$) => {
+												var _v$10 = props.ui.muted(), _v$11 = limitColor(props.ui, row.level), _v$12 = props.ui.muted();
+												_v$10 !== _p$.e && (_p$.e = setProp(_el$18, "fg", _v$10, _p$.e));
+												_v$11 !== _p$.t && (_p$.t = setProp(_el$19, "fg", _v$11, _p$.t));
+												_v$12 !== _p$.a && (_p$.a = setProp(_el$20, "fg", _v$12, _p$.a));
+												return _p$;
+											}, {
+												e: void 0,
+												t: void 0,
+												a: void 0
+											});
+											return _el$17;
+										})()
+									})]
+								});
+							}
+						});
+					}
+				}),
 				createComponent(Panel, {
 					get ui() {
 						return props.ui;
@@ -8162,10 +8272,10 @@ function OverviewPage(props) {
 							},
 							get fallback() {
 								return (() => {
-									var _el$14 = createElement("text");
-									insert(_el$14, () => props.isPt() ? "Nenhum plano, relatório ou decisão ainda." : "No plan, report or decision yet.");
-									effect((_$p) => setProp(_el$14, "fg", props.ui.muted(), _$p));
-									return _el$14;
+									var _el$21 = createElement("text");
+									insert(_el$21, () => props.isPt() ? "Nenhum plano, relatório ou decisão ainda." : "No plan, report or decision yet.");
+									effect((_$p) => setProp(_el$21, "fg", props.ui.muted(), _$p));
+									return _el$21;
 								})();
 							},
 							get children() {
@@ -8190,32 +8300,32 @@ function OverviewPage(props) {
 											},
 											onClick: () => props.openArtifact(art.id),
 											get children() {
-												var _el$15 = createElement("box"), _el$16 = createElement("text"), _el$17 = createElement("text"), _el$18 = createElement("text");
-												insertNode(_el$15, _el$16);
-												insertNode(_el$15, _el$17);
-												insertNode(_el$15, _el$18);
-												setProp(_el$15, "flexDirection", "row");
-												setProp(_el$15, "height", 1);
-												setProp(_el$16, "wrapMode", "none");
-												insert(_el$16, () => pad(kind, kindWidth));
-												setProp(_el$17, "wrapMode", "none");
-												setProp(_el$17, "flexGrow", 1);
-												insert(_el$17, () => clip(art.title, rightWidth() - kindWidth - cellWidth(tail) - 1));
-												setProp(_el$18, "wrapMode", "none");
-												setProp(_el$18, "flexShrink", 0);
-												insert(_el$18, tail);
+												var _el$22 = createElement("box"), _el$23 = createElement("text"), _el$24 = createElement("text"), _el$25 = createElement("text");
+												insertNode(_el$22, _el$23);
+												insertNode(_el$22, _el$24);
+												insertNode(_el$22, _el$25);
+												setProp(_el$22, "flexDirection", "row");
+												setProp(_el$22, "height", 1);
+												setProp(_el$23, "wrapMode", "none");
+												insert(_el$23, () => pad(kind, kindWidth));
+												setProp(_el$24, "wrapMode", "none");
+												setProp(_el$24, "flexGrow", 1);
+												insert(_el$24, () => clip(art.title, rightWidth() - kindWidth - cellWidth(tail) - 1));
+												setProp(_el$25, "wrapMode", "none");
+												setProp(_el$25, "flexShrink", 0);
+												insert(_el$25, tail);
 												effect((_p$) => {
-													var _v$0 = props.ui.muted(), _v$1 = props.ui.text(), _v$10 = props.ui.muted();
-													_v$0 !== _p$.e && (_p$.e = setProp(_el$16, "fg", _v$0, _p$.e));
-													_v$1 !== _p$.t && (_p$.t = setProp(_el$17, "fg", _v$1, _p$.t));
-													_v$10 !== _p$.a && (_p$.a = setProp(_el$18, "fg", _v$10, _p$.a));
+													var _v$13 = props.ui.muted(), _v$14 = props.ui.text(), _v$15 = props.ui.muted();
+													_v$13 !== _p$.e && (_p$.e = setProp(_el$23, "fg", _v$13, _p$.e));
+													_v$14 !== _p$.t && (_p$.t = setProp(_el$24, "fg", _v$14, _p$.t));
+													_v$15 !== _p$.a && (_p$.a = setProp(_el$25, "fg", _v$15, _p$.a));
 													return _p$;
 												}, {
 													e: void 0,
 													t: void 0,
 													a: void 0
 												});
-												return _el$15;
+												return _el$22;
 											}
 										});
 									}
@@ -8245,11 +8355,11 @@ function OverviewPage(props) {
 										return issues();
 									},
 									children: (item) => (() => {
-										var _el$19 = createElement("text");
-										setProp(_el$19, "wrapMode", "none");
-										insert(_el$19, () => clip(`${item.label}: ${item.status}`, rightWidth()));
-										effect((_$p) => setProp(_el$19, "fg", props.ui.text(), _$p));
-										return _el$19;
+										var _el$26 = createElement("text");
+										setProp(_el$26, "wrapMode", "none");
+										insert(_el$26, () => clip(`${item.label}: ${item.status}`, rightWidth()));
+										effect((_$p) => setProp(_el$26, "fg", props.ui.text(), _$p));
+										return _el$26;
 									})()
 								});
 							}
@@ -8264,25 +8374,25 @@ function Meter(props) {
 	const filled = () => Math.max(props.percent > 0 ? 1 : 0, Math.round(props.percent / 100 * props.width));
 	const color = () => props.percent >= 85 ? props.ui.error() : props.percent >= 60 ? props.ui.warning() : props.ui.accent();
 	return (() => {
-		var _el$20 = createElement("box"), _el$21 = createElement("text"), _el$22 = createElement("text");
-		insertNode(_el$20, _el$21);
-		insertNode(_el$20, _el$22);
-		setProp(_el$20, "flexDirection", "row");
-		setProp(_el$20, "height", 1);
-		setProp(_el$21, "wrapMode", "none");
-		insert(_el$21, () => props.ui.sym("━", "#").repeat(filled()));
-		setProp(_el$22, "wrapMode", "none");
-		insert(_el$22, () => props.ui.sym("─", ".").repeat(Math.max(0, props.width - filled())));
+		var _el$27 = createElement("box"), _el$28 = createElement("text"), _el$29 = createElement("text");
+		insertNode(_el$27, _el$28);
+		insertNode(_el$27, _el$29);
+		setProp(_el$27, "flexDirection", "row");
+		setProp(_el$27, "height", 1);
+		setProp(_el$28, "wrapMode", "none");
+		insert(_el$28, () => props.ui.sym("━", "#").repeat(filled()));
+		setProp(_el$29, "wrapMode", "none");
+		insert(_el$29, () => props.ui.sym("─", ".").repeat(Math.max(0, props.width - filled())));
 		effect((_p$) => {
-			var _v$11 = color(), _v$12 = props.ui.faint();
-			_v$11 !== _p$.e && (_p$.e = setProp(_el$21, "fg", _v$11, _p$.e));
-			_v$12 !== _p$.t && (_p$.t = setProp(_el$22, "fg", _v$12, _p$.t));
+			var _v$16 = color(), _v$17 = props.ui.faint();
+			_v$16 !== _p$.e && (_p$.e = setProp(_el$28, "fg", _v$16, _p$.e));
+			_v$17 !== _p$.t && (_p$.t = setProp(_el$29, "fg", _v$17, _p$.t));
 			return _p$;
 		}, {
 			e: void 0,
 			t: void 0
 		});
-		return _el$20;
+		return _el$27;
 	})();
 }
 /** A worker: who and what on the first line, what it is doing right now on the second. */
@@ -8300,102 +8410,102 @@ function WorkerLines(props) {
 	const second = () => waiting() || (props.row.status === "running" ? activityText(props.row.activity, props.isPt()) : "");
 	const titleWidth = () => props.width - cellWidth(props.prefix ?? "") - 2 - nameWidth() - (barWidth() > 0 ? barWidth() + 2 : 0) - cellWidth(tail()) - 1;
 	return (() => {
-		var _el$23 = createElement("box"), _el$24 = createElement("box"), _el$26 = createElement("text"), _el$27 = createElement("text"), _el$28 = createElement("text"), _el$29 = createElement("text");
-		insertNode(_el$23, _el$24);
-		setProp(_el$23, "flexDirection", "column");
-		setProp(_el$23, "flexShrink", 0);
-		insertNode(_el$24, _el$26);
-		insertNode(_el$24, _el$27);
-		insertNode(_el$24, _el$28);
-		insertNode(_el$24, _el$29);
-		setProp(_el$24, "flexDirection", "row");
-		setProp(_el$24, "height", 1);
-		insert(_el$24, createComponent(Show, {
+		var _el$30 = createElement("box"), _el$31 = createElement("box"), _el$33 = createElement("text"), _el$34 = createElement("text"), _el$35 = createElement("text"), _el$36 = createElement("text");
+		insertNode(_el$30, _el$31);
+		setProp(_el$30, "flexDirection", "column");
+		setProp(_el$30, "flexShrink", 0);
+		insertNode(_el$31, _el$33);
+		insertNode(_el$31, _el$34);
+		insertNode(_el$31, _el$35);
+		insertNode(_el$31, _el$36);
+		setProp(_el$31, "flexDirection", "row");
+		setProp(_el$31, "height", 1);
+		insert(_el$31, createComponent(Show, {
 			get when() {
 				return props.prefix;
 			},
 			get children() {
-				var _el$25 = createElement("text");
-				setProp(_el$25, "wrapMode", "none");
-				insert(_el$25, () => props.prefix);
-				effect((_$p) => setProp(_el$25, "fg", props.ui.faint(), _$p));
-				return _el$25;
+				var _el$32 = createElement("text");
+				setProp(_el$32, "wrapMode", "none");
+				insert(_el$32, () => props.prefix);
+				effect((_$p) => setProp(_el$32, "fg", props.ui.faint(), _$p));
+				return _el$32;
 			}
-		}), _el$26);
-		setProp(_el$26, "wrapMode", "none");
-		insert(_el$26, () => `${mark().glyph} `);
-		setProp(_el$27, "attributes", 1);
-		setProp(_el$27, "wrapMode", "none");
-		insert(_el$27, () => pad(clip(props.row.agent, nameWidth() - 1), nameWidth()));
-		setProp(_el$28, "wrapMode", "none");
-		insert(_el$28, () => pad(clip(`${props.row.description ?? workerStateLabel(props.row.status, props.isPt())}${props.orphan ? props.isPt() ? " (sem origem)" : " (no parent)" : ""}`, titleWidth()), titleWidth()));
-		insert(_el$24, createComponent(Show, {
+		}), _el$33);
+		setProp(_el$33, "wrapMode", "none");
+		insert(_el$33, () => `${mark().glyph} `);
+		setProp(_el$34, "attributes", 1);
+		setProp(_el$34, "wrapMode", "none");
+		insert(_el$34, () => pad(clip(props.row.agent, nameWidth() - 1), nameWidth()));
+		setProp(_el$35, "wrapMode", "none");
+		insert(_el$35, () => pad(clip(`${props.row.description ?? workerStateLabel(props.row.status, props.isPt())}${props.orphan ? props.isPt() ? " (sem origem)" : " (no parent)" : ""}`, titleWidth()), titleWidth()));
+		insert(_el$31, createComponent(Show, {
 			get when() {
 				return span();
 			},
 			children: (bar) => (() => {
-				var _el$32 = createElement("box"), _el$33 = createElement("text"), _el$34 = createElement("text"), _el$35 = createElement("text");
-				insertNode(_el$32, _el$33);
-				insertNode(_el$32, _el$34);
-				insertNode(_el$32, _el$35);
-				setProp(_el$32, "flexDirection", "row");
-				setProp(_el$33, "wrapMode", "none");
-				insert(_el$33, () => ` ${props.ui.sym("─", ".").repeat(bar().before)}`);
-				setProp(_el$34, "wrapMode", "none");
-				insert(_el$34, () => props.ui.sym("━", "#").repeat(bar().length));
-				setProp(_el$35, "wrapMode", "none");
-				insert(_el$35, () => `${props.ui.sym("─", ".").repeat(bar().after)} `);
+				var _el$39 = createElement("box"), _el$40 = createElement("text"), _el$41 = createElement("text"), _el$42 = createElement("text");
+				insertNode(_el$39, _el$40);
+				insertNode(_el$39, _el$41);
+				insertNode(_el$39, _el$42);
+				setProp(_el$39, "flexDirection", "row");
+				setProp(_el$40, "wrapMode", "none");
+				insert(_el$40, () => ` ${props.ui.sym("─", ".").repeat(bar().before)}`);
+				setProp(_el$41, "wrapMode", "none");
+				insert(_el$41, () => props.ui.sym("━", "#").repeat(bar().length));
+				setProp(_el$42, "wrapMode", "none");
+				insert(_el$42, () => `${props.ui.sym("─", ".").repeat(bar().after)} `);
 				effect((_p$) => {
-					var _v$17 = props.ui.faint(), _v$18 = mark().color, _v$19 = props.ui.faint();
-					_v$17 !== _p$.e && (_p$.e = setProp(_el$33, "fg", _v$17, _p$.e));
-					_v$18 !== _p$.t && (_p$.t = setProp(_el$34, "fg", _v$18, _p$.t));
-					_v$19 !== _p$.a && (_p$.a = setProp(_el$35, "fg", _v$19, _p$.a));
+					var _v$22 = props.ui.faint(), _v$23 = mark().color, _v$24 = props.ui.faint();
+					_v$22 !== _p$.e && (_p$.e = setProp(_el$40, "fg", _v$22, _p$.e));
+					_v$23 !== _p$.t && (_p$.t = setProp(_el$41, "fg", _v$23, _p$.t));
+					_v$24 !== _p$.a && (_p$.a = setProp(_el$42, "fg", _v$24, _p$.a));
 					return _p$;
 				}, {
 					e: void 0,
 					t: void 0,
 					a: void 0
 				});
-				return _el$32;
+				return _el$39;
 			})()
-		}), _el$29);
-		setProp(_el$29, "wrapMode", "none");
-		setProp(_el$29, "flexShrink", 0);
-		insert(_el$29, () => ` ${tail()}`);
-		insert(_el$23, createComponent(Show, {
+		}), _el$36);
+		setProp(_el$36, "wrapMode", "none");
+		setProp(_el$36, "flexShrink", 0);
+		insert(_el$36, () => ` ${tail()}`);
+		insert(_el$30, createComponent(Show, {
 			get when() {
 				return second() !== "";
 			},
 			get children() {
-				var _el$30 = createElement("text");
-				setProp(_el$30, "wrapMode", "none");
-				insert(_el$30, () => clip(`${" ".repeat(cellWidth(props.prefix ?? "") + 2 + nameWidth())}${second()}`, props.width));
-				effect((_$p) => setProp(_el$30, "fg", waiting() ? props.ui.warning() : props.ui.muted(), _$p));
-				return _el$30;
+				var _el$37 = createElement("text");
+				setProp(_el$37, "wrapMode", "none");
+				insert(_el$37, () => clip(`${" ".repeat(cellWidth(props.prefix ?? "") + 2 + nameWidth())}${second()}`, props.width));
+				effect((_$p) => setProp(_el$37, "fg", waiting() ? props.ui.warning() : props.ui.muted(), _$p));
+				return _el$37;
 			}
 		}), null);
-		insert(_el$23, createComponent(Show, {
+		insert(_el$30, createComponent(Show, {
 			get when() {
 				return props.detail;
 			},
 			get children() {
-				var _el$31 = createElement("text");
-				insert(_el$31, () => [
+				var _el$38 = createElement("text");
+				insert(_el$38, () => [
 					`${" ".repeat(2 + nameWidth())}${workerStateLabel(props.row.status, props.isPt())}`,
 					`${formatTokens(props.row.tokens)} tokens`,
 					props.row.model ?? (props.isPt() ? "modelo herdado da conversa" : "model inherited from the session"),
 					props.row.id
 				].join("  "));
-				effect((_$p) => setProp(_el$31, "fg", props.ui.muted(), _$p));
-				return _el$31;
+				effect((_$p) => setProp(_el$38, "fg", props.ui.muted(), _$p));
+				return _el$38;
 			}
 		}), null);
 		effect((_p$) => {
-			var _v$13 = mark().color, _v$14 = props.ui.text(), _v$15 = props.row.status === "running" ? props.ui.text() : props.ui.muted(), _v$16 = props.ui.muted();
-			_v$13 !== _p$.e && (_p$.e = setProp(_el$26, "fg", _v$13, _p$.e));
-			_v$14 !== _p$.t && (_p$.t = setProp(_el$27, "fg", _v$14, _p$.t));
-			_v$15 !== _p$.a && (_p$.a = setProp(_el$28, "fg", _v$15, _p$.a));
-			_v$16 !== _p$.o && (_p$.o = setProp(_el$29, "fg", _v$16, _p$.o));
+			var _v$18 = mark().color, _v$19 = props.ui.text(), _v$20 = props.row.status === "running" ? props.ui.text() : props.ui.muted(), _v$21 = props.ui.muted();
+			_v$18 !== _p$.e && (_p$.e = setProp(_el$33, "fg", _v$18, _p$.e));
+			_v$19 !== _p$.t && (_p$.t = setProp(_el$34, "fg", _v$19, _p$.t));
+			_v$20 !== _p$.a && (_p$.a = setProp(_el$35, "fg", _v$20, _p$.a));
+			_v$21 !== _p$.o && (_p$.o = setProp(_el$36, "fg", _v$21, _p$.o));
 			return _p$;
 		}, {
 			e: void 0,
@@ -8403,7 +8513,7 @@ function WorkerLines(props) {
 			a: void 0,
 			o: void 0
 		});
-		return _el$23;
+		return _el$30;
 	})();
 }
 function TeamPage(props) {
@@ -8434,10 +8544,10 @@ function TeamPage(props) {
 	const edges = () => props.snapshot().interactions.edges;
 	const half = () => panelWidth(props, wide() ? .5 : 1);
 	return (() => {
-		var _el$36 = createElement("box");
-		setProp(_el$36, "flexDirection", "column");
-		setProp(_el$36, "flexShrink", 0);
-		insert(_el$36, createComponent(AttentionPanel, mergeProps(props, {
+		var _el$43 = createElement("box");
+		setProp(_el$43, "flexDirection", "column");
+		setProp(_el$43, "flexShrink", 0);
+		insert(_el$43, createComponent(AttentionPanel, mergeProps(props, {
 			get width() {
 				return width();
 			},
@@ -8452,7 +8562,7 @@ function TeamPage(props) {
 				return props.clearResolved;
 			}
 		})), null);
-		insert(_el$36, createComponent(Panel, {
+		insert(_el$43, createComponent(Panel, {
 			get ui() {
 				return props.ui;
 			},
@@ -8472,26 +8582,26 @@ function TeamPage(props) {
 					},
 					get fallback() {
 						return (() => {
-							var _el$42 = createElement("text");
-							insert(_el$42, () => props.isPt() ? "Nenhum agente foi chamado nesta conversa." : "No agent was called in this session.");
-							effect((_$p) => setProp(_el$42, "fg", props.ui.muted(), _$p));
-							return _el$42;
+							var _el$49 = createElement("text");
+							insert(_el$49, () => props.isPt() ? "Nenhum agente foi chamado nesta conversa." : "No agent was called in this session.");
+							effect((_$p) => setProp(_el$49, "fg", props.ui.muted(), _$p));
+							return _el$49;
 						})();
 					},
 					get children() {
 						return [
 							(() => {
-								var _el$37 = createElement("text");
-								setProp(_el$37, "wrapMode", "none");
-								setProp(_el$37, "height", 1);
-								insert(_el$37, () => clip(counts(), width()));
-								effect((_$p) => setProp(_el$37, "fg", props.ui.muted(), _$p));
-								return _el$37;
+								var _el$44 = createElement("text");
+								setProp(_el$44, "wrapMode", "none");
+								setProp(_el$44, "height", 1);
+								insert(_el$44, () => clip(counts(), width()));
+								effect((_$p) => setProp(_el$44, "fg", props.ui.muted(), _$p));
+								return _el$44;
 							})(),
 							(() => {
-								var _el$38 = createElement("box");
-								setProp(_el$38, "height", 1);
-								return _el$38;
+								var _el$45 = createElement("box");
+								setProp(_el$45, "height", 1);
+								return _el$45;
 							})(),
 							createComponent(Show, {
 								get when() {
@@ -8572,13 +8682,13 @@ function TeamPage(props) {
 											return props.tree().cycleCount > 0;
 										},
 										get children() {
-											var _el$39 = createElement("text");
-											insert(_el$39, (() => {
+											var _el$46 = createElement("text");
+											insert(_el$46, (() => {
 												var _c$3 = memo(() => !!props.isPt());
 												return () => _c$3() ? `${props.tree().cycleCount} ligação circular entre agentes, mostrada só uma vez` : `${props.tree().cycleCount} circular link between agents, shown once`;
 											})());
-											effect((_$p) => setProp(_el$39, "fg", props.ui.warning(), _$p));
-											return _el$39;
+											effect((_$p) => setProp(_el$46, "fg", props.ui.warning(), _$p));
+											return _el$46;
 										}
 									})];
 								}
@@ -8588,13 +8698,13 @@ function TeamPage(props) {
 									return team().rows.length > 40;
 								},
 								get children() {
-									var _el$40 = createElement("text");
-									insert(_el$40, (() => {
+									var _el$47 = createElement("text");
+									insert(_el$47, (() => {
 										var _c$4 = memo(() => !!props.isPt());
 										return () => _c$4() ? `mais ${team().rows.length - 40} não exibidos` : `${team().rows.length - 40} more not shown`;
 									})());
-									effect((_$p) => setProp(_el$40, "fg", props.ui.muted(), _$p));
-									return _el$40;
+									effect((_$p) => setProp(_el$47, "fg", props.ui.muted(), _$p));
+									return _el$47;
 								}
 							})
 						];
@@ -8602,7 +8712,7 @@ function TeamPage(props) {
 				});
 			}
 		}), null);
-		insert(_el$36, createComponent(Show, {
+		insert(_el$43, createComponent(Show, {
 			get when() {
 				return memo(() => !!props.treeView())() && (waves()?.waves.length ?? 0) > 0;
 			},
@@ -8620,52 +8730,52 @@ function TeamPage(props) {
 								return waves()?.waves ?? [];
 							},
 							children: (wave) => (() => {
-								var _el$43 = createElement("box"), _el$44 = createElement("text"), _el$45 = createElement("text"), _el$46 = createElement("text");
-								insertNode(_el$43, _el$44);
-								insertNode(_el$43, _el$45);
-								insertNode(_el$43, _el$46);
-								setProp(_el$43, "flexDirection", "row");
-								setProp(_el$43, "height", 1);
-								setProp(_el$44, "wrapMode", "none");
-								insert(_el$44, () => pad(props.isPt() ? `Onda ${wave.wave}` : `Wave ${wave.wave}`, 9));
-								setProp(_el$45, "wrapMode", "none");
-								setProp(_el$45, "flexGrow", 1);
-								insert(_el$45, () => clip(wave.steps.map((s) => s.stepKey).join(", "), width() - 20));
-								setProp(_el$46, "wrapMode", "none");
-								setProp(_el$46, "flexShrink", 0);
-								insert(_el$46, () => `${wave.done}/${wave.steps.length}`);
+								var _el$50 = createElement("box"), _el$51 = createElement("text"), _el$52 = createElement("text"), _el$53 = createElement("text");
+								insertNode(_el$50, _el$51);
+								insertNode(_el$50, _el$52);
+								insertNode(_el$50, _el$53);
+								setProp(_el$50, "flexDirection", "row");
+								setProp(_el$50, "height", 1);
+								setProp(_el$51, "wrapMode", "none");
+								insert(_el$51, () => pad(props.isPt() ? `Onda ${wave.wave}` : `Wave ${wave.wave}`, 9));
+								setProp(_el$52, "wrapMode", "none");
+								setProp(_el$52, "flexGrow", 1);
+								insert(_el$52, () => clip(wave.steps.map((s) => s.stepKey).join(", "), width() - 20));
+								setProp(_el$53, "wrapMode", "none");
+								setProp(_el$53, "flexShrink", 0);
+								insert(_el$53, () => `${wave.done}/${wave.steps.length}`);
 								effect((_p$) => {
-									var _v$20 = props.ui.muted(), _v$21 = wave.blocked > 0 ? props.ui.error() : props.ui.text(), _v$22 = props.ui.muted();
-									_v$20 !== _p$.e && (_p$.e = setProp(_el$44, "fg", _v$20, _p$.e));
-									_v$21 !== _p$.t && (_p$.t = setProp(_el$45, "fg", _v$21, _p$.t));
-									_v$22 !== _p$.a && (_p$.a = setProp(_el$46, "fg", _v$22, _p$.a));
+									var _v$25 = props.ui.muted(), _v$26 = wave.blocked > 0 ? props.ui.error() : props.ui.text(), _v$27 = props.ui.muted();
+									_v$25 !== _p$.e && (_p$.e = setProp(_el$51, "fg", _v$25, _p$.e));
+									_v$26 !== _p$.t && (_p$.t = setProp(_el$52, "fg", _v$26, _p$.t));
+									_v$27 !== _p$.a && (_p$.a = setProp(_el$53, "fg", _v$27, _p$.a));
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0,
 									a: void 0
 								});
-								return _el$43;
+								return _el$50;
 							})()
 						}), createComponent(Show, {
 							get when() {
 								return waves()?.hasCycles;
 							},
 							get children() {
-								var _el$41 = createElement("text");
-								insert(_el$41, (() => {
+								var _el$48 = createElement("text");
+								insert(_el$48, (() => {
 									var _c$5 = memo(() => !!props.isPt());
 									return () => _c$5() ? `Dependência circular entre: ${waves()?.cycleStepKeys.join(", ")}` : `Circular dependency between: ${waves()?.cycleStepKeys.join(", ")}`;
 								})());
-								effect((_$p) => setProp(_el$41, "fg", props.ui.warning(), _$p));
-								return _el$41;
+								effect((_$p) => setProp(_el$48, "fg", props.ui.warning(), _$p));
+								return _el$48;
 							}
 						})];
 					}
 				});
 			}
 		}), null);
-		insert(_el$36, createComponent(Show, {
+		insert(_el$43, createComponent(Show, {
 			get when() {
 				return threads().length > 0 || edges().length > 0;
 			},
@@ -8688,12 +8798,12 @@ function TeamPage(props) {
 										return threads().slice(0, 4);
 									},
 									children: (group) => (() => {
-										var _el$47 = createElement("box"), _el$48 = createElement("text");
-										insertNode(_el$47, _el$48);
-										setProp(_el$47, "flexDirection", "column");
-										setProp(_el$48, "wrapMode", "none");
-										insert(_el$48, () => clip(group.goal, half()));
-										insert(_el$47, createComponent(For, {
+										var _el$54 = createElement("box"), _el$55 = createElement("text");
+										insertNode(_el$54, _el$55);
+										setProp(_el$54, "flexDirection", "column");
+										setProp(_el$55, "wrapMode", "none");
+										insert(_el$55, () => clip(group.goal, half()));
+										insert(_el$54, createComponent(For, {
 											get each() {
 												return group.threads.flatMap((th) => th.workstreams).slice(0, 3);
 											},
@@ -8701,16 +8811,16 @@ function TeamPage(props) {
 												const last = ws.messages[ws.messages.length - 1];
 												const line = last ? `${ws.workstream}: @${last.from} ${last.body.replace(/^\s*\[[a-z]+\]\s*/i, "")}` : ws.workstream;
 												return (() => {
-													var _el$49 = createElement("text");
-													setProp(_el$49, "wrapMode", "none");
-													insert(_el$49, () => `  ${clip(line, half() - 2)}`);
-													effect((_$p) => setProp(_el$49, "fg", props.ui.muted(), _$p));
-													return _el$49;
+													var _el$56 = createElement("text");
+													setProp(_el$56, "wrapMode", "none");
+													insert(_el$56, () => `  ${clip(line, half() - 2)}`);
+													effect((_$p) => setProp(_el$56, "fg", props.ui.muted(), _$p));
+													return _el$56;
 												})();
 											}
 										}), null);
-										effect((_$p) => setProp(_el$48, "fg", props.ui.text(), _$p));
-										return _el$47;
+										effect((_$p) => setProp(_el$55, "fg", props.ui.text(), _$p));
+										return _el$54;
 									})()
 								});
 							}
@@ -8733,27 +8843,27 @@ function TeamPage(props) {
 										return edges().slice(-6);
 									},
 									children: (edge) => (() => {
-										var _el$50 = createElement("box"), _el$51 = createElement("text"), _el$52 = createElement("text");
-										insertNode(_el$50, _el$51);
-										insertNode(_el$50, _el$52);
-										setProp(_el$50, "flexDirection", "row");
-										setProp(_el$50, "height", 1);
-										setProp(_el$51, "wrapMode", "none");
-										setProp(_el$51, "flexGrow", 1);
-										insert(_el$51, () => `${edge.from} ${props.ui.sym("→", "->")} ${edge.target}`);
-										setProp(_el$52, "wrapMode", "none");
-										setProp(_el$52, "flexShrink", 0);
-										insert(_el$52, () => messageTagLabel(edge.tag, props.isPt()));
+										var _el$57 = createElement("box"), _el$58 = createElement("text"), _el$59 = createElement("text");
+										insertNode(_el$57, _el$58);
+										insertNode(_el$57, _el$59);
+										setProp(_el$57, "flexDirection", "row");
+										setProp(_el$57, "height", 1);
+										setProp(_el$58, "wrapMode", "none");
+										setProp(_el$58, "flexGrow", 1);
+										insert(_el$58, () => `${edge.from} ${props.ui.sym("→", "->")} ${edge.target}`);
+										setProp(_el$59, "wrapMode", "none");
+										setProp(_el$59, "flexShrink", 0);
+										insert(_el$59, () => messageTagLabel(edge.tag, props.isPt()));
 										effect((_p$) => {
-											var _v$23 = props.ui.text(), _v$24 = edge.tag === "blocker" || edge.tag === "deadlock" ? props.ui.error() : edge.tag === "done" ? props.ui.success() : props.ui.muted();
-											_v$23 !== _p$.e && (_p$.e = setProp(_el$51, "fg", _v$23, _p$.e));
-											_v$24 !== _p$.t && (_p$.t = setProp(_el$52, "fg", _v$24, _p$.t));
+											var _v$28 = props.ui.text(), _v$29 = edge.tag === "blocker" || edge.tag === "deadlock" ? props.ui.error() : edge.tag === "done" ? props.ui.success() : props.ui.muted();
+											_v$28 !== _p$.e && (_p$.e = setProp(_el$58, "fg", _v$28, _p$.e));
+											_v$29 !== _p$.t && (_p$.t = setProp(_el$59, "fg", _v$29, _p$.t));
 											return _p$;
 										}, {
 											e: void 0,
 											t: void 0
 										});
-										return _el$50;
+										return _el$57;
 									})()
 								});
 							}
@@ -8762,7 +8872,7 @@ function TeamPage(props) {
 				});
 			}
 		}), null);
-		return _el$36;
+		return _el$43;
 	})();
 }
 function StepsPage(props) {
@@ -8771,10 +8881,10 @@ function StepsPage(props) {
 	const deck = () => props.snapshot().flightdeck;
 	const plans = () => props.snapshot().deepwork;
 	return (() => {
-		var _el$53 = createElement("box");
-		setProp(_el$53, "flexDirection", "column");
-		setProp(_el$53, "flexShrink", 0);
-		insert(_el$53, createComponent(Panel, {
+		var _el$60 = createElement("box");
+		setProp(_el$60, "flexDirection", "column");
+		setProp(_el$60, "flexShrink", 0);
+		insert(_el$60, createComponent(Panel, {
 			get ui() {
 				return props.ui;
 			},
@@ -8790,10 +8900,10 @@ function StepsPage(props) {
 						return deck().stepsCorrupt;
 					},
 					get children() {
-						var _el$54 = createElement("text");
-						insert(_el$54, () => props.isPt() ? "O arquivo step-ledger.json está corrompido, então o estado das etapas é desconhecido." : "step-ledger.json is corrupt, so the state of the steps is unknown.");
-						effect((_$p) => setProp(_el$54, "fg", props.ui.error(), _$p));
-						return _el$54;
+						var _el$61 = createElement("text");
+						insert(_el$61, () => props.isPt() ? "O arquivo step-ledger.json está corrompido, então o estado das etapas é desconhecido." : "step-ledger.json is corrupt, so the state of the steps is unknown.");
+						effect((_$p) => setProp(_el$61, "fg", props.ui.error(), _$p));
+						return _el$61;
 					}
 				}), createComponent(Show, {
 					get when() {
@@ -8805,10 +8915,10 @@ function StepsPage(props) {
 								return !deck().stepsCorrupt;
 							},
 							get children() {
-								var _el$61 = createElement("text");
-								insert(_el$61, () => props.isPt() ? "Nenhuma etapa registrada ainda." : "No step recorded yet.");
-								effect((_$p) => setProp(_el$61, "fg", props.ui.muted(), _$p));
-								return _el$61;
+								var _el$68 = createElement("text");
+								insert(_el$68, () => props.isPt() ? "Nenhuma etapa registrada ainda." : "No step recorded yet.");
+								effect((_$p) => setProp(_el$68, "fg", props.ui.muted(), _$p));
+								return _el$68;
 							}
 						});
 					},
@@ -8818,17 +8928,17 @@ function StepsPage(props) {
 								return width();
 							} })),
 							(() => {
-								var _el$55 = createElement("text");
-								setProp(_el$55, "wrapMode", "none");
-								setProp(_el$55, "height", 1);
-								insert(_el$55, () => clip(stepLegend(props), width()));
-								effect((_$p) => setProp(_el$55, "fg", props.ui.muted(), _$p));
-								return _el$55;
+								var _el$62 = createElement("text");
+								setProp(_el$62, "wrapMode", "none");
+								setProp(_el$62, "height", 1);
+								insert(_el$62, () => clip(stepLegend(props), width()));
+								effect((_$p) => setProp(_el$62, "fg", props.ui.muted(), _$p));
+								return _el$62;
 							})(),
 							(() => {
-								var _el$56 = createElement("box");
-								setProp(_el$56, "height", 1);
-								return _el$56;
+								var _el$63 = createElement("box");
+								setProp(_el$63, "height", 1);
+								return _el$63;
 							})(),
 							createComponent(For, {
 								get each() {
@@ -8854,54 +8964,54 @@ function StepsPage(props) {
 										get children() {
 											return [
 												(() => {
-													var _el$62 = createElement("box"), _el$63 = createElement("text"), _el$64 = createElement("text"), _el$66 = createElement("text");
-													insertNode(_el$62, _el$63);
-													insertNode(_el$62, _el$64);
-													insertNode(_el$62, _el$66);
-													setProp(_el$62, "flexDirection", "row");
-													setProp(_el$62, "height", 1);
-													setProp(_el$63, "wrapMode", "none");
-													insert(_el$63, () => `${mark().glyph} `);
-													setProp(_el$64, "wrapMode", "none");
-													setProp(_el$64, "flexGrow", 1);
-													insert(_el$64, () => clip(step.objective || step.stepKey, width() - 3 - stateWidth - agentWidth));
-													insert(_el$62, createComponent(Show, {
+													var _el$69 = createElement("box"), _el$70 = createElement("text"), _el$71 = createElement("text"), _el$73 = createElement("text");
+													insertNode(_el$69, _el$70);
+													insertNode(_el$69, _el$71);
+													insertNode(_el$69, _el$73);
+													setProp(_el$69, "flexDirection", "row");
+													setProp(_el$69, "height", 1);
+													setProp(_el$70, "wrapMode", "none");
+													insert(_el$70, () => `${mark().glyph} `);
+													setProp(_el$71, "wrapMode", "none");
+													setProp(_el$71, "flexGrow", 1);
+													insert(_el$71, () => clip(step.objective || step.stepKey, width() - 3 - stateWidth - agentWidth));
+													insert(_el$69, createComponent(Show, {
 														when: agentWidth > 0,
 														get children() {
-															var _el$65 = createElement("text");
-															setProp(_el$65, "wrapMode", "none");
-															setProp(_el$65, "flexShrink", 0);
-															insert(_el$65, () => pad(clip(step.agent, agentWidth - 1), agentWidth));
-															effect((_$p) => setProp(_el$65, "fg", props.ui.muted(), _$p));
-															return _el$65;
+															var _el$72 = createElement("text");
+															setProp(_el$72, "wrapMode", "none");
+															setProp(_el$72, "flexShrink", 0);
+															insert(_el$72, () => pad(clip(step.agent, agentWidth - 1), agentWidth));
+															effect((_$p) => setProp(_el$72, "fg", props.ui.muted(), _$p));
+															return _el$72;
 														}
-													}), _el$66);
-													setProp(_el$66, "wrapMode", "none");
-													setProp(_el$66, "flexShrink", 0);
-													insert(_el$66, () => pad(state(), stateWidth));
+													}), _el$73);
+													setProp(_el$73, "wrapMode", "none");
+													setProp(_el$73, "flexShrink", 0);
+													insert(_el$73, () => pad(state(), stateWidth));
 													effect((_p$) => {
-														var _v$25 = mark().color, _v$26 = step.state === "done" || step.state === "pending" ? props.ui.muted() : props.ui.text(), _v$27 = mark().color;
-														_v$25 !== _p$.e && (_p$.e = setProp(_el$63, "fg", _v$25, _p$.e));
-														_v$26 !== _p$.t && (_p$.t = setProp(_el$64, "fg", _v$26, _p$.t));
-														_v$27 !== _p$.a && (_p$.a = setProp(_el$66, "fg", _v$27, _p$.a));
+														var _v$30 = mark().color, _v$31 = step.state === "done" || step.state === "pending" ? props.ui.muted() : props.ui.text(), _v$32 = mark().color;
+														_v$30 !== _p$.e && (_p$.e = setProp(_el$70, "fg", _v$30, _p$.e));
+														_v$31 !== _p$.t && (_p$.t = setProp(_el$71, "fg", _v$31, _p$.t));
+														_v$32 !== _p$.a && (_p$.a = setProp(_el$73, "fg", _v$32, _p$.a));
 														return _p$;
 													}, {
 														e: void 0,
 														t: void 0,
 														a: void 0
 													});
-													return _el$62;
+													return _el$69;
 												})(),
 												createComponent(Show, {
 													get when() {
 														return memo(() => !!step.blockReason)() && step.state !== "done";
 													},
 													get children() {
-														var _el$67 = createElement("text");
-														setProp(_el$67, "wrapMode", "none");
-														insert(_el$67, () => `  ${clip(reasonText(step.blockReason ?? "", props.isPt()), width() - 2)}`);
-														effect((_$p) => setProp(_el$67, "fg", props.ui.muted(), _$p));
-														return _el$67;
+														var _el$74 = createElement("text");
+														setProp(_el$74, "wrapMode", "none");
+														insert(_el$74, () => `  ${clip(reasonText(step.blockReason ?? "", props.isPt()), width() - 2)}`);
+														effect((_$p) => setProp(_el$74, "fg", props.ui.muted(), _$p));
+														return _el$74;
 													}
 												}),
 												createComponent(Show, {
@@ -8909,10 +9019,10 @@ function StepsPage(props) {
 														return memo(() => !!selected())() && props.showDetail();
 													},
 													get children() {
-														var _el$68 = createElement("text");
-														insert(_el$68, () => stepDetailText(step, props.isPt()));
-														effect((_$p) => setProp(_el$68, "fg", props.ui.muted(), _$p));
-														return _el$68;
+														var _el$75 = createElement("text");
+														insert(_el$75, () => stepDetailText(step, props.isPt()));
+														effect((_$p) => setProp(_el$75, "fg", props.ui.muted(), _$p));
+														return _el$75;
 													}
 												})
 											];
@@ -8925,13 +9035,13 @@ function StepsPage(props) {
 									return deck().steps.length > 60;
 								},
 								get children() {
-									var _el$57 = createElement("text");
-									insert(_el$57, (() => {
+									var _el$64 = createElement("text");
+									insert(_el$64, (() => {
 										var _c$6 = memo(() => !!props.isPt());
 										return () => _c$6() ? `mais ${deck().steps.length - 60} não exibidas` : `${deck().steps.length - 60} more not shown`;
 									})());
-									effect((_$p) => setProp(_el$57, "fg", props.ui.muted(), _$p));
-									return _el$57;
+									effect((_$p) => setProp(_el$64, "fg", props.ui.muted(), _$p));
+									return _el$64;
 								}
 							})
 						];
@@ -8939,7 +9049,7 @@ function StepsPage(props) {
 				})];
 			}
 		}), null);
-		insert(_el$53, createComponent(Show, {
+		insert(_el$60, createComponent(Show, {
 			get when() {
 				return (plans()?.totalPlans ?? 0) > 0 || (plans()?.corruptCount ?? 0) > 0;
 			},
@@ -8965,10 +9075,10 @@ function StepsPage(props) {
 									return (plans()?.totalPlans ?? 0) === 0;
 								},
 								get children() {
-									var _el$58 = createElement("text");
-									insert(_el$58, () => props.isPt() ? "Não consegui ler os planos." : "The plans could not be read.");
-									effect((_$p) => setProp(_el$58, "fg", props.ui.error(), _$p));
-									return _el$58;
+									var _el$65 = createElement("text");
+									insert(_el$65, () => props.isPt() ? "Não consegui ler os planos." : "The plans could not be read.");
+									effect((_$p) => setProp(_el$65, "fg", props.ui.error(), _$p));
+									return _el$65;
 								}
 							}),
 							createComponent(For, {
@@ -8992,35 +9102,35 @@ function StepsPage(props) {
 										onClick: () => props.togglePlan(plan.slug),
 										get children() {
 											return [(() => {
-												var _el$69 = createElement("box"), _el$70 = createElement("text"), _el$71 = createElement("text"), _el$72 = createElement("text");
-												insertNode(_el$69, _el$70);
-												insertNode(_el$69, _el$71);
-												insertNode(_el$69, _el$72);
-												setProp(_el$69, "flexDirection", "row");
-												setProp(_el$69, "height", 1);
-												setProp(_el$70, "wrapMode", "none");
-												insert(_el$70, (() => {
+												var _el$76 = createElement("box"), _el$77 = createElement("text"), _el$78 = createElement("text"), _el$79 = createElement("text");
+												insertNode(_el$76, _el$77);
+												insertNode(_el$76, _el$78);
+												insertNode(_el$76, _el$79);
+												setProp(_el$76, "flexDirection", "row");
+												setProp(_el$76, "height", 1);
+												setProp(_el$77, "wrapMode", "none");
+												insert(_el$77, (() => {
 													var _c$8 = memo(() => !!open());
 													return () => _c$8() ? props.ui.sym("▾ ", "v ") : props.ui.sym("▸ ", "> ");
 												})());
-												setProp(_el$71, "wrapMode", "none");
-												setProp(_el$71, "flexGrow", 1);
-												insert(_el$71, () => clip(plan.title || plan.slug, width() - cellWidth(tail()) - 4));
-												setProp(_el$72, "wrapMode", "none");
-												setProp(_el$72, "flexShrink", 0);
-												insert(_el$72, tail);
+												setProp(_el$78, "wrapMode", "none");
+												setProp(_el$78, "flexGrow", 1);
+												insert(_el$78, () => clip(plan.title || plan.slug, width() - cellWidth(tail()) - 4));
+												setProp(_el$79, "wrapMode", "none");
+												setProp(_el$79, "flexShrink", 0);
+												insert(_el$79, tail);
 												effect((_p$) => {
-													var _v$28 = props.ui.muted(), _v$29 = props.ui.text(), _v$30 = plan.state === "corrupt" ? props.ui.error() : plan.pendingDecisionCount > 0 ? props.ui.warning() : props.ui.muted();
-													_v$28 !== _p$.e && (_p$.e = setProp(_el$70, "fg", _v$28, _p$.e));
-													_v$29 !== _p$.t && (_p$.t = setProp(_el$71, "fg", _v$29, _p$.t));
-													_v$30 !== _p$.a && (_p$.a = setProp(_el$72, "fg", _v$30, _p$.a));
+													var _v$33 = props.ui.muted(), _v$34 = props.ui.text(), _v$35 = plan.state === "corrupt" ? props.ui.error() : plan.pendingDecisionCount > 0 ? props.ui.warning() : props.ui.muted();
+													_v$33 !== _p$.e && (_p$.e = setProp(_el$77, "fg", _v$33, _p$.e));
+													_v$34 !== _p$.t && (_p$.t = setProp(_el$78, "fg", _v$34, _p$.t));
+													_v$35 !== _p$.a && (_p$.a = setProp(_el$79, "fg", _v$35, _p$.a));
 													return _p$;
 												}, {
 													e: void 0,
 													t: void 0,
 													a: void 0
 												});
-												return _el$69;
+												return _el$76;
 											})(), createComponent(Show, {
 												get when() {
 													return open();
@@ -9032,10 +9142,10 @@ function StepsPage(props) {
 																return plan.error;
 															},
 															get children() {
-																var _el$73 = createElement("text");
-																insert(_el$73, () => `  ${clip(plan.error ?? "", width() - 2)}`);
-																effect((_$p) => setProp(_el$73, "fg", props.ui.error(), _$p));
-																return _el$73;
+																var _el$80 = createElement("text");
+																insert(_el$80, () => `  ${clip(plan.error ?? "", width() - 2)}`);
+																effect((_$p) => setProp(_el$80, "fg", props.ui.error(), _$p));
+																return _el$80;
 															}
 														}),
 														createComponent(For, {
@@ -9045,25 +9155,25 @@ function StepsPage(props) {
 															children: (task) => {
 																const mark = stepGlyph(props.ui, task.state === "failed" ? "blocked" : task.state);
 																return (() => {
-																	var _el$76 = createElement("box"), _el$77 = createElement("text"), _el$78 = createElement("text");
-																	insertNode(_el$76, _el$77);
-																	insertNode(_el$76, _el$78);
-																	setProp(_el$76, "flexDirection", "row");
-																	setProp(_el$76, "height", 1);
-																	setProp(_el$77, "wrapMode", "none");
-																	insert(_el$77, () => `  ${mark.glyph} `);
-																	setProp(_el$78, "wrapMode", "none");
-																	insert(_el$78, () => clip(task.title || task.id, width() - 4));
+																	var _el$83 = createElement("box"), _el$84 = createElement("text"), _el$85 = createElement("text");
+																	insertNode(_el$83, _el$84);
+																	insertNode(_el$83, _el$85);
+																	setProp(_el$83, "flexDirection", "row");
+																	setProp(_el$83, "height", 1);
+																	setProp(_el$84, "wrapMode", "none");
+																	insert(_el$84, () => `  ${mark.glyph} `);
+																	setProp(_el$85, "wrapMode", "none");
+																	insert(_el$85, () => clip(task.title || task.id, width() - 4));
 																	effect((_p$) => {
-																		var _v$31 = mark.color, _v$32 = props.ui.muted();
-																		_v$31 !== _p$.e && (_p$.e = setProp(_el$77, "fg", _v$31, _p$.e));
-																		_v$32 !== _p$.t && (_p$.t = setProp(_el$78, "fg", _v$32, _p$.t));
+																		var _v$36 = mark.color, _v$37 = props.ui.muted();
+																		_v$36 !== _p$.e && (_p$.e = setProp(_el$84, "fg", _v$36, _p$.e));
+																		_v$37 !== _p$.t && (_p$.t = setProp(_el$85, "fg", _v$37, _p$.t));
 																		return _p$;
 																	}, {
 																		e: void 0,
 																		t: void 0
 																	});
-																	return _el$76;
+																	return _el$83;
 																})();
 															}
 														}),
@@ -9072,13 +9182,13 @@ function StepsPage(props) {
 																return plan.tasksTotal > 8;
 															},
 															get children() {
-																var _el$74 = createElement("text");
-																insert(_el$74, (() => {
+																var _el$81 = createElement("text");
+																insert(_el$81, (() => {
 																	var _c$9 = memo(() => !!props.isPt());
 																	return () => _c$9() ? `    mais ${plan.tasksTotal - 8} tarefas` : `    ${plan.tasksTotal - 8} more tasks`;
 																})());
-																effect((_$p) => setProp(_el$74, "fg", props.ui.muted(), _$p));
-																return _el$74;
+																effect((_$p) => setProp(_el$81, "fg", props.ui.muted(), _$p));
+																return _el$81;
 															}
 														}),
 														createComponent(For, {
@@ -9086,11 +9196,11 @@ function StepsPage(props) {
 																return plan.pendingDecisions.slice(0, 5);
 															},
 															children: (decision) => (() => {
-																var _el$79 = createElement("text");
-																setProp(_el$79, "wrapMode", "none");
-																insert(_el$79, () => `  ${clip(`${props.isPt() ? "A decidir" : "To decide"}: ${decision.question}`, width() - 2)}`);
-																effect((_$p) => setProp(_el$79, "fg", props.ui.warning(), _$p));
-																return _el$79;
+																var _el$86 = createElement("text");
+																setProp(_el$86, "wrapMode", "none");
+																insert(_el$86, () => `  ${clip(`${props.isPt() ? "A decidir" : "To decide"}: ${decision.question}`, width() - 2)}`);
+																effect((_$p) => setProp(_el$86, "fg", props.ui.warning(), _$p));
+																return _el$86;
 															})()
 														}),
 														createComponent(Show, {
@@ -9098,13 +9208,13 @@ function StepsPage(props) {
 																return plan.pendingDecisionCount > 5;
 															},
 															get children() {
-																var _el$75 = createElement("text");
-																insert(_el$75, (() => {
+																var _el$82 = createElement("text");
+																insert(_el$82, (() => {
 																	var _c$0 = memo(() => !!props.isPt());
 																	return () => _c$0() ? `    mais ${plan.pendingDecisionCount - 5} decisões` : `    ${plan.pendingDecisionCount - 5} more decisions`;
 																})());
-																effect((_$p) => setProp(_el$75, "fg", props.ui.muted(), _$p));
-																return _el$75;
+																effect((_$p) => setProp(_el$82, "fg", props.ui.muted(), _$p));
+																return _el$82;
 															}
 														}),
 														createComponent(For, {
@@ -9112,11 +9222,11 @@ function StepsPage(props) {
 																return plan.journalTail.slice(-3);
 															},
 															children: (ev) => (() => {
-																var _el$80 = createElement("text");
-																setProp(_el$80, "wrapMode", "none");
-																insert(_el$80, () => `  ${clip(`${ev.type}${ev.taskId ? ` ${ev.taskId}` : ""} ${ev.timestamp}`, width() - 2)}`);
-																effect((_$p) => setProp(_el$80, "fg", props.ui.faint(), _$p));
-																return _el$80;
+																var _el$87 = createElement("text");
+																setProp(_el$87, "wrapMode", "none");
+																insert(_el$87, () => `  ${clip(`${ev.type}${ev.taskId ? ` ${ev.taskId}` : ""} ${ev.timestamp}`, width() - 2)}`);
+																effect((_$p) => setProp(_el$87, "fg", props.ui.faint(), _$p));
+																return _el$87;
 															})()
 														})
 													];
@@ -9131,13 +9241,13 @@ function StepsPage(props) {
 									return (plans()?.overflowCount ?? 0) > 0;
 								},
 								get children() {
-									var _el$59 = createElement("text");
-									insert(_el$59, (() => {
+									var _el$66 = createElement("text");
+									insert(_el$66, (() => {
 										var _c$7 = memo(() => !!props.isPt());
 										return () => _c$7() ? `mais ${plans()?.overflowCount} planos` : `${plans()?.overflowCount} more plans`;
 									})());
-									effect((_$p) => setProp(_el$59, "fg", props.ui.muted(), _$p));
-									return _el$59;
+									effect((_$p) => setProp(_el$66, "fg", props.ui.muted(), _$p));
+									return _el$66;
 								}
 							})
 						];
@@ -9145,7 +9255,7 @@ function StepsPage(props) {
 				});
 			}
 		}), null);
-		insert(_el$53, createComponent(Panel, {
+		insert(_el$60, createComponent(Panel, {
 			get ui() {
 				return props.ui;
 			},
@@ -9160,10 +9270,10 @@ function StepsPage(props) {
 			},
 			get children() {
 				return [(() => {
-					var _el$60 = createElement("text");
-					insert(_el$60, () => props.diagnosticsSummary());
-					effect((_$p) => setProp(_el$60, "fg", props.ui.muted(), _$p));
-					return _el$60;
+					var _el$67 = createElement("text");
+					insert(_el$67, () => props.diagnosticsSummary());
+					effect((_$p) => setProp(_el$67, "fg", props.ui.muted(), _$p));
+					return _el$67;
 				})(), createComponent(Show, {
 					get when() {
 						return props.diagnosticsOpen();
@@ -9174,8 +9284,272 @@ function StepsPage(props) {
 				})];
 			}
 		}), null);
-		return _el$53;
+		return _el$60;
 	})();
+}
+// src/provider-limits.ts
+/**
+* provider-limits.ts — how much of each provider's limit is used, ready to draw.
+*
+* The numbers come from Pantheon's own server half (`pantheon.bridge`, method `providerUsage`),
+* which holds the logins, asks each provider and reuses the answers. No login, header or
+* provider address reaches this side. Without that server half there is nothing to draw.
+*/
+const KINDS = {
+	"5h": ["5 hours", "5 horas"],
+	day: ["Day", "Dia"],
+	week: ["Week", "Semana"],
+	month: ["Month", "Mês"],
+	period: ["Plan", "Plano"]
+};
+const MINUTE = 6e4;
+/** From here on the row changes color. */
+const NEAR_LIMIT = 80;
+/** A turn that ends sooner than this after the last answer does not ask again. */
+const ASK_GAP_MS = 2e4;
+/** After several calls without an answer, wait longer. */
+const QUIET_GAP_MS = 10 * MINUTE;
+/** A provider was still answering, or Pantheon's server half is still starting. */
+const AGAIN_MS = 2500;
+const MAX_TRIES = 5;
+/** An older reading shows the time it was taken. */
+const STALE_MS = 15 * MINUTE;
+/** Rows in the sidebar besides the provider of the model in use. */
+const MAX_OTHERS = 5;
+/** `45min`, `2h10`, `35h`, `3d`: never more than five cells. */
+function formatTimeLeft(ms) {
+	const minutes = Math.max(1, Math.ceil(ms / MINUTE));
+	if (minutes < 60) return `${minutes}min`;
+	const hours = Math.floor(minutes / 60);
+	if (hours >= 48) return `${Math.round(hours / 24)}d`;
+	const rest = minutes % 60;
+	return hours >= 24 || rest === 0 ? `${hours}h` : `${hours}h${String(rest).padStart(2, "0")}`;
+}
+/** Read before the window turned over, and not read again yet: the number is no longer true. */
+const turnedOver = (window, readAt, now) => window.resetsAt !== null && window.resetsAt > readAt && window.resetsAt <= now;
+function windowRow(window, label, readAt, now, isPt) {
+	if (turnedOver(window, readAt, now)) return {
+		label,
+		percent: "—",
+		end: isPt ? "zerou" : "reset",
+		level: "normal"
+	};
+	const out = window.limited || window.percent >= 100;
+	return {
+		label,
+		percent: `${out ? 100 : Math.min(99, Math.round(window.percent))}%`,
+		end: window.resetsAt === null || window.resetsAt <= now ? "" : formatTimeLeft(window.resetsAt - now),
+		level: out ? "out" : window.percent >= NEAR_LIMIT ? "near" : "normal"
+	};
+}
+function moneyText(money, isPt) {
+	const [left, spent] = isPt ? ["saldo", "gasto"] : ["balance", "spent"];
+	const sign = money.currency === "CNY" ? "¥" : "$";
+	return `${money.meaning === "left" ? left : spent} ${sign}${money.amount.toFixed(2)}`;
+}
+/** `read at 10:42` once a reading is old, otherwise empty. */
+function staleNote(readAt, now, isPt) {
+	if (readAt === null || now - readAt < STALE_MS) return "";
+	const at = new Date(readAt);
+	const two = (value) => String(value).padStart(2, "0");
+	return `${isPt ? "lido às" : "read at"} ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+function allRows(provider, now, isPt) {
+	const rows = provider.windows.map((window) => windowRow(window, KINDS[window.kind][isPt ? 1 : 0], provider.readAt ?? now, now, isPt));
+	return provider.money === null ? rows : [...rows, {
+		label: "",
+		percent: "",
+		end: moneyText(provider.money, isPt),
+		level: "normal"
+	}];
+}
+/** The fullest window decides; without one, the balance. */
+function oneRow(provider, now, isPt) {
+	const fullest = [...provider.windows].sort((a, b) => Number(b.limited) - Number(a.limited) || b.percent - a.percent)[0];
+	return fullest !== void 0 ? windowRow(fullest, provider.label, provider.readAt ?? now, now, isPt) : {
+		label: provider.label,
+		percent: "",
+		end: provider.money === null ? "" : moneyText(provider.money, isPt),
+		level: "normal"
+	};
+}
+/**
+* The sidebar: one provider in full, or the provider of the model in use in full and one line
+* for each other. A provider that gives no numbers is left to the cockpit.
+*/
+function sidebarLimits(providers, modelProvider, now, isPt) {
+	const known = providers.filter((p) => p.windows.length > 0 || p.money !== null);
+	const [first] = known;
+	if (first === void 0) return null;
+	const noteOf = (shown) => staleNote(Math.min(...shown.map((p) => p.readAt ?? now)), now, isPt);
+	if (known.length === 1) return {
+		title: first.label,
+		rows: allRows(first, now, isPt),
+		more: "",
+		note: noteOf(known)
+	};
+	const current = known.find((p) => modelProvider !== null && p.modelProviders.includes(modelProvider));
+	const rows = [];
+	if (current !== void 0 && allRows(current, now, isPt).length > 1) {
+		rows.push({
+			label: current.label,
+			percent: "",
+			end: "",
+			level: "normal"
+		});
+		for (const row of allRows(current, now, isPt)) rows.push({
+			...row,
+			label: `  ${row.label}`
+		});
+	} else if (current !== void 0) rows.push(oneRow(current, now, isPt));
+	const rank = {
+		out: 0,
+		near: 1,
+		normal: 2,
+		quiet: 2
+	};
+	const others = known.filter((p) => p !== current).map((provider) => ({
+		provider,
+		row: oneRow(provider, now, isPt)
+	})).sort((a, b) => rank[a.row.level] - rank[b.row.level]);
+	const hidden = others.length - MAX_OTHERS;
+	return {
+		title: isPt ? "Limites" : "Limits",
+		rows: [...rows, ...others.slice(0, MAX_OTHERS).map((entry) => entry.row)],
+		more: hidden > 0 ? isPt ? `mais ${hidden}` : `${hidden} more` : "",
+		note: noteOf([...current === void 0 ? [] : [current], ...others.slice(0, MAX_OTHERS).map((entry) => entry.provider)])
+	};
+}
+/** The cockpit: every provider with a login, also the ones that gave no numbers. */
+function cockpitLimits(providers, now, isPt) {
+	return providers.map((provider) => {
+		if (provider.state !== "ok") {
+			const end = provider.state === "sign-in" ? isPt ? "entre de novo com /connect" : "sign in again with /connect" : isPt ? "sem resposta agora" : "no answer right now";
+			return {
+				name: provider.label,
+				note: end,
+				rows: []
+			};
+		}
+		const rows = allRows(provider, now, isPt).map((row) => {
+			if (row.percent === "" || row.percent === "—" || row.end === "") return row;
+			const word = row.level === "out" ? ["back in", "volta em"] : ["resets in", "zera em"];
+			return {
+				...row,
+				end: `${word[isPt ? 1 : 0]} ${row.end}`
+			};
+		});
+		const [only] = rows;
+		if (rows.length === 1 && only?.percent === "") return {
+			name: provider.label,
+			note: only.end,
+			rows: []
+		};
+		return {
+			name: provider.label,
+			note: staleNote(provider.readAt, now, isPt),
+			rows
+		};
+	});
+}
+const BRIDGE = {
+	id: "pantheon.bridge",
+	methods: { providerUsage: {
+		input: { type: "object" },
+		output: { type: "object" }
+	} },
+	events: {}
+};
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+/** One reading shared by every screen. A failure keeps the last good one. */
+function createLimitsReader(call, options = {}) {
+	const clock = options.clock ?? Date.now;
+	const [providers, setProviders] = createSignal([]);
+	let asking = null;
+	let nextAt = 0;
+	const read = async () => {
+		for (let tries = 1; tries <= MAX_TRIES; tries++) {
+			const answer = await call().catch(() => null);
+			if (Array.isArray(answer?.json?.providers)) {
+				setProviders(answer.json.providers);
+				nextAt = clock() + ASK_GAP_MS;
+				if (answer.json.pending !== true) return;
+			} else nextAt = clock() + QUIET_GAP_MS;
+			if (tries < MAX_TRIES) await wait(options.againMs ?? AGAIN_MS);
+		}
+	};
+	return {
+		providers,
+		refresh: () => {
+			if (asking !== null) return asking;
+			if (clock() < nextAt) return Promise.resolve();
+			asking = read().finally(() => {
+				asking = null;
+			});
+			return asking;
+		}
+	};
+}
+const readers = /* @__PURE__ */ new WeakMap();
+function readerOf(context, directory) {
+	if (typeof context?.client?.rpc !== "function") return null;
+	const known = readers.get(context.client);
+	if (known) return known;
+	const reader = createLimitsReader(async () => context.client.rpc(BRIDGE).providerUsage({}, { location: { directory: directory() } }));
+	readers.set(context.client, reader);
+	return reader;
+}
+/** Whether `@slkiser/opencode-quota` is loaded: it draws the same numbers in the same sidebar. */
+async function hasQuotaPlugin(context, directory) {
+	try {
+		const answer = await context.client.plugin.list({ location: { directory } });
+		const plugins = Array.isArray(answer) ? answer : answer?.data;
+		return Array.isArray(plugins) && plugins.some((plugin) => plugin?.state?.status !== "failed" && `${plugin?.id} ${plugin?.source?.target}`.includes("opencode-quota"));
+	} catch {
+		return false;
+	}
+}
+/** A turn ended, or a login was added, renewed or removed. */
+const ASK_AFTER = [
+	"session.execution.succeeded",
+	"session.execution.failed",
+	"credential.updated"
+];
+/**
+* The reading for one mounted screen: on opening, after a turn, and when a window turns over.
+* While `enabled` is false nothing is asked, so no provider hears from Pantheon.
+*/
+function useProviderLimits(context, directory, enabled) {
+	const reader = readerOf(context, directory);
+	const [now, setNow] = createSignal(Date.now());
+	if (reader === null) return {
+		providers: () => [],
+		now
+	};
+	const providers = () => enabled() ? reader.providers() : [];
+	const refresh = () => {
+		if (enabled()) reader.refresh().then(() => setNow(Date.now()));
+	};
+	createEffect(refresh);
+	onMount(() => {
+		for (const type of ASK_AFTER) try {
+			const stop = context.data?.on?.(type, refresh);
+			if (typeof stop === "function") onCleanup(stop);
+		} catch {}
+	});
+	createEffect(() => {
+		if (providers().length === 0) return;
+		const timer = setInterval(() => {
+			const at = Date.now();
+			setNow(at);
+			if (reader.providers().some((p) => p.windows.some((window) => turnedOver(window, p.readAt ?? at, at)))) refresh();
+		}, MINUTE);
+		onCleanup(() => clearInterval(timer));
+	});
+	return {
+		providers,
+		now
+	};
 }
 // src/cockpit.tsx
 const ROUTE_NAME$1 = "pantheon.cockpit";
@@ -9242,6 +9616,8 @@ function formatCockpitHeader(sessionTitle, modelName, width) {
 function CockpitView(props) {
 	const lang = () => resolveLanguage(tuiPrefs().layout?.language);
 	const isPt = () => lang() === "pt-BR";
+	const reading = useProviderLimits(props.context, () => props.workspaceDir, () => tuiPrefs().sidebar.blocks.limits);
+	const limits = () => cockpitLimits(reading.providers(), reading.now(), isPt());
 	const [tab, setTab] = createSignal(pendingInitialTab);
 	pendingInitialTab = "overview";
 	const [selection, setSelection] = createSignal({ index: 0 });
@@ -9691,7 +10067,10 @@ function CockpitView(props) {
 				return tab() === "overview";
 			},
 			get children() {
-				return createComponent(OverviewPage, mergeProps(page, { openArtifact: (id) => cockpitProviders.openArtifacts?.(id || void 0) }));
+				return createComponent(OverviewPage, mergeProps(page, {
+					limits,
+					openArtifact: (id) => cockpitProviders.openArtifacts?.(id || void 0)
+				}));
 			}
 		}), null);
 		insert(_el$0, createComponent(Show, {
@@ -15202,6 +15581,8 @@ async function openPantheonSettings(context, options = {}) {
 const WIDTH = 28;
 const MAX_WORKERS = 4;
 const MAX_TASKS = 5;
+const PERCENT_WIDTH = 5;
+const END_WIDTH = 6;
 function Link(props) {
 	return (() => {
 		var _el$ = createElement("box");
@@ -15251,6 +15632,52 @@ function Line(props) {
 		return _el$2;
 	})();
 }
+/** Three columns: the name, the share used and the time left. */
+function LimitLine(props) {
+	const end = () => props.end.padStart(END_WIDTH);
+	const percent = () => props.percent ? props.percent.padStart(PERCENT_WIDTH) : "";
+	const room = () => WIDTH - cellWidth(end()) - cellWidth(percent()) - 1;
+	return (() => {
+		var _el$5 = createElement("box"), _el$6 = createElement("text"), _el$8 = createElement("text");
+		insertNode(_el$5, _el$6);
+		insertNode(_el$5, _el$8);
+		setProp(_el$5, "flexDirection", "row");
+		setProp(_el$5, "height", 1);
+		setProp(_el$5, "width", WIDTH);
+		setProp(_el$6, "wrapMode", "none");
+		insert(_el$6, () => clipText(props.label, room(), props.ui.noColor()));
+		insert(_el$5, createComponent(Show, {
+			get when() {
+				return percent();
+			},
+			get children() {
+				var _el$7 = createElement("text");
+				setProp(_el$7, "wrapMode", "none");
+				setProp(_el$7, "flexShrink", 0);
+				insert(_el$7, percent);
+				effect((_$p) => setProp(_el$7, "fg", props.color ?? props.ui.muted(), _$p));
+				return _el$7;
+			}
+		}), _el$8);
+		setProp(_el$8, "wrapMode", "none");
+		setProp(_el$8, "flexShrink", 0);
+		insert(_el$8, () => ` ${end()}`);
+		effect((_p$) => {
+			var _v$3 = props.bold ? props.ui.text() : props.ui.muted(), _v$4 = props.bold ? 1 : 0, _v$5 = room(), _v$6 = props.percent ? props.ui.muted() : props.color ?? props.ui.muted();
+			_v$3 !== _p$.e && (_p$.e = setProp(_el$6, "fg", _v$3, _p$.e));
+			_v$4 !== _p$.t && (_p$.t = setProp(_el$6, "attributes", _v$4, _p$.t));
+			_v$5 !== _p$.a && (_p$.a = setProp(_el$6, "width", _v$5, _p$.a));
+			_v$6 !== _p$.o && (_p$.o = setProp(_el$8, "fg", _v$6, _p$.o));
+			return _p$;
+		}, {
+			e: void 0,
+			t: void 0,
+			a: void 0,
+			o: void 0
+		});
+		return _el$5;
+	})();
+}
 function SidebarView(props) {
 	const { ui } = props;
 	const open = () => ui.sym("›", ">");
@@ -15279,34 +15706,34 @@ function SidebarView(props) {
 	const bar = (percent, color) => {
 		const filled = Math.max(percent > 0 ? 1 : 0, Math.min(WIDTH, Math.round(percent / 100 * WIDTH)));
 		return (() => {
-			var _el$5 = createElement("box"), _el$6 = createElement("text");
-			insertNode(_el$5, _el$6);
-			setProp(_el$5, "flexDirection", "row");
-			setProp(_el$5, "height", 1);
-			setProp(_el$6, "fg", color);
-			setProp(_el$6, "wrapMode", "none");
-			insert(_el$6, () => ui.sym("━", "#").repeat(filled));
-			insert(_el$5, createComponent(Show, {
+			var _el$9 = createElement("box"), _el$0 = createElement("text");
+			insertNode(_el$9, _el$0);
+			setProp(_el$9, "flexDirection", "row");
+			setProp(_el$9, "height", 1);
+			setProp(_el$0, "fg", color);
+			setProp(_el$0, "wrapMode", "none");
+			insert(_el$0, () => ui.sym("━", "#").repeat(filled));
+			insert(_el$9, createComponent(Show, {
 				when: filled < WIDTH,
 				get children() {
-					var _el$7 = createElement("text");
-					setProp(_el$7, "wrapMode", "none");
-					insert(_el$7, () => ui.sym("─", ".").repeat(WIDTH - filled));
-					effect((_$p) => setProp(_el$7, "fg", ui.faint(), _$p));
-					return _el$7;
+					var _el$1 = createElement("text");
+					setProp(_el$1, "wrapMode", "none");
+					insert(_el$1, () => ui.sym("─", ".").repeat(WIDTH - filled));
+					effect((_$p) => setProp(_el$1, "fg", ui.faint(), _$p));
+					return _el$1;
 				}
 			}), null);
-			return _el$5;
+			return _el$9;
 		})();
 	};
 	const contextColor = (percent) => percent >= 85 ? ui.error() : percent >= 60 ? ui.warning() : ui.accent();
 	return (() => {
-		var _el$8 = createElement("box");
-		setProp(_el$8, "flexDirection", "column");
-		setProp(_el$8, "width", "100%");
-		setProp(_el$8, "paddingLeft", 1);
-		setProp(_el$8, "paddingRight", 1);
-		insert(_el$8, createComponent(Show, {
+		var _el$10 = createElement("box");
+		setProp(_el$10, "flexDirection", "column");
+		setProp(_el$10, "width", "100%");
+		setProp(_el$10, "paddingLeft", 1);
+		setProp(_el$10, "paddingRight", 1);
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.version();
 			},
@@ -15329,7 +15756,7 @@ function SidebarView(props) {
 				}
 			})
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.preset();
 			},
@@ -15340,7 +15767,7 @@ function SidebarView(props) {
 				}
 			})
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.update();
 			},
@@ -15361,7 +15788,7 @@ function SidebarView(props) {
 				}
 			})
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.placeholder();
 			},
@@ -15372,15 +15799,15 @@ function SidebarView(props) {
 				}
 			})
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.context();
 			},
 			children: (context) => (() => {
-				var _el$13 = createElement("box");
-				setProp(_el$13, "flexDirection", "column");
-				setProp(_el$13, "marginTop", 1);
-				insert(_el$13, createComponent(Line, {
+				var _el$17 = createElement("box");
+				setProp(_el$17, "flexDirection", "column");
+				setProp(_el$17, "marginTop", 1);
+				insert(_el$17, createComponent(Line, {
 					ui,
 					get left() {
 						return props.isPt() ? "Contexto" : "Context";
@@ -15396,7 +15823,7 @@ function SidebarView(props) {
 						return memo(() => context().percent === null)() ? void 0 : contextColor(context().percent ?? 0);
 					}
 				}), null);
-				insert(_el$13, createComponent(Show, {
+				insert(_el$17, createComponent(Show, {
 					get when() {
 						return memo(() => !!context().showBar)() && context().percent !== null;
 					},
@@ -15404,7 +15831,7 @@ function SidebarView(props) {
 						return bar(context().percent ?? 0, contextColor(context().percent ?? 0));
 					}
 				}), null);
-				insert(_el$13, createComponent(Show, {
+				insert(_el$17, createComponent(Show, {
 					get when() {
 						return context().tokens;
 					},
@@ -15430,7 +15857,7 @@ function SidebarView(props) {
 						});
 					}
 				}), null);
-				insert(_el$13, createComponent(For, {
+				insert(_el$17, createComponent(For, {
 					get each() {
 						return context().facts;
 					},
@@ -15447,18 +15874,83 @@ function SidebarView(props) {
 						}
 					})
 				}), null);
-				return _el$13;
+				return _el$17;
 			})()
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
+			get when() {
+				return props.limits();
+			},
+			children: (limits) => createComponent(Link, {
+				get onClick() {
+					return props.actions.cockpit;
+				},
+				get children() {
+					var _el$18 = createElement("box");
+					setProp(_el$18, "flexDirection", "column");
+					setProp(_el$18, "marginTop", 1);
+					insert(_el$18, createComponent(LimitLine, {
+						ui,
+						get label() {
+							return `${limits().title} ${open()}`;
+						},
+						bold: true,
+						get percent() {
+							return props.isPt() ? "usado" : "used";
+						},
+						get end() {
+							return props.isPt() ? "zera" : "resets";
+						}
+					}), null);
+					insert(_el$18, createComponent(For, {
+						get each() {
+							return limits().rows;
+						},
+						children: (row) => createComponent(LimitLine, {
+							ui,
+							get label() {
+								return row.label;
+							},
+							get percent() {
+								return row.percent;
+							},
+							get end() {
+								return row.end;
+							},
+							get color() {
+								return limitColor(ui, row.level);
+							}
+						})
+					}), null);
+					insert(_el$18, createComponent(Show, {
+						get when() {
+							return limits().more || limits().note;
+						},
+						get children() {
+							return createComponent(Line, {
+								ui,
+								get left() {
+									return limits().more;
+								},
+								get right() {
+									return limits().note;
+								}
+							});
+						}
+					}), null);
+					return _el$18;
+				}
+			})
+		}), null);
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.workers().length > 0 || props.jobs() > 0;
 			},
 			get children() {
-				var _el$9 = createElement("box");
-				setProp(_el$9, "flexDirection", "column");
-				setProp(_el$9, "marginTop", 1);
-				insert(_el$9, createComponent(Link, {
+				var _el$11 = createElement("box");
+				setProp(_el$11, "flexDirection", "column");
+				setProp(_el$11, "marginTop", 1);
+				insert(_el$11, createComponent(Link, {
 					get onClick() {
 						return props.actions.team;
 					},
@@ -15478,7 +15970,7 @@ function SidebarView(props) {
 						});
 					}
 				}), null);
-				insert(_el$9, createComponent(For, {
+				insert(_el$11, createComponent(For, {
 					get each() {
 						return live().slice(0, MAX_WORKERS);
 					},
@@ -15491,41 +15983,41 @@ function SidebarView(props) {
 						return createComponent(Link, {
 							onClick: () => props.actions.session(worker.id),
 							get children() {
-								var _el$14 = createElement("box"), _el$15 = createElement("text"), _el$16 = createElement("text"), _el$17 = createElement("text");
-								insertNode(_el$14, _el$15);
-								insertNode(_el$14, _el$16);
-								insertNode(_el$14, _el$17);
-								setProp(_el$14, "flexDirection", "row");
-								setProp(_el$14, "height", 1);
-								setProp(_el$14, "width", WIDTH);
-								setProp(_el$15, "wrapMode", "none");
-								insert(_el$15, () => `${mark().glyph} `);
-								setProp(_el$16, "wrapMode", "none");
-								setProp(_el$16, "flexGrow", 1);
-								insert(_el$16, () => clipText(worker.agent, 11, ui.noColor()));
-								setProp(_el$17, "wrapMode", "none");
-								setProp(_el$17, "flexShrink", 0);
-								insert(_el$17, (() => {
+								var _el$19 = createElement("box"), _el$20 = createElement("text"), _el$21 = createElement("text"), _el$22 = createElement("text");
+								insertNode(_el$19, _el$20);
+								insertNode(_el$19, _el$21);
+								insertNode(_el$19, _el$22);
+								setProp(_el$19, "flexDirection", "row");
+								setProp(_el$19, "height", 1);
+								setProp(_el$19, "width", WIDTH);
+								setProp(_el$20, "wrapMode", "none");
+								insert(_el$20, () => `${mark().glyph} `);
+								setProp(_el$21, "wrapMode", "none");
+								setProp(_el$21, "flexGrow", 1);
+								insert(_el$21, () => clipText(worker.agent, 11, ui.noColor()));
+								setProp(_el$22, "wrapMode", "none");
+								setProp(_el$22, "flexShrink", 0);
+								insert(_el$22, (() => {
 									var _c$ = memo(() => !!waiting());
 									return () => _c$() ? props.isPt() ? "espera você" : "needs you" : `${formatCockpitDuration(worker.durationSec)}${worker.cost ? `  $${worker.cost.toFixed(2)}` : ""}`;
 								})());
 								effect((_p$) => {
-									var _v$3 = mark().color, _v$4 = ui.text(), _v$5 = waiting() ? ui.warning() : ui.muted();
-									_v$3 !== _p$.e && (_p$.e = setProp(_el$15, "fg", _v$3, _p$.e));
-									_v$4 !== _p$.t && (_p$.t = setProp(_el$16, "fg", _v$4, _p$.t));
-									_v$5 !== _p$.a && (_p$.a = setProp(_el$17, "fg", _v$5, _p$.a));
+									var _v$7 = mark().color, _v$8 = ui.text(), _v$9 = waiting() ? ui.warning() : ui.muted();
+									_v$7 !== _p$.e && (_p$.e = setProp(_el$20, "fg", _v$7, _p$.e));
+									_v$8 !== _p$.t && (_p$.t = setProp(_el$21, "fg", _v$8, _p$.t));
+									_v$9 !== _p$.a && (_p$.a = setProp(_el$22, "fg", _v$9, _p$.a));
 									return _p$;
 								}, {
 									e: void 0,
 									t: void 0,
 									a: void 0
 								});
-								return _el$14;
+								return _el$19;
 							}
 						});
 					}
 				}), null);
-				insert(_el$9, createComponent(Show, {
+				insert(_el$11, createComponent(Show, {
 					get when() {
 						return running().length > MAX_WORKERS;
 					},
@@ -15538,7 +16030,7 @@ function SidebarView(props) {
 						});
 					}
 				}), null);
-				insert(_el$9, createComponent(Show, {
+				insert(_el$11, createComponent(Show, {
 					get when() {
 						return finished().done + finished().failed > 0;
 					},
@@ -15548,40 +16040,40 @@ function SidebarView(props) {
 								return props.actions.history;
 							},
 							get children() {
-								var _el$0 = createElement("box");
-								setProp(_el$0, "flexDirection", "row");
-								setProp(_el$0, "height", 1);
-								setProp(_el$0, "gap", 2);
-								insert(_el$0, createComponent(Show, {
+								var _el$12 = createElement("box");
+								setProp(_el$12, "flexDirection", "row");
+								setProp(_el$12, "height", 1);
+								setProp(_el$12, "gap", 2);
+								insert(_el$12, createComponent(Show, {
 									get when() {
 										return finished().done > 0;
 									},
 									get children() {
-										var _el$1 = createElement("text");
-										setProp(_el$1, "wrapMode", "none");
-										insert(_el$1, () => `${ui.sym("✓", "+")} ${finished().done} ${finished().doneLabel}`);
-										effect((_$p) => setProp(_el$1, "fg", ui.muted(), _$p));
-										return _el$1;
+										var _el$13 = createElement("text");
+										setProp(_el$13, "wrapMode", "none");
+										insert(_el$13, () => `${ui.sym("✓", "+")} ${finished().done} ${finished().doneLabel}`);
+										effect((_$p) => setProp(_el$13, "fg", ui.muted(), _$p));
+										return _el$13;
 									}
 								}), null);
-								insert(_el$0, createComponent(Show, {
+								insert(_el$12, createComponent(Show, {
 									get when() {
 										return finished().failed > 0;
 									},
 									get children() {
-										var _el$10 = createElement("text");
-										setProp(_el$10, "wrapMode", "none");
-										insert(_el$10, () => `${ui.sym("✗", "x")} ${finished().failed} ${props.isPt() ? "com falha" : "failed"}`);
-										effect((_$p) => setProp(_el$10, "fg", ui.error(), _$p));
-										return _el$10;
+										var _el$14 = createElement("text");
+										setProp(_el$14, "wrapMode", "none");
+										insert(_el$14, () => `${ui.sym("✗", "x")} ${finished().failed} ${props.isPt() ? "com falha" : "failed"}`);
+										effect((_$p) => setProp(_el$14, "fg", ui.error(), _$p));
+										return _el$14;
 									}
 								}), null);
-								return _el$0;
+								return _el$12;
 							}
 						});
 					}
 				}), null);
-				insert(_el$9, createComponent(Show, {
+				insert(_el$11, createComponent(Show, {
 					get when() {
 						return props.jobs() > 0;
 					},
@@ -15597,18 +16089,18 @@ function SidebarView(props) {
 						});
 					}
 				}), null);
-				return _el$9;
+				return _el$11;
 			}
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.tasks().length > 0;
 			},
 			get children() {
-				var _el$11 = createElement("box");
-				setProp(_el$11, "flexDirection", "column");
-				setProp(_el$11, "marginTop", 1);
-				insert(_el$11, createComponent(Link, {
+				var _el$15 = createElement("box");
+				setProp(_el$15, "flexDirection", "column");
+				setProp(_el$15, "marginTop", 1);
+				insert(_el$15, createComponent(Link, {
 					get onClick() {
 						return props.actions.tasks;
 					},
@@ -15638,25 +16130,25 @@ function SidebarView(props) {
 								children: (task) => {
 									const active = task.status === "in_progress";
 									return (() => {
-										var _el$18 = createElement("box"), _el$19 = createElement("text"), _el$20 = createElement("text");
-										insertNode(_el$18, _el$19);
-										insertNode(_el$18, _el$20);
-										setProp(_el$18, "flexDirection", "row");
-										setProp(_el$18, "height", 1);
-										setProp(_el$19, "wrapMode", "none");
-										insert(_el$19, () => active ? ui.sym("● ", "* ") : ui.sym("○ ", "o "));
-										setProp(_el$20, "wrapMode", "none");
-										insert(_el$20, () => clipText(task.text, 26, ui.noColor()));
+										var _el$23 = createElement("box"), _el$24 = createElement("text"), _el$25 = createElement("text");
+										insertNode(_el$23, _el$24);
+										insertNode(_el$23, _el$25);
+										setProp(_el$23, "flexDirection", "row");
+										setProp(_el$23, "height", 1);
+										setProp(_el$24, "wrapMode", "none");
+										insert(_el$24, () => active ? ui.sym("● ", "* ") : ui.sym("○ ", "o "));
+										setProp(_el$25, "wrapMode", "none");
+										insert(_el$25, () => clipText(task.text, 26, ui.noColor()));
 										effect((_p$) => {
-											var _v$6 = active ? ui.info() : ui.muted(), _v$7 = active ? ui.text() : ui.muted();
-											_v$6 !== _p$.e && (_p$.e = setProp(_el$19, "fg", _v$6, _p$.e));
-											_v$7 !== _p$.t && (_p$.t = setProp(_el$20, "fg", _v$7, _p$.t));
+											var _v$0 = active ? ui.info() : ui.muted(), _v$1 = active ? ui.text() : ui.muted();
+											_v$0 !== _p$.e && (_p$.e = setProp(_el$24, "fg", _v$0, _p$.e));
+											_v$1 !== _p$.t && (_p$.t = setProp(_el$25, "fg", _v$1, _p$.t));
 											return _p$;
 										}, {
 											e: void 0,
 											t: void 0
 										});
-										return _el$18;
+										return _el$23;
 									})();
 								}
 							}),
@@ -15676,18 +16168,18 @@ function SidebarView(props) {
 						];
 					}
 				}));
-				return _el$11;
+				return _el$15;
 			}
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.branch();
 			},
 			children: (branch) => (() => {
-				var _el$21 = createElement("box");
-				setProp(_el$21, "flexDirection", "column");
-				setProp(_el$21, "marginTop", 1);
-				insert(_el$21, createComponent(Line, {
+				var _el$26 = createElement("box");
+				setProp(_el$26, "flexDirection", "column");
+				setProp(_el$26, "marginTop", 1);
+				insert(_el$26, createComponent(Line, {
 					ui,
 					get left() {
 						return branch().name ?? (props.isPt() ? "sem branch" : "no branch");
@@ -15702,17 +16194,17 @@ function SidebarView(props) {
 						return ui.warning();
 					}
 				}));
-				return _el$21;
+				return _el$26;
 			})()
 		}), null);
-		insert(_el$8, createComponent(Show, {
+		insert(_el$10, createComponent(Show, {
 			get when() {
 				return props.documents() > 0;
 			},
 			get children() {
-				var _el$12 = createElement("box");
-				setProp(_el$12, "flexDirection", "column");
-				insert(_el$12, createComponent(Show, {
+				var _el$16 = createElement("box");
+				setProp(_el$16, "flexDirection", "column");
+				insert(_el$16, createComponent(Show, {
 					get when() {
 						return props.plan();
 					},
@@ -15733,7 +16225,7 @@ function SidebarView(props) {
 						}
 					})
 				}), null);
-				insert(_el$12, createComponent(Link, {
+				insert(_el$16, createComponent(Link, {
 					get onClick() {
 						return props.actions.documents;
 					},
@@ -15749,11 +16241,11 @@ function SidebarView(props) {
 						});
 					}
 				}), null);
-				effect((_$p) => setProp(_el$12, "marginTop", props.branch() ? 0 : 1, _$p));
-				return _el$12;
+				effect((_$p) => setProp(_el$16, "marginTop", props.branch() ? 0 : 1, _$p));
+				return _el$16;
 			}
 		}), null);
-		return _el$8;
+		return _el$10;
 	})();
 }
 // src/todo-state.ts
@@ -20494,6 +20986,12 @@ function SidebarInner(props) {
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const compact = createCompactAction(context, model.activeSessionID, isPt);
+	const [quotaPlugin, setQuotaPlugin] = createSignal(true);
+	const reading = useProviderLimits(context, () => resolveSidebarCwd(context), () => tuiPrefs().sidebar.blocks.limits && !quotaPlugin());
+	onMount(() => {
+		hasQuotaPlugin(context, resolveSidebarCwd(context)).then(setQuotaPlugin);
+	});
+	const limits = () => sidebarLimits(reading.providers(), model.provider(), reading.now(), isPt());
 	const usd = (value) => formatSpendUSD(value) ?? "—";
 	/** The rows under the context bar. Each one is a switch in the settings, so none is implied. */
 	const facts = () => {
@@ -20565,6 +21063,7 @@ function SidebarInner(props) {
 		get canCompact() {
 			return compact.available;
 		},
+		limits,
 		workers: () => {
 			if (!has("dispatch")) return [];
 			model.frame();

@@ -352,7 +352,7 @@ directory.
 
 ## Sidebar team block
 
-The native sidebar shows the Pantheon version and preset, then **Context** (tokens used, window, spent, last answer, cache), **Team** and **Tasks**. Every block opens something when clicked.
+The native sidebar shows the Pantheon version and preset, then **Context** (tokens used, window, spent, last answer, cache), **[Limits](tui-quota-providers.md)**, **Team** and **Tasks**. Every block opens something when clicked.
 
 **Team** covers the whole tree of child sessions:
 

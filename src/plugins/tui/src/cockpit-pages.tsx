@@ -15,7 +15,7 @@ import {
   formatCockpitDuration,
   isAttentionItemResolved,
 } from './cockpit-state.ts'
-import { type CockpitPalette, Panel, Row, stepGlyph, workerGlyph } from './cockpit-ui'
+import { type CockpitPalette, limitColor, Panel, Row, stepGlyph, workerGlyph } from './cockpit-ui'
 import {
   activityText,
   attentionLabel,
@@ -28,6 +28,7 @@ import {
   timelineSpan,
   workerStateLabel,
 } from './cockpit-view-model.ts'
+import type { LimitGroup } from './provider-limits.ts'
 import { cellWidth } from './sidebar-width.ts'
 
 /** Rows drawn per list. The rest is counted on screen, and the cursor stops at the last drawn row. */
@@ -237,7 +238,10 @@ const stepLegend = (props: CockpitPageProps): string => {
 }
 
 export function OverviewPage(
-  props: CockpitPageProps & { readonly openArtifact: (id: string) => void },
+  props: CockpitPageProps & {
+    readonly openArtifact: (id: string) => void
+    readonly limits: () => readonly LimitGroup[]
+  },
 ): JSX.Element {
   const clip = clipper(props)
   const wide = () => props.cols() >= WIDE_COLS
@@ -341,6 +345,43 @@ export function OverviewPage(
               </text>
             </Show>
           </Panel>
+          <Show when={props.limits().length > 0}>
+            <Panel
+              ui={props.ui}
+              title={props.isPt() ? 'Limites' : 'Limits'}
+              note={props.isPt() ? 'usado' : 'used'}
+            >
+              <For each={props.limits()}>
+                {(group) => (
+                  <>
+                    <box flexDirection="row" justifyContent="space-between" height={1}>
+                      <text fg={props.ui.text()} wrapMode="none">
+                        {group.name}
+                      </text>
+                      <text fg={props.ui.muted()} wrapMode="none" flexShrink={0}>
+                        {group.note}
+                      </text>
+                    </box>
+                    <For each={group.rows}>
+                      {(row) => (
+                        <box flexDirection="row" justifyContent="space-between" height={1}>
+                          <text fg={props.ui.muted()} wrapMode="none" flexShrink={0}>
+                            {`  ${pad(row.label, 8)}`}
+                          </text>
+                          <text fg={limitColor(props.ui, row.level)} wrapMode="none" flexGrow={1}>
+                            {row.percent.padStart(4)}
+                          </text>
+                          <text fg={props.ui.muted()} wrapMode="none" flexShrink={0}>
+                            {row.end}
+                          </text>
+                        </box>
+                      )}
+                    </For>
+                  </>
+                )}
+              </For>
+            </Panel>
+          </Show>
           <Panel
             ui={props.ui}
             title={props.isPt() ? 'Documentos' : 'Documents'}

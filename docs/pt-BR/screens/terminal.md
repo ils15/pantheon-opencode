@@ -42,7 +42,7 @@ A lista completa está em [Comandos e teclas](../reference/commands.md).
 
 ## A barra lateral
 
-Fica ao lado da conversa: quanto do contexto está cheio, o custo, a equipe e suas tarefas. Clique em uma linha para abrir.
+Fica ao lado da conversa: quanto do contexto está cheio, o custo, [quanto do limite do provedor já foi usado](../../tui-quota-providers.md) (em inglês), a equipe e suas tarefas. Clique em uma linha para abrir.
 
 ![Bloco do Pantheon na barra lateral](../../assets/screens/terminal-sidebar.pt-BR.png)
 

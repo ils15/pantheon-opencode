@@ -15,11 +15,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### 🆕 What's New
 - **The team works from `build` too** — the agent OpenCode opens with can now start the specialists and the parallel workers
+- **See your limits** — the sidebar shows how much of each provider's limit you used, for 16 providers
 
 ### Added
 - **agents** — an agent of yours that edits files can start the specialists, the workers and your project's agents, as `@zeus` does
 - **agents** — `plan`, and any agent whose rules deny `edit`, can start `@apollo` to read, and nobody who writes
 - **agents** — `init_step` says at once when the agent of a step cannot be started from that conversation, before any launch
+- **tui** — the sidebar and the cockpit show how much of each provider's limit is used, and when it starts again
+- **tui** — 16 providers, with the login you already have in OpenCode: from OpenCode Go to OpenAI, Copilot, Z.ai and DeepSeek
+- **settings** — "Provider limits" turns it off, and then no provider is asked. The sidebar also steps aside for `@slkiser/opencode-quota`
 
 ### Changed
 - **commands** — `/pantheon-teamwork`, `/pantheon-deepwork` and the others written for `@zeus` pass the conversation to `@zeus`, as their files always said
@@ -28,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - **agents** — in a `build` conversation every worker was refused with `delegation_denied`, and one agent did all the work
 - **agents** — a reviewer named in `verifierAgent` could be an agent the caller may not start
+- **settings** — what you change in Appearance is saved again: OpenCode refused the name Pantheon gave to its file, and the choice was lost
 
 ## [v2.13.1] - 2026-12-26
 

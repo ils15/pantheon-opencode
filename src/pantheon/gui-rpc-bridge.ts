@@ -22,9 +22,9 @@
  *
  * CLIENT CONTRACT (`src/plugins/tui/gui/bridge.js`):
  * - `Server.RpcAsync("pantheon.bridge", method, input, { directory })` calls
- *   one of the six server handlers: `snapshot`, `postBoardMessage`,
+ *   one of the server handlers: `snapshot`, `postBoardMessage`,
  *   `saveSettings`, `readSettings`, `applySettings`, `runAction`,
- *   `controlMission`.
+ *   `controlMission`, `providerUsage`.
  * - this module returns the portable envelope `{ ok: true, status, json }` or
  *   `{ ok: false, status, error }`. On OpenCode `v2.6.7`, the server HTTP RPC
  *   handler wraps handler output as `{ output: <handlerReturn> }` and the
@@ -59,6 +59,8 @@
  *   Memory search opens
  *   the unified store read-only (`DatabaseSync(..., { readOnly: true })`) and
  *   uses parameterized queries.
+ * - `providerUsage` returns only numbers, times and fixed names; logins stay in
+ *   `provider-usage.ts`, which sends each one to its own provider and nowhere else.
  * - every handler contains hostile getters, sync throws and rejected promises
  *   and returns a structured failure envelope — nothing throws to the host.
  *
@@ -88,6 +90,7 @@ import {
   type GuiSettingsSnapshot,
   readGuiSettingsSnapshot,
 } from './gui-settings-adapter.ts'
+import { type ProviderUsageAnswer, providerUsageFor } from './provider-usage.ts'
 import { resolveSafeToolPath, resolveSharedPantheonRoot } from './tool-context.ts'
 
 export const GUI_RPC_ID = 'pantheon.bridge'
@@ -99,6 +102,7 @@ export const GUI_RPC_METHODS = Object.freeze([
   'applySettings',
   'runAction',
   'controlMission',
+  'providerUsage',
 ] as const)
 export const MISSION_COMMANDS = Object.freeze(['pause', 'resume', 'stop'] as const)
 export const READ_ONLY_ACTIONS = Object.freeze(['read-artifact', 'read-memory-search'] as const)
@@ -227,6 +231,7 @@ export interface GuiRpcHandlers {
   readonly applySettings: GuiRpcHandler
   readonly runAction: GuiRpcHandler
   readonly controlMission: GuiRpcHandler
+  readonly providerUsage: GuiRpcHandler
 }
 
 export interface GuiRpcHandlerDependencies {
@@ -256,6 +261,7 @@ export interface GuiRpcHandlerDependencies {
     workspaceDir: string,
     input: MemorySearchInput,
   ) => Promise<MemorySearchResult> | MemorySearchResult
+  readonly providerUsage?: () => Promise<ProviderUsageAnswer>
 }
 
 export interface GuiRpcBridgeHandle {
@@ -451,6 +457,13 @@ export function createGuiRpcDefinition(): GuiRpcDefinition {
             sessionID: { type: 'string', maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' },
           },
           required: ['command'],
+          additionalProperties: false,
+        },
+        output: { type: 'object' },
+      },
+      providerUsage: {
+        input: {
+          type: 'object',
           additionalProperties: false,
         },
         output: { type: 'object' },
@@ -1031,6 +1044,9 @@ export function createGuiRpcHandlers(deps: GuiRpcHandlerDependencies): GuiRpcHan
     applySettings: wrapHandler('applySettings', createApplySettingsHandler(deps)),
     runAction: wrapHandler('runAction', createRunActionHandler(deps)),
     controlMission: wrapHandler('controlMission', createControlMissionHandler(deps)),
+    providerUsage: wrapHandler('providerUsage', async () =>
+      okEnvelope((await deps.providerUsage?.()) ?? { providers: [], pending: false }),
+    ),
   }
 }
 
@@ -1183,6 +1199,7 @@ export async function registerGuiRpcBridge(
   const definition = createGuiRpcDefinition()
   const handlers = createGuiRpcHandlers({
     workspaceDir,
+    providerUsage: providerUsageFor(context),
     ...(settingsStore === undefined ? {} : { settingsStore }),
     ...(options.readSettings === undefined ? {} : { readSettings: options.readSettings }),
     ...(options.applySettings === undefined ? {} : { applySettings: options.applySettings }),

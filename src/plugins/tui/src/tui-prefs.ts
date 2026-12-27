@@ -7,7 +7,7 @@
  * (`context.storage.store('tui-prefs', { initial })` — reactive solid store,
  * live-synced across TUI instances); this module owns the SHAPE and the pure
  * operations, never the store handle. When a location/server identity is
- * available the storage key is namespaced (`tui-prefs:<serverKey>`); the
+ * available the storage key is namespaced (`tui-prefs-<hash of serverKey>`); the
  * legacy `tui-prefs` key is migrated once and left intact.
  *
  * v1 surfaces: sidebar fixed headers, sidebar blocks, the Context block's
@@ -18,6 +18,7 @@
  * line, and the home command hints honor the host setting when it is exposed.
  */
 
+import { createHash } from 'node:crypto'
 import type { Context } from '@opencode/plugin/tui/context'
 import type { Accessor, Setter } from 'solid-js'
 import { createSignal } from 'solid-js'
@@ -31,7 +32,9 @@ import { resolveLanguage } from './settings-i18n.ts'
 // resolved storage key so one server/location never reuses another's store.
 
 export const LEGACY_TUI_PREFS_STORAGE_KEY = 'tui-prefs'
-const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = 'tui-prefs:'
+/** The host turns the key into a file name and refuses anything but letters, digits, `.`, `_`
+ *  and `-`, so a directory goes in as a hash. */
+const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = 'tui-prefs-'
 /** Marker used to detect a freshly-created namespaced store (no exists API). */
 const LEGACY_MIGRATION_PROBE_KEY = '__pantheonTuiPrefsMigrationProbe'
 
@@ -63,7 +66,7 @@ export function resolveTuiPrefsStorageKey(namespace?: string | undefined): strin
   const normalized = normalizeTuiPrefsNamespace(namespace)
   return normalized === undefined
     ? LEGACY_TUI_PREFS_STORAGE_KEY
-    : `${NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX}${normalized}`
+    : `${NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX}${createHash('sha256').update(normalized).digest('hex').slice(0, 16)}`
 }
 
 function deriveTuiPrefsNamespace(context: unknown): string | undefined {
@@ -406,7 +409,13 @@ export interface TuiPrefs {
   sidebar: {
     header: { version: boolean; preset: boolean; session: boolean }
     pinnedSessions?: string[]
-    blocks: { context: boolean; git: boolean; todo?: boolean; dispatch: boolean }
+    blocks: {
+      context: boolean
+      limits: boolean
+      git: boolean
+      todo?: boolean
+      dispatch: boolean
+    }
     context: {
       gauge: GaugeStyle
       barShape: BarShapePref
@@ -439,7 +448,7 @@ export const DEFAULT_TUI_PREFS: TuiPrefs = {
   sidebar: {
     header: { version: true, preset: true, session: true },
     pinnedSessions: [],
-    blocks: { context: true, git: true, todo: true, dispatch: true },
+    blocks: { context: true, limits: true, git: true, todo: true, dispatch: true },
     context: {
       gauge: 'both',
       barShape: 'smooth',
@@ -541,6 +550,7 @@ export function normalizeTuiPrefs(raw: unknown): TuiPrefs {
         : [],
       blocks: {
         context: asBool(blocks.context, true),
+        limits: asBool(blocks.limits, true),
         git: asBool(blocks.git, true),
         todo: asBool(blocks.todo, true),
         dispatch: asBool(blocks.dispatch, true),
@@ -716,6 +726,14 @@ export function buildTuiTab(prefs: TuiPrefs, languagePref?: string): SettingsTab
             isPt ? 'tokens, medidor, custo, uso de modelos' : 'tokens, gauge, spend, model usage',
           ),
           row(
+            'tui.sidebar.block.limits',
+            isPt ? 'Limites dos provedores' : 'Provider limits',
+            prefs.sidebar.blocks.limits,
+            isPt
+              ? 'quanto já foi usado, aqui e no painel'
+              : 'how much is used, here and in the cockpit',
+          ),
+          row(
             'tui.sidebar.block.git',
             isPt ? 'Bloco do Git' : 'Git block',
             prefs.sidebar.blocks.git,
@@ -865,6 +883,9 @@ export function applyTuiRow(draft: TuiPrefs, id: string, value: string): void {
     case 'tui.sidebar.block.context':
       draft.sidebar.blocks.context = enabled
       return
+    case 'tui.sidebar.block.limits':
+      draft.sidebar.blocks.limits = enabled
+      return
     case 'tui.sidebar.block.git':
       draft.sidebar.blocks.git = enabled
       return
@@ -935,6 +956,8 @@ export function tuiRowValue(prefs: TuiPrefs, id: string): string | undefined {
         return prefs.sidebar.header.session
       case 'tui.sidebar.block.context':
         return prefs.sidebar.blocks.context
+      case 'tui.sidebar.block.limits':
+        return prefs.sidebar.blocks.limits
       case 'tui.sidebar.block.git':
         return prefs.sidebar.blocks.git
       case 'tui.sidebar.block.todo':

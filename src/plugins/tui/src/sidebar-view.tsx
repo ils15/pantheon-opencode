@@ -12,8 +12,9 @@
 
 import { For, type JSX, Show } from 'solid-js'
 import { clipText, formatCockpitDuration } from './cockpit-state.ts'
-import { type CockpitPalette, workerGlyph } from './cockpit-ui'
+import { type CockpitPalette, limitColor, workerGlyph } from './cockpit-ui'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
+import type { SidebarLimits } from './provider-limits.ts'
 import { cellWidth, SIDEBAR_CONTENT_WIDTH } from './sidebar-width.ts'
 
 export interface SidebarWorker {
@@ -52,6 +53,8 @@ export interface SidebarViewProps {
     readonly facts: readonly SidebarFact[]
   } | null
   readonly canCompact: () => boolean
+  /** How much of each provider's limit is used, or null when there is nothing to show. */
+  readonly limits: () => SidebarLimits | null
   readonly workers: () => readonly SidebarWorker[]
   readonly jobs: () => number
   readonly tasks: () => readonly SidebarTask[]
@@ -75,6 +78,8 @@ export interface SidebarViewProps {
 const WIDTH = SIDEBAR_CONTENT_WIDTH
 const MAX_WORKERS = 4
 const MAX_TASKS = 5
+const PERCENT_WIDTH = 5
+const END_WIDTH = 6
 
 function Link(props: {
   readonly onClick: () => void
@@ -117,6 +122,44 @@ function Line(props: {
           {right()}
         </text>
       </Show>
+    </box>
+  )
+}
+
+/** Three columns: the name, the share used and the time left. */
+function LimitLine(props: {
+  readonly ui: CockpitPalette
+  readonly label: string
+  readonly percent: string
+  readonly end: string
+  readonly bold?: boolean
+  readonly color?: any
+}): JSX.Element {
+  const end = () => props.end.padStart(END_WIDTH)
+  const percent = () => (props.percent ? props.percent.padStart(PERCENT_WIDTH) : '')
+  const room = () => WIDTH - cellWidth(end()) - cellWidth(percent()) - 1
+  return (
+    <box flexDirection="row" height={1} width={WIDTH}>
+      <text
+        fg={props.bold ? props.ui.text() : props.ui.muted()}
+        attributes={props.bold ? 1 : 0}
+        wrapMode="none"
+        width={room()}
+      >
+        {clipText(props.label, room(), props.ui.noColor())}
+      </text>
+      <Show when={percent()}>
+        <text fg={props.color ?? props.ui.muted()} wrapMode="none" flexShrink={0}>
+          {percent()}
+        </text>
+      </Show>
+      <text
+        fg={props.percent ? props.ui.muted() : (props.color ?? props.ui.muted())}
+        wrapMode="none"
+        flexShrink={0}
+      >
+        {` ${end()}`}
+      </text>
     </box>
   )
 }
@@ -230,6 +273,36 @@ export function SidebarView(props: SidebarViewProps): JSX.Element {
               )}
             </For>
           </box>
+        )}
+      </Show>
+
+      <Show when={props.limits()}>
+        {(limits) => (
+          <Link onClick={props.actions.cockpit}>
+            <box flexDirection="column" marginTop={1}>
+              <LimitLine
+                ui={ui}
+                label={`${limits().title} ${open()}`}
+                bold
+                percent={props.isPt() ? 'usado' : 'used'}
+                end={props.isPt() ? 'zera' : 'resets'}
+              />
+              <For each={limits().rows}>
+                {(row) => (
+                  <LimitLine
+                    ui={ui}
+                    label={row.label}
+                    percent={row.percent}
+                    end={row.end}
+                    color={limitColor(ui, row.level)}
+                  />
+                )}
+              </For>
+              <Show when={limits().more || limits().note}>
+                <Line ui={ui} left={limits().more} right={limits().note} />
+              </Show>
+            </box>
+          </Link>
         )}
       </Show>
 

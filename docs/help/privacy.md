@@ -6,10 +6,11 @@ What you write and the code the agents read go to the provider of the model you 
 
 ## What Pantheon does by itself
 
-It makes two requests, and neither one says anything about you or your project:
+Two requests say nothing about you or your project, and one asks your own providers:
 
 - **The number of the newest version, from npm.** When OpenCode opens, at most every 6 hours. There is no option to turn it off.
 - **The public price list, from models.dev.** It is used to show the cost. `PANTHEON_COST_OFFLINE=1` turns it off.
+- **[How much of your limit is used](../tui-quota-providers.md), from each provider you are signed in to.** Your login goes only to the provider it belongs to, as when you use it. `/pantheon-settings` → **Appearance (TUI)** → **Provider limits** turns it off.
 
 ## What only happens if you ask or turn it on
 
