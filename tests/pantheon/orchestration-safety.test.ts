@@ -163,6 +163,12 @@ test('only a clean verdict line at the end approves, and any BLOCK wins', () =>
       [`Looks good.\n\n${api}: APPROVE\npantheon/eph/add-api: BLOCK bug\n`, 'APPROVE'],
       [`| ${api} | APPROVE |`, 'APPROVE'],
       [`${api}: APPROVE_WITH_NOTES naming`, 'APPROVE'],
+      [
+        `${api}: APPROVE_WITH_NOTES\n\n- naming could be clearer\n- consider a shorter helper`,
+        'APPROVE',
+      ],
+      [`${api}: APPROVE_WITH_NOTES\n- BLOCK pending tests`, 'BLOCK'],
+      [`${api}: APPROVE\n- I would not merge this.`, 'BLOCK', /no verdict/],
       [`Reviewing ${api}: the unit tests pass.\n\n${api}: BLOCK auth bypass`, 'BLOCK'],
       [`${api}: APPROVE\n${api}: BLOCK on second look`, 'BLOCK'],
       [`${api}: APPROVE\n${api}: BLOCK_INTENT wrong feature`, 'BLOCK'],

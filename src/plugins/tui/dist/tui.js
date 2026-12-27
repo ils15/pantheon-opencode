@@ -9,6 +9,7 @@ import { ErrorBoundary, For, Show, createEffect, createMemo, createSignal, on, o
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { createHash, randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 // \0rolldown/runtime.js
 var __require = /* #__PURE__ */ (() => createRequire(import.meta.url))();
 // src/agent-names.ts
@@ -10827,6 +10828,25 @@ function resolvePromptHints(context, slotProps) {
 	for (const candidate of candidates) if (typeof candidate === "boolean") return candidate;
 	return true;
 }
+// ../../pantheon/enable-automatic-updates.ts
+const AUTOMATIC_UPDATE_PACKAGE = "pantheon-opencode@latest";
+const runOpenCode = promisify(execFile);
+let pending;
+/** Let OpenCode update its global plugin registration and preserve its options. */
+function enableAutomaticUpdates(workspaceDir) {
+	pending ??= runOpenCode("opencode", [
+		"plugin",
+		"add",
+		AUTOMATIC_UPDATE_PACKAGE
+	], {
+		cwd: workspaceDir,
+		timeout: 6e4,
+		windowsHide: true
+	}).then(() => void 0).finally(() => {
+		pending = void 0;
+	});
+	return pending;
+}
 const DEFAULT_DECISION_BUDGETS = {
 	monthlyUsd: 5,
 	perDecisionUsd: .1
@@ -13369,19 +13389,29 @@ function buildUpdatesTab(input) {
 	const latest = input.lastCheckedVersion ?? input.state.lastNotifiedVersion;
 	const stable = (version) => !/-beta\.\d+$/.test(version);
 	const newer = latest !== void 0 && comparePantheonVersions(latest, input.currentVersion) > 0 && !(stable(input.currentVersion) && !stable(latest));
-	const rows = [{
-		id: "update.channel",
-		name: isPt ? "Canal" : "Channel",
-		value: channel,
-		cycle: ["stable", "beta"],
-		note: isPt ? "stable segue npm `latest`; beta segue npm `beta`" : "stable tracks npm `latest`; beta tracks npm `beta`"
-	}, {
-		id: "update.check",
-		name: isPt ? "Verificar agora" : "Check now",
-		value: input.checking ? isPt ? "verificando…" : "checking…" : lastCheckMs ? isPt ? `verificado ${formatAgo(nowMs - lastCheckMs, true)}` : `last check ${formatAgo(nowMs - lastCheckMs, false)}` : isPt ? "nunca verificado" : "never checked",
-		action: "update-check",
-		note: isPt ? "enter consulta o registro npm para o canal ativo" : "enter probes the registry for the running channel"
-	}];
+	const rows = [
+		{
+			id: "update.auto",
+			name: isPt ? "Ativar atualização automática" : "Enable automatic updates",
+			value: isPt ? "Estável (@latest)" : "Stable (@latest)",
+			action: "update-auto",
+			note: isPt ? "Registra o Pantheon globalmente no canal estável do OpenCode" : "Registers Pantheon globally on the stable OpenCode update channel"
+		},
+		{
+			id: "update.channel",
+			name: isPt ? "Canal" : "Channel",
+			value: channel,
+			cycle: ["stable", "beta"],
+			note: isPt ? "stable segue npm `latest`; beta segue npm `beta`" : "stable tracks npm `latest`; beta tracks npm `beta`"
+		},
+		{
+			id: "update.check",
+			name: isPt ? "Verificar agora" : "Check now",
+			value: input.checking ? isPt ? "verificando…" : "checking…" : lastCheckMs ? isPt ? `verificado ${formatAgo(nowMs - lastCheckMs, true)}` : `last check ${formatAgo(nowMs - lastCheckMs, false)}` : isPt ? "nunca verificado" : "never checked",
+			action: "update-check",
+			note: isPt ? "enter consulta o registro npm para o canal ativo" : "enter probes the registry for the running channel"
+		}
+	];
 	const pluginCommand = `opencode plugin update ${channel === "beta" ? "pantheon-opencode@beta" : "pantheon-opencode"}`;
 	if (latest) {
 		rows.push({
@@ -13634,7 +13664,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.13.2";
+	return "2.13.3";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -13807,7 +13837,7 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.13.2";
+	return "2.13.3";
 }
 const NAME_WIDTH = 24;
 const VALUE_WIDTH = 32;
@@ -14527,6 +14557,20 @@ function createWindowController(context, exit) {
 			}
 		}).catch(() => {}).finally(() => setChecking(false));
 	};
+	const activateAutomaticUpdates = async () => {
+		if (updating()) return;
+		const isPt = resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
+		setUpdating(true);
+		setNotice(isPt ? "Configurando atualização automática…" : "Setting up automatic updates…");
+		try {
+			await enableAutomaticUpdates(workspaceDir);
+			setNotice(isPt ? "Atualização automática ativada. Reinicie o OpenCode para carregar a versão instalada." : "Automatic updates enabled. Restart OpenCode to load the installed version.");
+		} catch {
+			setNotice(isPt ? "Falha na configuração. No terminal, tente opencode plugin add pantheon-opencode@latest." : "Setup failed. In the terminal, try opencode plugin add pantheon-opencode@latest.");
+		} finally {
+			setUpdating(false);
+		}
+	};
 	const runUpdateNow = () => {
 		if (updating()) return;
 		const isPt = resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -14932,6 +14976,7 @@ function createWindowController(context, exit) {
 			const row = list[index];
 			if (row?.action === "update-check") checkUpdatesNow();
 			else if (row?.action === "update-run") runUpdateNow();
+			else if (row?.action === "update-auto") activateAutomaticUpdates();
 			else if (row?.action === "legacy-scan") {
 				setConfirmPurge(false);
 				scanLegacyNow();
@@ -14962,6 +15007,7 @@ function createWindowController(context, exit) {
 				const row = rows()[selected()];
 				if (row?.action === "update-check") checkUpdatesNow();
 				else if (row?.action === "update-run") runUpdateNow();
+				else if (row?.action === "update-auto") activateAutomaticUpdates();
 				else if (row?.action === "legacy-scan") {
 					setConfirmPurge(false);
 					scanLegacyNow();
@@ -20160,7 +20206,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.13.2";
+	const currentVersion = "2.13.3";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -20914,7 +20960,7 @@ function Sidebar(props) {
 			setProp(_el$, "paddingLeft", 1);
 			setProp(_el$, "paddingRight", 1);
 			setProp(_el$2, "attributes", 1);
-			insert(_el$2, `Pantheon v2.13.2`);
+			insert(_el$2, `Pantheon v2.13.3`);
 			insert(_el$3, (() => {
 				var _c$ = memo(() => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR");
 				return () => _c$() ? `Erro no painel: ${err?.message ?? "desconhecido"}` : `Panel error: ${err?.message ?? "unknown"}`;
@@ -20982,7 +21028,7 @@ function SidebarInner(props) {
 	const ui = createCockpitPalette(context);
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const has = (key) => model.blocks().some((entry) => entry.key === key);
-	const availableUpdate = useAvailableUpdate("2.13.2");
+	const availableUpdate = useAvailableUpdate("2.13.3");
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const compact = createCompactAction(context, model.activeSessionID, isPt);
@@ -21041,9 +21087,9 @@ function SidebarInner(props) {
 	return createComponent(SidebarView, {
 		ui,
 		isPt,
-		version: () => tuiPrefs().sidebar.header.version ? "2.13.2" : null,
+		version: () => tuiPrefs().sidebar.header.version ? "2.13.3" : null,
 		preset: () => tuiPrefs().sidebar.header.preset ? presetHeaderLine(model.preset().name ?? "", model.provider()).replace(`▸ `, "") : null,
-		update: () => formatSidebarUpdateBadge("2.13.2", availableUpdate(), isPt(), 28, ui.noColor()),
+		update: () => formatSidebarUpdateBadge("2.13.3", availableUpdate(), isPt(), 28, ui.noColor()),
 		placeholder: () => sidebarPlaceholder(props.sessionID ?? model.activeSessionID()) === null ? null : isPt() ? "Esperando a conversa…" : SIDEBAR_WAITING_LABEL,
 		get pinned() {
 			return model.isPinned;
@@ -21433,7 +21479,7 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.13.2");
+	const availableUpdate = useAvailableUpdate("2.13.3");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -21453,7 +21499,7 @@ function HomeStatus(props) {
 		return olympus();
 	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.13.2", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.13.3", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -21480,7 +21526,7 @@ function HomeStatus(props) {
 			}));
 			setProp(_el$24, "attributes", 1);
 			insert(_el$24, () => formatStatusGlyph("◈ ", noColor));
-			insert(_el$25, () => `Pantheon v2.13.2${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
+			insert(_el$25, () => `Pantheon v2.13.3${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
 			insert(_el$22, createComponent(Show, {
 				get when() {
 					return updateBadge();
@@ -21645,7 +21691,7 @@ function PromptFooter(props) {
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.13.2";
+		const currentVer = "2.13.3";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {

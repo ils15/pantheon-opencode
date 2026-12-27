@@ -1246,6 +1246,28 @@ test('runAction read-memory-search is read-only, parameterized and never throws 
   }
 })
 
+test('Desktop can activate stable automatic updates with an isolated action', async (t) => {
+  const { dir } = tempWorkspace(t)
+  const calls: string[] = []
+  const handlers = createGuiRpcHandlers({
+    workspaceDir: dir,
+    enableAutomaticUpdates: async (workspace) => {
+      calls.push(workspace)
+    },
+  })
+  for (const patch of [
+    { updates: { action: 'enable-auto-update', package: 'other-package' } },
+    { updates: { action: 'enable-auto-update' }, gates: { example: true } },
+  ]) {
+    assert.equal((await handlers.applySettings(patch)).ok, false)
+  }
+  assert.deepEqual(calls, [])
+  assert.equal(
+    (await handlers.applySettings({ updates: { action: 'enable-auto-update' } })).ok,
+    true,
+  )
+  assert.deepEqual(calls, [dir])
+})
 test('portable input schemas validate exact client payloads with Ajv', () => {
   const definition = createGuiRpcDefinition()
   const ajv = new Ajv({ strict: false, allErrors: true })

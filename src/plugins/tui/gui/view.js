@@ -936,6 +936,16 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
           },
         ),
         ui.button({
+          key: 'updates-enable-auto',
+          text: tr(locale, 'Enable automatic updates', 'Ativar atualização automática'),
+          size: 'small',
+          variant: 'outline',
+          disabled: !rpcReady,
+          onPress: view.Handler(() =>
+            actions.applyImmediatePatch?.({ updates: { action: 'enable-auto-update' } }),
+          ),
+        }),
+        ui.button({
           key: 'updates-scan',
           text: tr(locale, 'Look for old files', 'Procurar arquivos antigos'),
           size: 'small',
@@ -946,6 +956,14 @@ function renderUpdatesSettingsTab(ui, view, state, data) {
           ),
         }),
       ]),
+      ui.text(
+        tr(
+          locale,
+          'Registers the global Pantheon plugin on the stable channel (@latest).',
+          'Registra o plugin global do Pantheon no canal estável (@latest).',
+        ),
+        { size: 11, color: 'text-weak', wrap: true },
+      ),
       asText(safeGet(updates, 'updateCommand'), '').length > 0
         ? ui.text(
             `${tr(locale, 'Update command', 'Comando de atualização')}: ${asText(safeGet(updates, 'updateCommand'), '')}`,

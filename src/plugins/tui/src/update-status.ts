@@ -76,6 +76,15 @@ export function buildUpdatesTab(input: UpdatesSectionInput): SettingsTab {
 
   const rows: SettingsRow[] = [
     {
+      id: 'update.auto',
+      name: isPt ? 'Ativar atualização automática' : 'Enable automatic updates',
+      value: isPt ? 'Estável (@latest)' : 'Stable (@latest)',
+      action: 'update-auto',
+      note: isPt
+        ? 'Registra o Pantheon globalmente no canal estável do OpenCode'
+        : 'Registers Pantheon globally on the stable OpenCode update channel',
+    },
+    {
       id: 'update.channel',
       name: isPt ? 'Canal' : 'Channel',
       value: channel,

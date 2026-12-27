@@ -13,7 +13,7 @@
 | **Modelos** | O modelo de cada agente e o que olha imagens. |
 | **Visual (TUI)** | Idioma, espaçamento, o que aparece na barra lateral. |
 | **Autonomia** | Quanto esse modelo pode gastar, por mês e por consulta, e os trabalhos agendados, só para leitura. |
-| **Atualizações** | Procura versão nova e limpa arquivos antigos. |
+| **Atualizações** | Procura versão nova, ativa atualizações automáticas e limpa arquivos antigos. |
 | **Novidades** | O que mudou em cada versão. |
 | **Diagnóstico** | Diz se falta algo ou se algo está errado na instalação. |
 | **Sobre** | Versão, ferramentas e comandos. |
@@ -46,3 +46,5 @@ Ele só aconselha. Se não responder, confira se o OpenCode é 2.2.1 ou mais nov
 | Modelo para imagens | `opencode-vision.json` |
 
 O que você escreve em `permissions`, do próprio OpenCode, vale mais que tudo isso.
+
+Em **Atualizações**, escolha **Ativar atualização automática** no terminal ou no Desktop. O OpenCode registra o Pantheon globalmente no canal estável (`@latest`). Reinicie o OpenCode para carregar a versão instalada.

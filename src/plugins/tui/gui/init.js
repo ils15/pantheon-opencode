@@ -833,7 +833,19 @@ module.exports = plugin.defineWindow((ctx) => {
         error: '',
         data: result.json || settingsState.data,
       }
-      showToast('success', cockpitView.tr(loc, 'Settings updated', 'Ajustes atualizados'), '')
+      if (patch.updates?.action === 'enable-auto-update') {
+        showToast(
+          'success',
+          cockpitView.tr(loc, 'Automatic updates enabled', 'Atualização automática ativada'),
+          cockpitView.tr(
+            loc,
+            'Restart OpenCode to load the installed version.',
+            'Reinicie o OpenCode para carregar a versão instalada.',
+          ),
+        )
+      } else {
+        showToast('success', cockpitView.tr(loc, 'Settings updated', 'Ajustes atualizados'), '')
+      }
       fire()
     } else {
       showToast(
