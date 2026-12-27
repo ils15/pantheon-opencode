@@ -16,8 +16,8 @@
  * (SchemaError(Expected object at ["default"]))" — the bare `server()`
  * function form failed that schema on every boot (~3.4k load failures in the
  * host log). The native quota RPC that used to live here was removed in 1.6.2
- * — provider quota/usage visibility is now the community plugin's job
- * (`@slkiser/opencode-quota`, docs/tui-quota-providers.md) — and
+ * — the provider limits now come from `pantheon.bridge`
+ * (`src/pantheon/provider-usage.ts`, docs/tui-quota-providers.md) — and
  * pantheon-tui has no other background server work of its own.
  */
 export default {

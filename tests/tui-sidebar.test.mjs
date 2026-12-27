@@ -710,11 +710,11 @@ test('packaged plugin registers additive TUI surfaces, warms up eagerly, and dis
   const calls = { vcsSync: [], sessionSync: [] }
 
   const context = {
-    /* The V2 TUI plugin is TUI-only: it must never open the quota RPC channel.
-     * Any `client.rpc` call during setup or teardown fails the test. */
+    /* The provider limits are read when a screen that shows them opens, never at load:
+     * any `client.rpc` call during setup or teardown fails the test. */
     client: {
       rpc() {
-        throw new Error('the TUI plugin must not call an RPC (native quota surface was removed)')
+        throw new Error('the TUI plugin must not call an RPC while it loads')
       },
     },
     location: { directory: project },
@@ -763,9 +763,8 @@ test('packaged plugin registers additive TUI surfaces, warms up eagerly, and dis
     )
     for (const claim of registrations) assert.equal(typeof claim.render, 'function')
 
-    // Absence assertions for the removed native quota surface: the TUI source
-    // registers no quota block and no `pantheon.quota` RPC anywhere, and setup
-    // above already proved no RPC channel is opened (client.rpc throws).
+    // The first native quota (its own RPC, history and settings) stays removed. The provider
+    // limits that replaced it only read `pantheon.bridge`, and setup above opened no channel.
     const v2Source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
     assert.equal(v2Source.includes('QuotaSidebarSummary'), false, 'no quota sidebar block')
     assert.equal(/block\('quota'\)/.test(v2Source), false, 'no quota block key')
@@ -2514,16 +2513,16 @@ test('spend line: absent client.session.stats hides it without calling or throwi
   }
 })
 
-test('sidebar renders Context → Team → Tasks → branch → documents and no quota block', () => {
+test('sidebar renders Context → Limits → Team → Tasks → branch → documents', () => {
   const source = readFileSync(join(root, 'src/plugins/tui/src/index.tsx'), 'utf8')
 
   const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
-  const order = ['context', 'workers', 'tasks', 'branch', 'documents'].map((name) =>
+  const order = ['context', 'limits', 'workers', 'tasks', 'branch', 'documents'].map((name) =>
     view.search(new RegExp(`<Show when=\\{props\\.${name}\\(\\)`)),
   )
   assert.ok(
     order.every((at) => at > 0),
-    'five blocks exist',
+    'six blocks exist',
   )
   assert.deepEqual(
     order,
@@ -2538,8 +2537,10 @@ test('sidebar renders Context → Team → Tasks → branch → documents and no
     "SidebarBlockKey includes 'todo'",
   )
 
-  // The native quota surface was removed (external plugin instead):
-  // no quota block, no quota summary component and no quota block key remain.
+  // The limits hide behind their own switch, and where the quota plugin draws the same numbers.
+  assert.match(source, /sidebar\.blocks\.limits && !quotaPlugin\(\)/)
+
+  // Nothing of the first native quota surface came back with them.
   assert.equal(
     source.includes('<QuotaSidebarSummary'),
     false,
@@ -2592,8 +2593,8 @@ test('Team is a single block: waiting rows first, then live rows, then one closi
   // Every line that ends on the right edge shares one width, the worker rows included.
   assert.equal(
     (view.match(/height=\{1\} width=\{WIDTH\}/g) ?? []).length,
-    2,
-    'Line and the worker row end on the same column',
+    3,
+    'Line, the limits row and the worker row end on the same column',
   )
 })
 
@@ -2756,7 +2757,7 @@ test('block spacing: one blank line between rendered blocks, never before the fi
 
   // In the view, every block opens with its own blank line and none closes with one.
   const view = readFileSync(join(root, 'src/plugins/tui/src/sidebar-view.tsx'), 'utf8')
-  assert.equal((view.match(/marginTop=/g) ?? []).length, 5)
+  assert.equal((view.match(/marginTop=/g) ?? []).length, 6)
   assert.equal(/marginBottom|<box height=\{1\} \/>/.test(view), false)
 })
 

@@ -59,6 +59,7 @@ import {
   setupPantheonSettings,
 } from './pantheon-settings'
 import { PRESET_NONE } from './preset-state'
+import { hasQuotaPlugin, sidebarLimits, useProviderLimits } from './provider-limits.ts'
 import { resolveLanguage } from './settings-i18n'
 import { type SidebarFact, SidebarView } from './sidebar-view'
 import {
@@ -5177,6 +5178,17 @@ function SidebarInner(props: SidebarProps): JSX.Element {
   const artifacts = useWorkspaceArtifacts(context)
   const activePlan = () => artifacts().find((entry) => entry.kind === 'plan')
   const compact = createCompactAction(context, model.activeSessionID, isPt)
+  // Until the host answers, the community plugin counts as loaded and nothing is asked.
+  const [quotaPlugin, setQuotaPlugin] = createSignal(true)
+  const reading = useProviderLimits(
+    context,
+    () => resolveSidebarCwd(context),
+    () => tuiPrefs().sidebar.blocks.limits && !quotaPlugin(),
+  )
+  onMount(() => {
+    void hasQuotaPlugin(context, resolveSidebarCwd(context)).then(setQuotaPlugin)
+  })
+  const limits = () => sidebarLimits(reading.providers(), model.provider(), reading.now(), isPt())
   const usd = (value: number) => formatSpendUSD(value) ?? '—'
 
   /** The rows under the context bar. Each one is a switch in the settings, so none is implied. */
@@ -5266,6 +5278,7 @@ function SidebarInner(props: SidebarProps): JSX.Element {
         }
       }}
       canCompact={compact.available}
+      limits={limits}
       workers={() => {
         if (!has('dispatch')) return []
         // The spinner frame is the clock that keeps live durations moving.

@@ -7,6 +7,7 @@
 import { type JSX, Show } from 'solid-js'
 import { isNoColorEnv } from './cockpit-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
+import type { LimitLevel } from './provider-limits.ts'
 import { resolveAccentColor, tuiPrefs } from './tui-prefs'
 
 export interface CockpitPalette {
@@ -137,6 +138,9 @@ export function Row(props: {
     </box>
   )
 }
+
+export const limitColor = (ui: CockpitPalette, level: LimitLevel): any =>
+  level === 'out' ? ui.error() : level === 'near' ? ui.warning() : ui.text()
 
 export function workerGlyph(
   ui: CockpitPalette,

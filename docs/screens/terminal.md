@@ -42,7 +42,7 @@ The full list is in [Commands and keys](../reference/commands.md).
 
 ## The sidebar
 
-It stays beside the conversation: how full the context is, the cost, the team and your tasks. Click a line to open it.
+It stays beside the conversation: how full the context is, the cost, [how much of your provider's limit is used](../tui-quota-providers.md), the team and your tasks. Click a line to open it.
 
 ![Pantheon's block in the sidebar](../assets/screens/terminal-sidebar.png)
 

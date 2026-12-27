@@ -13,6 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+- **tui** — the sidebar and the cockpit show how much of each provider's limit is used, and when it starts again
+- **tui** — 16 providers, with the login you already have in OpenCode: from OpenCode Go to OpenAI, Copilot, Z.ai and DeepSeek
+- **settings** — "Provider limits" turns it off, and then no provider is asked. The sidebar also steps aside for `@slkiser/opencode-quota`
+
+### Fixed
+- **settings** — what you change in Appearance is saved again: OpenCode refused the name Pantheon gave to its file, and the choice was lost
+
 ## [v2.13.1] - 2026-12-26
 
 ### 🆕 What's New

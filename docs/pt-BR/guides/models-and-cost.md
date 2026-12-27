@@ -45,6 +45,10 @@ O número vem do banco que o OpenCode guarda no seu computador. Se o provedor n�
 
 No painel, o custo da conversa atual aparece na primeira página.
 
+## Veja quanto do limite resta
+
+A barra lateral e a primeira página do painel mostram, para cada provedor em que você entrou, quanto do limite já foi usado e quando ele recomeça. De 80% em diante o número muda de cor. [Quais provedores ele lê](../../tui-quota-providers.md) (em inglês).
+
 ## Defina um teto
 
 ```bash

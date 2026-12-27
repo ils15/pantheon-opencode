@@ -4463,6 +4463,7 @@ async function main(): Promise<void> {
         'applySettings',
         'controlMission',
         'postBoardMessage',
+        'providerUsage',
         'readSettings',
         'runAction',
         'saveSettings',

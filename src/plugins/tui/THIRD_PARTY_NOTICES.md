@@ -1,7 +1,14 @@
 # Third-party notices
 
+The provider requests and answer shapes in `src/pantheon/provider-usage.ts` are
+adapted from `@slkiser/opencode-quota` 6.7.1, licensed under the MIT License.
+
 The `dist/tui-v2.js` bundle includes tree-shaken code and the OpenIcon glyph
 table from `@profullstack/hqtui` 0.11.1, licensed under the MIT License.
+
+Both are covered by the notice below.
+
+Copyright (c) 2026 (`@slkiser/opencode-quota`)
 
 Copyright (c) 2026 HQTUI contributors
 

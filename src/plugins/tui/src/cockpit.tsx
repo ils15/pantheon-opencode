@@ -43,6 +43,7 @@ import { hasLiveMission, missionNotice, stopQuestion } from './cockpit-view-mode
 import { pauseMission, requestMissionCancel, resumeMission } from './mission-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import { ellipsizeEnd, ellipsizeSettingsValue } from './pantheon-settings-state.ts'
+import { cockpitLimits, useProviderLimits } from './provider-limits.ts'
 import { resolveLanguage } from './settings-i18n'
 import { cellWidth } from './sidebar-width.ts'
 import { tuiPrefs } from './tui-prefs'
@@ -151,6 +152,12 @@ export function CockpitView(props: {
 }) {
   const lang = () => resolveLanguage(tuiPrefs().layout?.language)
   const isPt = () => lang() === 'pt-BR'
+  const reading = useProviderLimits(
+    props.context,
+    () => props.workspaceDir,
+    () => tuiPrefs().sidebar.blocks.limits,
+  )
+  const limits = () => cockpitLimits(reading.providers(), reading.now(), isPt())
   const [tab, setTab] = createSignal<CockpitTabId>(pendingInitialTab)
   pendingInitialTab = 'overview'
   const [selection, setSelection] = createSignal<RowSelection>({ index: 0 })
@@ -655,6 +662,7 @@ export function CockpitView(props: {
         <Show when={tab() === 'overview'}>
           <OverviewPage
             {...page}
+            limits={limits}
             openArtifact={(id) => cockpitProviders.openArtifacts?.(id || undefined)}
           />
         </Show>
