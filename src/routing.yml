@@ -301,7 +301,8 @@ handoffs:
 # (zeus → any canonical agent or a valid project custom agent in
 # .opencode/agents/ per src/pantheon/project-agent-resolver.ts;
 # athena/brontes → apollo only; general/explore are denied for every
-# Pantheon caller). "*": allow therefore narrows nothing — it is the
+# Pantheon caller; build, plan and the user's own agents are decided by
+# src/pantheon/outside-caller.ts). "*": allow therefore narrows nothing — it is the
 # permissive default the router reads.
 permission:
   task:

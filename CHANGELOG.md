@@ -13,6 +13,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### 🆕 What's New
+- **The team works from `build` too** — the agent OpenCode opens with can now start the specialists and the parallel workers
+
+### Added
+- **agents** — an agent of yours that edits files can start the specialists, the workers and your project's agents, as `@zeus` does
+- **agents** — `plan`, and any agent whose rules deny `edit`, can start `@apollo` to read, and nobody who writes
+- **agents** — `init_step` says at once when the agent of a step cannot be started from that conversation, before any launch
+
+### Changed
+- **commands** — `/pantheon-teamwork`, `/pantheon-deepwork` and the others written for `@zeus` pass the conversation to `@zeus`, as their files always said
+- **agents** — a refused launch says what to do instead, and that trying again gives the same answer
+
+### Fixed
+- **agents** — in a `build` conversation every worker was refused with `delegation_denied`, and one agent did all the work
+- **agents** — a reviewer named in `verifierAgent` could be an agent the caller may not start
+
 ## [v2.13.1] - 2026-12-26
 
 ### 🆕 What's New

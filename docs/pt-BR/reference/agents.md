@@ -17,6 +17,16 @@ O que cada agente pode fazer se você não mudar nada. As suas `permissions` no 
 
 `@apollo` só trabalha quando outro agente o chama ou quando você escreve `@apollo` na mensagem. Os outros também podem conduzir uma conversa.
 
+## Quando você fala com um agente que não é do Pantheon
+
+| Quem conduz a conversa | Quem ele pode iniciar |
+|---|---|
+| O `build` do OpenCode, ou um agente seu que edita arquivos | Todos os especialistas, os agentes do seu projeto e os trabalhadores temporários, menos `@zeus` |
+| O `plan` do OpenCode, ou um agente seu com `edit` negado nas regras | Só `@apollo`, que lê |
+| Qualquer agente chamado por outro | Ninguém |
+
+As suas regras de `subagent` continuam valendo: `{ "action": "subagent", "resource": "demeter", "effect": "deny" }` impede que `@demeter` seja iniciada.
+
 ## Os arquivos em que cada construtor costuma mexer
 
 | Agente | Pastas |
