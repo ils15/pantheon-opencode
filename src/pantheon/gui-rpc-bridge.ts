@@ -72,6 +72,7 @@ import { open } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ARTIFACT_FILE_EXTENSIONS, ARTIFACT_ROOTS } from '../plugins/tui/gui/paths.js'
+import { enableAutomaticUpdates } from '../plugins/tui/src/enable-automatic-updates.ts'
 import {
   pauseMission,
   readMission,
@@ -237,6 +238,7 @@ export interface GuiRpcHandlers {
 export interface GuiRpcHandlerDependencies {
   readonly workspaceDir: string
   readonly settingsStore?: GuiSettingsStore
+  readonly enableAutomaticUpdates?: (workspaceDir: string) => Promise<void>
   readonly readSettings?: (
     workspaceDir: string,
   ) => Promise<GuiSettingsSnapshot> | GuiSettingsSnapshot
@@ -1022,6 +1024,20 @@ function createApplySettingsHandler(deps: GuiRpcHandlerDependencies): GuiRpcHand
     const keys = ownKeys(input) ?? []
     if (keys.length === 0) {
       return errorEnvelope(400, 'invalid_settings_patch')
+    }
+    const updates = input.updates
+    if (isRecord(updates) && updates.action === 'enable-auto-update') {
+      if (keys.length !== 1 || ownKeys(updates)?.length !== 1) {
+        return errorEnvelope(400, 'invalid_settings_patch')
+      }
+      try {
+        await (deps.enableAutomaticUpdates ?? enableAutomaticUpdates)(deps.workspaceDir)
+      } catch {
+        return errorEnvelope(502, 'automatic_update_setup_failed')
+      }
+      const reader =
+        deps.readSettings ?? ((workspaceDir: string) => readGuiSettingsSnapshot({ workspaceDir }))
+      return okEnvelope(await reader(deps.workspaceDir))
     }
     const applier =
       deps.applySettings ??

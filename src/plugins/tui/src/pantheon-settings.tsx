@@ -48,6 +48,7 @@ import {
   writeDecisionRouterConfig,
 } from './decision-router-state.ts'
 import { buildDoctorTab } from './doctor-state.ts'
+import { enableAutomaticUpdates } from './enable-automatic-updates.ts'
 import {
   cleanLegacyArtifacts,
   formatBytes,
@@ -1093,6 +1094,29 @@ function createWindowController(
       .finally(() => setChecking(false))
   }
 
+  const activateAutomaticUpdates = async () => {
+    if (updating()) return
+    const isPt = resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+    setUpdating(true)
+    setNotice(isPt ? 'Configurando atualização automática…' : 'Setting up automatic updates…')
+    try {
+      await enableAutomaticUpdates(workspaceDir)
+      setNotice(
+        isPt
+          ? 'Atualização automática ativada. Reinicie o OpenCode para carregar a versão instalada.'
+          : 'Automatic updates enabled. Restart OpenCode to load the installed version.',
+      )
+    } catch {
+      setNotice(
+        isPt
+          ? 'Falha na configuração. No terminal, tente opencode plugin add pantheon-opencode@latest.'
+          : 'Setup failed. In the terminal, try opencode plugin add pantheon-opencode@latest.',
+      )
+    } finally {
+      setUpdating(false)
+    }
+  }
+
   const runUpdateNow = () => {
     if (updating()) return
     const isPt = resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
@@ -1550,6 +1574,7 @@ function createWindowController(
       const row = list[index]
       if (row?.action === 'update-check') checkUpdatesNow()
       else if (row?.action === 'update-run') runUpdateNow()
+      else if (row?.action === 'update-auto') void activateAutomaticUpdates()
       else if (row?.action === 'legacy-scan') {
         setConfirmPurge(false)
         scanLegacyNow()
@@ -1575,6 +1600,7 @@ function createWindowController(
       const row = rows()[selected()]
       if (row?.action === 'update-check') checkUpdatesNow()
       else if (row?.action === 'update-run') runUpdateNow()
+      else if (row?.action === 'update-auto') void activateAutomaticUpdates()
       else if (row?.action === 'legacy-scan') {
         setConfirmPurge(false)
         scanLegacyNow()

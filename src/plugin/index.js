@@ -11105,18 +11105,27 @@ function parseVerifierVerdict(transcript, branch) {
   const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const name = new RegExp(`(?<![\\w/-])${escaped}(?![\\w-])`);
   const allLines = messages.flatMap((text3) => text3.split(/\r?\n/));
-  if (allLines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return "BLOCK";
+  if (allLines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return { verdict: "BLOCK" };
   const lastLines = (messages.at(-1) ?? "").split(/\r?\n/).reverse();
   let foundInLastBlock;
+  let trailingNotes = [];
   for (const line of lastLines) {
     if (line.trim() === "") continue;
     const plain = line.replace(/[*`|]/g, " ").replace(/^ {0,3}(?:[-#]+ +)?/, "");
-    const [, subject, word] = /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? [];
-    if (word === void 0) return foundInLastBlock;
-    if (subject === branch) {
-      if (/^BLOCK\b/i.test(word)) return "BLOCK";
-      foundInLastBlock = "APPROVE";
+    const [, subject, word, inlineNotes] = /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)(.*)$/.exec(plain) ?? [];
+    if (word === void 0) {
+      const bullet = /^ {0,3}[-*] (\S.*)$/.exec(line)?.[1];
+      if (!bullet || /\b(?:block|reject)/i.test(bullet)) return foundInLastBlock;
+      trailingNotes.unshift(bullet);
+      continue;
     }
+    if (trailingNotes.length > 0 && word !== "APPROVE_WITH_NOTES") return foundInLastBlock;
+    if (subject === branch) {
+      if (/^BLOCK\b/i.test(word)) return { verdict: "BLOCK" };
+      const notes = [inlineNotes?.trim(), ...trailingNotes].filter(Boolean).join(" \xB7 ").slice(0, 400);
+      foundInLastBlock = { verdict: "APPROVE", ...notes ? { notes } : {} };
+    }
+    trailingNotes = [];
   }
   return foundInLastBlock;
 }
@@ -11199,7 +11208,7 @@ async function verifyEphemeralBranches(input) {
             "<branch>: APPROVE",
             "<branch>: APPROVE_WITH_NOTES <notes>",
             "<branch>: BLOCK <reason>",
-            "Write nothing after APPROVE and nothing below these lines. Any other wording blocks the branch.",
+            "Write nothing after APPROVE. For APPROVE_WITH_NOTES, use inline notes or bullets immediately below that line. Keep the verdict block at the end.",
             "",
             ...diffs.map(
               (d) => `--- ${d.target.branch} (step: ${d.target.stepKey}, worker: @${d.target.workerRole}) ---
@@ -11245,7 +11254,7 @@ ${d.patch || "(empty diff)"}`)
       const { target, diffSummary: itemDiffSummary, gitError } = item;
       const parsed = parseVerifierVerdict(transcript ?? [], target.branch);
       const itemError = gitError ?? batchError ?? (parsed === void 0 ? `no verdict from ${verifierAgent}; treat as unreviewed` : void 0);
-      const verdict = itemError ? "BLOCK" : parsed ?? "BLOCK";
+      const verdict = itemError ? "BLOCK" : parsed?.verdict ?? "BLOCK";
       let recordError;
       if (item.sha) {
         try {
@@ -11263,7 +11272,7 @@ ${d.patch || "(empty diff)"}`)
           from: verifierAgent,
           to: [target.workerRole],
           tag: verdict === "APPROVE" ? "done" : "blocker",
-          body: verdict === "APPROVE" ? `[done] @${target.workerRole} Verified ${target.branch} (${verifierAgent}): APPROVE${itemDiffSummary ? ` (${itemDiffSummary})` : ""}` : `[blocker] @${target.workerRole} Verification failed for ${target.branch} (${verifierAgent}): ${itemError ?? "BLOCK"}`
+          body: verdict === "APPROVE" ? `[done] @${target.workerRole} Verified ${target.branch} (${verifierAgent}): APPROVE${parsed?.notes ? `_WITH_NOTES \u2014 ${parsed.notes}` : ""}${itemDiffSummary ? ` (${itemDiffSummary})` : ""}` : `[blocker] @${target.workerRole} Verification failed for ${target.branch} (${verifierAgent}): ${itemError ?? "BLOCK"}`
         });
         boardSeq = msg.seq;
       } catch {
@@ -20300,13 +20309,13 @@ function readApprovalsSummary(workspaceDir) {
     if (!existsSync22(filePath)) return empty;
     const parsed = JSON.parse(readFileSync22(filePath, "utf8"));
     const rawList = Array.isArray(parsed.checkpoints) ? parsed.checkpoints : [];
-    let pending = 0;
+    let pending2 = 0;
     const items = [];
     for (const item of rawList) {
       if (item === null || typeof item !== "object" || Array.isArray(item)) continue;
       const row = item;
       const status = typeof row.status === "string" ? row.status : "unknown";
-      if (status === "pending") pending += 1;
+      if (status === "pending") pending2 += 1;
       if (items.length < 25) {
         items.push({
           id: typeof row.id === "string" ? row.id : "",
@@ -20318,7 +20327,7 @@ function readApprovalsSummary(workspaceDir) {
         });
       }
     }
-    return { total: rawList.length, pending, items };
+    return { total: rawList.length, pending: pending2, items };
   } catch {
     return empty;
   }
@@ -23400,6 +23409,23 @@ import { open } from "node:fs/promises";
 import { isAbsolute as isAbsolute12, join as join28, relative as relative10, resolve as resolve25, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 
+// src/plugins/tui/src/enable-automatic-updates.ts
+import { execFile as execFile8 } from "node:child_process";
+import { promisify as promisify7 } from "node:util";
+var AUTOMATIC_UPDATE_PACKAGE = "pantheon-opencode@latest";
+var runOpenCode = promisify7(execFile8);
+var pending;
+function enableAutomaticUpdates(workspaceDir) {
+  pending ??= runOpenCode("opencode", ["plugin", "add", AUTOMATIC_UPDATE_PACKAGE], {
+    cwd: workspaceDir,
+    timeout: 6e4,
+    windowsHide: true
+  }).then(() => void 0).finally(() => {
+    pending = void 0;
+  });
+  return pending;
+}
+
 // src/pantheon/provider-usage.ts
 var MINUTE = 6e4;
 var REUSE_MS = 5 * MINUTE;
@@ -24717,6 +24743,19 @@ function createApplySettingsHandler(deps) {
     const keys = ownKeys(input) ?? [];
     if (keys.length === 0) {
       return errorEnvelope(400, "invalid_settings_patch");
+    }
+    const updates = input.updates;
+    if (isRecord6(updates) && updates.action === "enable-auto-update") {
+      if (keys.length !== 1 || ownKeys(updates)?.length !== 1) {
+        return errorEnvelope(400, "invalid_settings_patch");
+      }
+      try {
+        await (deps.enableAutomaticUpdates ?? enableAutomaticUpdates)(deps.workspaceDir);
+      } catch {
+        return errorEnvelope(502, "automatic_update_setup_failed");
+      }
+      const reader = deps.readSettings ?? ((workspaceDir) => readGuiSettingsSnapshot({ workspaceDir }));
+      return okEnvelope(await reader(deps.workspaceDir));
     }
     const applier = deps.applySettings ?? ((workspaceDir, patch) => applyGuiSettingsPatch(patch, { workspaceDir }));
     const result = await applier(deps.workspaceDir, input);
@@ -27713,7 +27752,7 @@ function costNothing(error) {
 }
 var UNSENT = /UnsupportedModel|ModelNotFound|ProviderNotFound|InvalidRequest|Unavailable/;
 var UNPAID_REASON = "the provider refused the call, nothing was charged";
-async function settleLate(dbPath, pending, settle, reservationId) {
+async function settleLate(dbPath, pending2, settle, reservationId) {
   const finish = (act) => {
     try {
       const ledger = openLocalDecisionBudgetLedger({ dbPath });
@@ -27726,7 +27765,7 @@ async function settleLate(dbPath, pending, settle, reservationId) {
     }
   };
   try {
-    const response = await pending;
+    const response = await pending2;
     finish((ledger) => settle(ledger, response));
   } catch (error) {
     if (costNothing(error)) {
@@ -27837,10 +27876,10 @@ async function runGatedNativeJevCall(params) {
     };
     let response;
     let timer;
-    const pending = Promise.resolve().then(() => params.runtime.decide(prepared.request));
+    const pending2 = Promise.resolve().then(() => params.runtime.decide(prepared.request));
     try {
       response = await Promise.race([
-        pending,
+        pending2,
         new Promise((_, reject) => {
           timer = setTimeout(
             () => reject(new DecisionTimeoutError()),
@@ -27850,7 +27889,7 @@ async function runGatedNativeJevCall(params) {
       ]);
     } catch (err) {
       if (err instanceof DecisionTimeoutError) {
-        void settleLate(dbPath, pending, settle, reservationId);
+        void settleLate(dbPath, pending2, settle, reservationId);
       } else if (costNothing(err)) {
         ledger.releaseReservation(reservationId, UNPAID_REASON);
       }
@@ -30210,12 +30249,12 @@ function evaluateReproductionGate(params) {
 }
 
 // src/pantheon/review-due.ts
-import { execFile as execFile9 } from "node:child_process";
+import { execFile as execFile10 } from "node:child_process";
 import { readFileSync as readFileSync31 } from "node:fs";
 import { join as join37 } from "node:path";
 
 // src/pantheon/shell-tree-watch.ts
-import { execFile as execFile8 } from "node:child_process";
+import { execFile as execFile9 } from "node:child_process";
 import { lstatSync as lstatSync7 } from "node:fs";
 import { join as join36 } from "node:path";
 var STATUS_TIMEOUT_MS = 2e3;
@@ -30223,7 +30262,7 @@ var MAX_PENDING = 64;
 var MAX_LISTED = 10;
 function gitStatus(cwd) {
   return new Promise((done) => {
-    execFile8(
+    execFile9(
       "git",
       ["--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall", "--no-renames"],
       { cwd, timeout: STATUS_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
@@ -30255,7 +30294,7 @@ function changedPaths(before, after2) {
   return [...paths].filter((path4) => before.get(path4) !== after2.get(path4)).sort();
 }
 function createShellTreeWatch() {
-  const pending = /* @__PURE__ */ new Map();
+  const pending2 = /* @__PURE__ */ new Map();
   return {
     async before({ callID, sessionID, agent, rootDir }) {
       const lease = getFileLease(sessionID);
@@ -30267,13 +30306,13 @@ function createShellTreeWatch() {
       if (shared) return;
       const state = await snapshot(root);
       if (state === void 0) return;
-      pending.set(callID, { rootDir: root, before: state });
-      if (pending.size > MAX_PENDING) pending.delete([...pending.keys()][0] ?? "");
+      pending2.set(callID, { rootDir: root, before: state });
+      if (pending2.size > MAX_PENDING) pending2.delete([...pending2.keys()][0] ?? "");
     },
     async after({ callID, sessionID }) {
-      const watch = pending.get(callID);
+      const watch = pending2.get(callID);
       if (watch === void 0) return void 0;
-      pending.delete(callID);
+      pending2.delete(callID);
       const now = await snapshot(watch.rootDir);
       if (now === void 0) return void 0;
       const lease = getFileLease(sessionID);
@@ -30387,7 +30426,7 @@ function filesDueForReview(files) {
 }
 function git3(cwd, args) {
   return new Promise((done) => {
-    execFile9(
+    execFile10(
       "git",
       ["--no-optional-locks", ...args],
       { cwd, timeout: GIT_TIMEOUT_MS, maxBuffer: MAX_DIFF_BYTES },
@@ -32552,7 +32591,7 @@ import { readFileSync as readFileSync34, realpathSync as realpathSync16, writeFi
 import { extname as extname4, join as join41, relative as relative13 } from "node:path";
 
 // src/pantheon/source-files.ts
-import { execFile as execFile10 } from "node:child_process";
+import { execFile as execFile11 } from "node:child_process";
 import { lstatSync as lstatSync8 } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { extname as extname3, join as join40, relative as relative12, resolve as resolve32 } from "node:path";
@@ -32576,7 +32615,7 @@ function createHostBreaks() {
 }
 function git4(root, args) {
   return new Promise((done) => {
-    execFile10(
+    execFile11(
       "git",
       ["--literal-pathspecs", "ls-files", "-z", ...args],
       { cwd: root, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } },
@@ -32595,13 +32634,13 @@ async function gitFiles(root, scope) {
 }
 async function walkedFiles(root, scope) {
   const found = [];
-  const pending = [resolve32(root, scope)];
-  for (let dir = pending.pop(); dir !== void 0; dir = pending.pop()) {
+  const pending2 = [resolve32(root, scope)];
+  for (let dir = pending2.pop(); dir !== void 0; dir = pending2.pop()) {
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (entry.name.startsWith(".") || SKIPPED_DIRS.has(entry.name)) continue;
       const path4 = join40(dir, entry.name);
-      if (entry.isDirectory()) pending.push(path4);
+      if (entry.isDirectory()) pending2.push(path4);
       else if (entry.isFile()) found.push(relative12(root, path4));
     }
     if (found.length > MAX_SOURCE_FILES * 4) break;
@@ -33702,7 +33741,7 @@ function createCodemapTools(fallbackDir) {
 }
 
 // src/pantheon/cost-command.ts
-import { execFile as execFile11 } from "node:child_process";
+import { execFile as execFile12 } from "node:child_process";
 import { accessSync as accessSync2, constants as constants4, existsSync as existsSync35, statSync as statSync13 } from "node:fs";
 import { delimiter, dirname as dirname20, join as join45 } from "node:path";
 import { fileURLToPath as fileURLToPath7 } from "node:url";
@@ -33946,22 +33985,22 @@ function loadPricing(options) {
         }
       };
     }
-    const pending2 = refreshPricingCatalog(options);
+    const pending3 = refreshPricingCatalog(options);
     return {
       snapshot: unavailableSnapshot(
         "no cached models.dev catalog yet; fetching one in the background"
       ),
-      pending: pending2.then(() => void 0)
+      pending: pending3.then(() => void 0)
     };
   }
   const snapshot2 = snapshotFromCatalog(catalog, now, ttlMs, false);
   if (!snapshot2.stale || offline) {
     return { snapshot: offline ? { ...snapshot2, offline: true } : snapshot2 };
   }
-  const pending = refreshPricingCatalog(options);
+  const pending2 = refreshPricingCatalog(options);
   return {
     snapshot: { ...snapshot2, refreshing: true },
-    pending: pending.then(() => void 0)
+    pending: pending2.then(() => void 0)
   };
 }
 async function forceRefreshPricing(options) {
@@ -34821,7 +34860,7 @@ function defaultIsExecutable(path4) {
 }
 function defaultExecFile(file, args) {
   return new Promise((resolve35, reject) => {
-    execFile11(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
+    execFile12(file, [...args], { encoding: "utf8", windowsHide: true }, (error, stdout, stderr) => {
       if (error) {
         const failure = error;
         if (typeof failure.stdout !== "string") failure.stdout = stdout;
@@ -36593,7 +36632,7 @@ function createHashlineEditTool(fallbackDir, editPermission) {
 }
 
 // src/pantheon/pr-feedback.ts
-import { execFile as execFile12 } from "node:child_process";
+import { execFile as execFile13 } from "node:child_process";
 var MAX_LOGS = 5;
 var MAX_COMMENTS = 20;
 var MAX_COMMENT_CHARS = 600;
@@ -36608,7 +36647,7 @@ var FAILED = /* @__PURE__ */ new Set([
   "error"
 ]);
 var runGh = (args, cwd) => new Promise((resolve35, reject) => {
-  execFile12(
+  execFile13(
     "gh",
     [...args],
     { cwd, timeout: 3e4, maxBuffer: 32 * 1024 * 1024, windowsHide: true },
@@ -36798,7 +36837,7 @@ async function readByRest(gh, cwd, repo, pr) {
 }
 async function findPullRequest(gh, cwd, repo) {
   const branch = await new Promise((resolve35) => {
-    execFile12(
+    execFile13(
       "git",
       ["branch", "--show-current"],
       { cwd, timeout: 5e3 },

@@ -958,28 +958,41 @@ export function partitionBranchesForVerifiers<T>(items: readonly T[]): T[][] {
 function parseVerifierVerdict(
   transcript: readonly unknown[],
   branch: string,
-): 'APPROVE' | 'BLOCK' | undefined {
+): { verdict: 'APPROVE' | 'BLOCK'; notes?: string } | undefined {
   const messages = transcript
     .map((entry) => assistantTexts(entry).join('\n').trimEnd())
     .filter((text) => text !== '')
   const escaped = branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const name = new RegExp(`(?<![\\w/-])${escaped}(?![\\w-])`)
   const allLines = messages.flatMap((text) => text.split(/\r?\n/))
-  if (allLines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return 'BLOCK'
+  if (allLines.some((line) => name.test(line) && /\bBLOCK/i.test(line))) return { verdict: 'BLOCK' }
 
   const lastLines = (messages.at(-1) ?? '').split(/\r?\n/).reverse()
-  let foundInLastBlock: 'APPROVE' | 'BLOCK' | undefined
+  let foundInLastBlock: { verdict: 'APPROVE'; notes?: string } | undefined
+  let trailingNotes: string[] = []
   for (const line of lastLines) {
     if (line.trim() === '') continue
-    // Four spaces are quoted code. A list marker, heading, table bar, bold or code around the name is decoration.
+    // Four spaces are quoted code. Markdown decoration may surround verdicts.
     const plain = line.replace(/[*`|]/g, ' ').replace(/^ {0,3}(?:[-#]+ +)?/, '')
-    const [, subject, word] =
-      /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)/.exec(plain) ?? []
-    if (word === undefined) return foundInLastBlock
-    if (subject === branch) {
-      if (/^BLOCK\b/i.test(word)) return 'BLOCK'
-      foundInLastBlock = 'APPROVE'
+    const [, subject, word, inlineNotes] =
+      /^(\S+?)\s*[:\s]\s*(APPROVE\s*$|APPROVE_WITH_NOTES\b|BLOCK\b)(.*)$/.exec(plain) ?? []
+    if (word === undefined) {
+      const bullet = /^ {0,3}[-*] (\S.*)$/.exec(line)?.[1]
+      if (!bullet || /\b(?:block|reject)/i.test(bullet)) return foundInLastBlock
+      trailingNotes.unshift(bullet)
+      continue
     }
+    // Only an explicit APPROVE_WITH_NOTES can introduce a list of notes.
+    if (trailingNotes.length > 0 && word !== 'APPROVE_WITH_NOTES') return foundInLastBlock
+    if (subject === branch) {
+      if (/^BLOCK\b/i.test(word)) return { verdict: 'BLOCK' }
+      const notes = [inlineNotes?.trim(), ...trailingNotes]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 400)
+      foundInLastBlock = { verdict: 'APPROVE', ...(notes ? { notes } : {}) }
+    }
+    trailingNotes = []
   }
   return foundInLastBlock
 }
@@ -1106,7 +1119,7 @@ export async function verifyEphemeralBranches(
             '<branch>: APPROVE',
             '<branch>: APPROVE_WITH_NOTES <notes>',
             '<branch>: BLOCK <reason>',
-            'Write nothing after APPROVE and nothing below these lines. Any other wording blocks the branch.',
+            'Write nothing after APPROVE. For APPROVE_WITH_NOTES, use inline notes or bullets immediately below that line. Keep the verdict block at the end.',
             '',
             ...diffs.map(
               (d) =>
@@ -1160,7 +1173,7 @@ export async function verifyEphemeralBranches(
         gitError ??
         batchError ??
         (parsed === undefined ? `no verdict from ${verifierAgent}; treat as unreviewed` : undefined)
-      const verdict = itemError ? 'BLOCK' : (parsed ?? 'BLOCK')
+      const verdict = itemError ? 'BLOCK' : (parsed?.verdict ?? 'BLOCK')
       let recordError: string | undefined
       if (item.sha) {
         try {
@@ -1181,7 +1194,7 @@ export async function verifyEphemeralBranches(
           tag: verdict === 'APPROVE' ? 'done' : 'blocker',
           body:
             verdict === 'APPROVE'
-              ? `[done] @${target.workerRole} Verified ${target.branch} (${verifierAgent}): APPROVE${itemDiffSummary ? ` (${itemDiffSummary})` : ''}`
+              ? `[done] @${target.workerRole} Verified ${target.branch} (${verifierAgent}): APPROVE${parsed?.notes ? `_WITH_NOTES — ${parsed.notes}` : ''}${itemDiffSummary ? ` (${itemDiffSummary})` : ''}`
               : `[blocker] @${target.workerRole} Verification failed for ${target.branch} (${verifierAgent}): ${itemError ?? 'BLOCK'}`,
         })
         boardSeq = msg.seq

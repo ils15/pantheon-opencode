@@ -13,6 +13,24 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.13.3] - 2026-12-27
+
+### 🆕 What's New
+
+- **Automatic updates** — enable the stable OpenCode channel from terminal or Desktop settings
+- **Team reviews** — approve branches with a follow-up list of review notes
+
+### Added
+
+- **settings** — enable automatic stable updates through OpenCode in the terminal and Desktop
+
+### Changed
+
+- **teamwork** — document how to integrate reviewed sibling branches and finish their steps before follow-up work
+### Fixed
+
+- **teamwork** — recognize a final approval with bulleted notes and save the notes on the board
+
 ## [v2.13.2] - 2026-12-27
 
 ### 🆕 What's New
