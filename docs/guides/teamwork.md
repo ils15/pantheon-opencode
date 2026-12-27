@@ -6,7 +6,7 @@
 /pantheon-teamwork Translate the settings screens. Each screen in src/screens/settings/ is independent. Done when no text is left in the code and the tests pass.
 ```
 
-See how the team reviewed the camera and the guided tour in [the 3D Solar System](../gains/solar-system.md).
+See how Pantheon organized the work from setup to delivery in [the 3D Solar System](../gains/solar-system.md).
 
 ## What happens
 

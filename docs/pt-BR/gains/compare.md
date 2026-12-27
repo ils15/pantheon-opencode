@@ -25,7 +25,7 @@ O OpenCode sozinho já é uma ferramenta completa. Esta página diz o que o Pant
 - faz mudanças pequenas e revisa cada uma;
 - seu projeto já tem agentes e regras que funcionam bem;
 - sua cota é muito pequena;
-- usa um modelo barato para fazer algo do zero: [no nosso teste](bakery.md), um agente sozinho entregou mais vezes.
+- usa um modelo barato para fazer algo do zero: [no nosso teste](measured.md), um agente sozinho entregou mais vezes.
 
 ## Costuma ajudar se
 

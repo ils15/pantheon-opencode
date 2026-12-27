@@ -6,7 +6,7 @@ All of them are public, in [`bench/fixtures`](https://github.com/ils15/pantheon-
 
 For jobs you can look at, see [the bakery](bakery.md): a logo, a site and an app made from zero.
 
-See how the team reviewed the camera and the guided tour in [the 3D Solar System](solar-system.md).
+See how Pantheon organized the work from setup to delivery in [the 3D Solar System](solar-system.md).
 
 ## Five jobs in an online shop
 

@@ -1,43 +1,37 @@
 # Sistema Solar em 3D
 
-Um pedido de uma linha virou um site em português com oito planetas em órbita, uma viagem guiada e um painel para explorar cada astro. Durante a execução, o Pantheon recusou as quatro chamadas da equipe. Como o site ficou pronto?
+Com um pedido para criar um site animado em 3D, o Pantheon planejou, implementou e testou uma experiência interativa sobre o Sistema Solar. O usuário aprovou o plano inicial e, após a primeira entrega, pediu mapas mais realistas.
 
 ![Visão geral do Sistema Solar no computador, com as órbitas e os controles da cena](../../assets/solar-system/desktop-hero.webp)
 
 ## Do pedido ao plano
 
-O [pedido original](https://github.com/ils15/sistema-solar-3d/blob/main/docs/prompts/01-comando-inicial.md) usou [trabalho em equipe](../guides/teamwork.md). Para experimentar, cole no OpenCode:
+O usuário usou `/pantheon-teamwork` para pedir um site moderno sobre o Sistema Solar. O Pantheon organizou o trabalho em sete tarefas no Deepwork, com critérios de aceite para a cena, os controles, o conteúdo em português, a acessibilidade e os testes no navegador. A aprovação do usuário liberou a implementação. [Pedido original](https://github.com/ils15/sistema-solar-3d/blob/main/docs/prompts/01-comando-inicial.md) · [Plano aprovado](https://github.com/ils15/sistema-solar-3d/blob/main/docs/pantheon/deepwork/PLAN.md)
 
-```text
-/pantheon-teamwork Crie uma pasta e monte um site moderno e animado sobre o Sistema Solar em 3D.
-```
+## Como o Pantheon dividiu o trabalho
 
-Antes de começar, o usuário aprovou um [plano de sete tarefas](https://github.com/ils15/sistema-solar-3d/blob/main/docs/pantheon/deepwork/PLAN.md). A primeira definiu os dados e como a interface controlaria a cena em Three.js. Quatro partes podiam então avançar separadamente — cena 3D, estilos, interação e testes com documentação. As duas últimas tarefas reuniam o trabalho e conferiam o resultado.
+Zeus iniciou o projeto em Vite e definiu os dados dos astros e o contrato entre a interface e a cena em Three.js. Sobre essa base, preparou quatro briefings com objetivos, arquivos sob responsabilidade de cada frente e critérios de entrega.
 
-## Por que a equipe parou
+| Frente | O que entregou |
+|---|---|
+| Cena 3D | Sol, oito planetas, órbitas, anéis, luas e câmera com foco em cada astro |
+| Design e CSS | Layout responsivo, foco visível e suporte a movimento reduzido |
+| Interface | Controles da simulação, viagem guiada, painel de detalhes e catálogo com filtros |
+| Testes e documentação | Roteiro Playwright, capturas e instruções para rodar o site |
 
-A conversa começou com `build` no OpenCode 2.3.0. O Pantheon **2.13.1** respondeu `delegation_denied` às quatro tentativas. O agente principal fez as quatro partes em cópias separadas do projeto. A revisão de `@themis` continuou independente.
+Nesta execução, Zeus implementou as frentes em branches de trabalho isoladas e Themis revisou cada uma antes da integração. Os briefings mostram como uma tarefa ampla se transforma em partes prontas para delegar. [Briefings de execução](https://github.com/ils15/sistema-solar-3d/tree/main/docs/prompts) · [Guia de trabalho em equipe](../guides/teamwork.md)
 
-A [2.13.2](../help/whats-new.md) corrige esse bloqueio. Agora `build` pode chamar a equipe e `/pantheon-teamwork` passa a conversa para `@zeus`. As capturas e os resultados desta página são da execução original.
+## Da integração ao acabamento
 
-## O que a revisão encontrou
-
-- **A câmera cortava Netuno.** A cena cabia na tela ao abrir, mas parte da órbita saía do quadro segundos depois. A correção levou em conta a órbita inteira ao calcular a distância da câmera.
-- **Um clique encerrava a viagem.** Ao escolher outro planeta na cena, o visitante perdia o passeio. Agora a viagem segue a partir do planeta escolhido.
-
-O [registro das revisões](https://github.com/ils15/sistema-solar-3d/blob/main/docs/pantheon/evidence/board-solar-system-3d.ndjson) mostra os bloqueios, as correções e as aprovações antes de juntar as partes.
-
-## O último pedido
-
-O usuário pediu [texturas mais realistas](https://github.com/ils15/sistema-solar-3d/blob/main/docs/prompts/08-texturas-realistas.md). O site passou a carregar mapas locais, com nuvens sobre a Terra e detalhes nos anéis de Saturno. Se um mapa falhar, a textura gerada pelo código continua disponível.
+O Pantheon integrou as partes revisadas, conferiu a navegação e rodou o site no navegador. A pedido do usuário, incorporou mapas do Solar System Scope em WebP, acrescentou uma camada de nuvens à Terra e aplicou uma textura radial aos anéis de Saturno. As texturas geradas pelo código ficaram disponíveis quando um mapa não carrega.
 
 ![Comparação das texturas geradas pelo código com os mapas reais aplicados aos astros](../../assets/solar-system/antes-depois.webp)
 
 *Mapas do [Solar System Scope](https://www.solarsystemscope.com/textures/), redimensionados e convertidos para WebP sob [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Veja os [créditos por imagem](https://github.com/ils15/sistema-solar-3d/blob/main/src/assets/textures/CREDITS.md).*
 
-## Como conferir
+## O que foi entregue
 
-O [estudo de caso](https://github.com/ils15/sistema-solar-3d/blob/main/docs/ESTUDO-DE-CASO-PANTHEON.md) registra **70 de 70 verificações aprovadas** no computador, no celular e com movimento reduzido. Compare as [capturas em cada tela](https://github.com/ils15/sistema-solar-3d/tree/main/docs/evidence/screenshots) ou abra o [projeto](https://github.com/ils15/sistema-solar-3d) e rode o site localmente.
+O site reúne uma cena 3D navegável, viagem guiada, catálogo filtrável e comparativo de tamanhos e distâncias. O Deepwork registrou **7 de 7 tarefas concluídas**, e o teste final aprovou **70 de 70 verificações** em computador, celular e com movimento reduzido. [Repositório do projeto](https://github.com/ils15/sistema-solar-3d) · [Capturas do resultado](https://github.com/ils15/sistema-solar-3d/tree/main/docs/evidence/screenshots)
 
 ```bash
 git clone https://github.com/ils15/sistema-solar-3d.git

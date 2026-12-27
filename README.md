@@ -8,7 +8,7 @@ Pantheon is an [OpenCode](https://opencode.ai/) plugin with 8 agents. You make a
 
 ![Terminal dashboard: what needs you, who is working and how many steps are done](docs/assets/screens/terminal-overview.png)
 
-[2.13.2](docs/help/whats-new.md) shows limits for 16 providers and lets you call the team from `build`. See the problem behind the fix in [the 3D Solar System](docs/gains/solar-system.md).
+[2.13.2](docs/help/whats-new.md) shows limits for 16 providers and lets you call the team from `build`. See how Pantheon organized the work in [the 3D Solar System](docs/gains/solar-system.md).
 
 ## Start
 

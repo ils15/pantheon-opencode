@@ -6,7 +6,7 @@ Todos são públicos, em [`bench/fixtures`](https://github.com/ils15/pantheon-op
 
 Para ver trabalhos com imagem, há [a padaria](bakery.md): logo, site e app feitos do zero.
 
-Veja como a equipe revisou a câmera e a viagem guiada no [Sistema Solar em 3D](solar-system.md).
+Veja como o Pantheon organizou da montagem à entrega no [Sistema Solar em 3D](solar-system.md).
 
 ## Cinco trabalhos numa loja
 
