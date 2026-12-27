@@ -30,7 +30,6 @@ import { fileURLToPath } from 'node:url'
 import type { Context } from '@opencode/plugin/tui/context'
 import { useTerminalDimensions } from '@opentui/solid'
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js'
-import { enableAutomaticUpdates } from '../../../pantheon/enable-automatic-updates.ts'
 import {
   buildAutonomyTab,
   type DecisionBudgets,
@@ -49,6 +48,7 @@ import {
   writeDecisionRouterConfig,
 } from './decision-router-state.ts'
 import { buildDoctorTab } from './doctor-state.ts'
+import { enableAutomaticUpdates } from './enable-automatic-updates.ts'
 import {
   cleanLegacyArtifacts,
   formatBytes,

@@ -10828,25 +10828,6 @@ function resolvePromptHints(context, slotProps) {
 	for (const candidate of candidates) if (typeof candidate === "boolean") return candidate;
 	return true;
 }
-// ../../pantheon/enable-automatic-updates.ts
-const AUTOMATIC_UPDATE_PACKAGE = "pantheon-opencode@latest";
-const runOpenCode = promisify(execFile);
-let pending;
-/** Let OpenCode update its global plugin registration and preserve its options. */
-function enableAutomaticUpdates(workspaceDir) {
-	pending ??= runOpenCode("opencode", [
-		"plugin",
-		"add",
-		AUTOMATIC_UPDATE_PACKAGE
-	], {
-		cwd: workspaceDir,
-		timeout: 6e4,
-		windowsHide: true
-	}).then(() => void 0).finally(() => {
-		pending = void 0;
-	});
-	return pending;
-}
 const DEFAULT_DECISION_BUDGETS = {
 	monthlyUsd: 5,
 	perDecisionUsd: .1
@@ -11825,6 +11806,25 @@ function buildDoctorTab(input) {
 			}] }
 		]
 	};
+}
+// src/enable-automatic-updates.ts
+const AUTOMATIC_UPDATE_PACKAGE = "pantheon-opencode@latest";
+const runOpenCode = promisify(execFile);
+let pending;
+/** Let OpenCode update its global plugin registration and preserve its options. */
+function enableAutomaticUpdates(workspaceDir) {
+	pending ??= runOpenCode("opencode", [
+		"plugin",
+		"add",
+		AUTOMATIC_UPDATE_PACKAGE
+	], {
+		cwd: workspaceDir,
+		timeout: 6e4,
+		windowsHide: true
+	}).then(() => void 0).finally(() => {
+		pending = void 0;
+	});
+	return pending;
 }
 // src/legacy-audit.ts
 /**

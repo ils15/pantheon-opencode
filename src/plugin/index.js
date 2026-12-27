@@ -23409,7 +23409,7 @@ import { open } from "node:fs/promises";
 import { isAbsolute as isAbsolute12, join as join28, relative as relative10, resolve as resolve25, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 
-// src/pantheon/enable-automatic-updates.ts
+// src/plugins/tui/src/enable-automatic-updates.ts
 import { execFile as execFile8 } from "node:child_process";
 import { promisify as promisify7 } from "node:util";
 var AUTOMATIC_UPDATE_PACKAGE = "pantheon-opencode@latest";

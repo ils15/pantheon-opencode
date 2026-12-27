@@ -72,6 +72,7 @@ import { open } from 'node:fs/promises'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { ARTIFACT_FILE_EXTENSIONS, ARTIFACT_ROOTS } from '../plugins/tui/gui/paths.js'
+import { enableAutomaticUpdates } from '../plugins/tui/src/enable-automatic-updates.ts'
 import {
   pauseMission,
   readMission,
@@ -85,7 +86,6 @@ import {
   isBoardMessageTag,
 } from './board-messages.ts'
 import { buildHeadlessSnapshot, COCKPIT_SCHEMA } from './cockpit-http.ts'
-import { enableAutomaticUpdates } from './enable-automatic-updates.ts'
 import {
   applyGuiSettingsPatch,
   type GuiSettingsSnapshot,
