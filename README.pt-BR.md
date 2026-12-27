@@ -8,6 +8,8 @@ O Pantheon é um plugin do [OpenCode](https://opencode.ai/) com 8 agentes. Você
 
 ![Painel no terminal: o que precisa de você, quem está trabalhando e quantas etapas estão prontas](docs/assets/screens/terminal-overview.pt-BR.png)
 
+A [2.13.2](docs/pt-BR/help/whats-new.md) mostra os limites de 16 provedores e permite chamar a equipe a partir de `build`. Veja o problema que motivou a correção no [Sistema Solar em 3D](docs/pt-BR/gains/solar-system.md).
+
 ## Comece
 
 Você precisa do OpenCode 2.x e do Node.js 26.3 ou mais novo.

@@ -1,5 +1,11 @@
 # Novidades
 
+## 2.13.2
+
+- **A equipe funciona a partir de `build`.** Você pode chamar especialistas e iniciar trabalhos em paralelo. Veja onde a versão anterior parou no [Sistema Solar em 3D](../gains/solar-system.md) e como a revisão encontrou problemas na câmera e na viagem guiada.
+- **Limites de 16 provedores.** A [barra lateral](../screens/terminal.md#a-barra-lateral) e o painel mostram o uso e o tempo até a renovação, com as contas que você já conectou ao OpenCode.
+- **Os ajustes de aparência voltam a ser salvos.** Você pode desativar a consulta aos provedores em `/pantheon-settings`.
+
 ## 2.13.1
 
 - **As imagens chegam ao modelo.** Um modelo que enxerga agora olha as imagens ele mesmo. Antes o Pantheon as escondia, e desenhos e páginas demoravam muito mais ou nem vinham.

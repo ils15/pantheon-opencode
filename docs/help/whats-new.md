@@ -1,5 +1,11 @@
 # What's new
 
+## 2.13.2
+
+- **The team works from `build`.** You can call specialists and start parallel work. See where the previous version stalled on [the 3D Solar System](../gains/solar-system.md) and how review caught problems with the camera and the guided tour.
+- **Limits for 16 providers.** The [sidebar](../screens/terminal.md#the-sidebar) and dashboard show usage and time until reset for accounts you already connected to OpenCode.
+- **Appearance settings are saved again.** You can turn off provider queries in `/pantheon-settings`.
+
 ## 2.13.1
 
 - **Pictures reach the model.** A model that sees images now looks at them itself. Before, Pantheon hid them, and drawings and pages took far longer or never came.
