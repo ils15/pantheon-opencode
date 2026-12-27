@@ -6,6 +6,8 @@ All of them are public, in [`bench/fixtures`](https://github.com/ils15/pantheon-
 
 For jobs you can look at, see [the bakery](bakery.md): a logo, a site and an app made from zero.
 
+See how the team reviewed the camera and the guided tour in [the 3D Solar System](solar-system.md).
+
 ## Five jobs in an online shop
 
 A project of 32 files, with a database, an API, pages and tests that already pass. Each job has a trap that the request does not spell out, as real ones do.

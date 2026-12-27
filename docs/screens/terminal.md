@@ -48,6 +48,14 @@ It stays beside the conversation: how full the context is, the cost, [how much o
 
 *Drawn with sample data.*
 
+### Provider limits
+
+![Example usage and time until reset for OpenCode Go and OpenAI](../assets/screens/provider-limits.svg)
+
+*In this example, you’ve used 38% of the five-hour OpenCode Go limit. It resets in 2 hours and 10 minutes.*
+
+The active model’s provider shows all periods. Each other provider shows its fullest limit. Open the dashboard for [more detail](../guides/models-and-cost.md#see-how-much-of-your-limit-is-left).
+
 ## When something looks wrong
 
 Press `v` in the dashboard for **Diagnostics**: the latest events, the order of the work and the record of approvals. It is read-only. If a file is damaged, the page says "state unknown" instead of showing it empty.

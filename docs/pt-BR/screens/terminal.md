@@ -48,6 +48,14 @@ Fica ao lado da conversa: quanto do contexto está cheio, o custo, [quanto do li
 
 *Desenhada com dados de exemplo.*
 
+### Limites dos provedores
+
+![Exemplo de uso e tempo até a renovação para OpenCode Go e OpenAI](../../assets/screens/provider-limits.pt-BR.svg)
+
+*Neste exemplo, você usou 38% do limite de cinco horas do OpenCode Go. Ele zera em 2 horas e 10 minutos.*
+
+O provedor do modelo em uso mostra todos os períodos. Para os outros, aparece o limite mais próximo de acabar. Abra o painel para [ver os detalhes](../guides/models-and-cost.md#veja-quanto-do-limite-resta).
+
 ## Quando algo parece errado
 
 Aperte `v` no painel para abrir **Diagnóstico**: os últimos eventos, a ordem do trabalho e o registro das aprovações. É só leitura. Se um arquivo está estragado, a página diz "estado desconhecido" em vez de mostrar vazio.

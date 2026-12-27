@@ -66,6 +66,7 @@ export const PAGE_MAP = [
       ['gains/measured', 'Measured results', 'Resultados medidos'],
       ['gains/examples', 'Real jobs', 'Trabalhos de verdade'],
       ['gains/bakery', 'A bakery, from zero', 'Uma padaria do zero'],
+      ['gains/solar-system', 'The Solar System in 3D', 'Sistema Solar em 3D'],
       ['gains/compare', 'With and without Pantheon', 'Com e sem o Pantheon'],
     ],
   },
