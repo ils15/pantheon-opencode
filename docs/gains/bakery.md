@@ -2,6 +2,25 @@
 
 Forno Marejá is a fictional sourdough bakery. Pantheon received six briefs covering different parts of a digital business, from branding to ordering and maintenance. Each exercise supplied its own files and acceptance criteria. [Project outputs](https://github.com/ils15/pantheon-opencode/tree/bakery-results)
 
+## With Pantheon installed and without Pantheon
+
+Both setups used DeepSeek V4.1 Flash in OpenCode. Each setup received the same six briefs and starting files, with four attempts per brief. With Pantheon installed, Zeus could call specialists and request review. Without Pantheon, a single OpenCode agent did the work.
+
+| Job | With Pantheon | Without Pantheon, one agent |
+|---|---:|---:|
+| Brand | 2 of 4 | 4 of 4 |
+| Website | 3 of 4 | 4 of 4 |
+| API | 4 of 4 | 4 of 4 |
+| Staff panel | 4 of 4 | 4 of 4 |
+| Phone app | 4 of 4 | 3 of 4 |
+| Coupons and inventory | 4 of 4 | 4 of 4 |
+| **Ready to use** | **21 of 24** | **23 of 24** |
+| Criteria met | 331 of 364 (91%) | 360 of 364 (99%) |
+| Mean time per attempt | 11 min | 9 min |
+| Mean cost per attempt | US$0.053 | US$0.051 |
+
+The single agent delivered more usable logos and websites. Pantheon delivered more usable apps. The APIs tied on the initial checks. An additional permissions check showed that all four Pantheon APIs kept customer and staff access separate. One of the four single-agent APIs did the same. [Results for each attempt](https://github.com/ils15/pantheon-opencode/blob/main/bench/everyday/results-2026-12-26.json)
+
 ## Brand
 
 > Make the logo of my bakery, Forno Marejá. It is by the beach, and what we are known for is sourdough baked in a wood-fired oven. I want three SVG files: logo.svg with the symbol and the name, logo-escuro.svg to use on a dark background, and icone.svg with only the symbol, square, that can be recognized when very small, like on a phone. No outside images or fonts.

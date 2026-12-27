@@ -2,6 +2,25 @@
 
 A Forno Marejá é uma padaria fictícia que vende pão de fermentação natural. O Pantheon recebeu seis pedidos que cobrem etapas diferentes de um negócio digital, da marca ao atendimento e à manutenção. Cada exercício trouxe seus próprios arquivos e critérios de entrega. [Código das entregas](https://github.com/ils15/pantheon-opencode/tree/bakery-results)
 
+## Com Pantheon instalado e sem Pantheon
+
+Os dois cenários usaram o mesmo modelo, DeepSeek V4.1 Flash, no OpenCode. Em cada cenário, o agente recebeu os mesmos seis pedidos e os mesmos arquivos de partida, com quatro tentativas por pedido. Com Pantheon instalado, Zeus podia acionar especialistas e pedir revisão. Sem Pantheon, um único agente do OpenCode fez o trabalho.
+
+| Trabalho | Com Pantheon | Sem Pantheon, um agente |
+|---|---:|---:|
+| Marca | 2 de 4 | 4 de 4 |
+| Site | 3 de 4 | 4 de 4 |
+| API | 4 de 4 | 4 de 4 |
+| Painel | 4 de 4 | 4 de 4 |
+| App | 4 de 4 | 3 de 4 |
+| Cupons e estoque | 4 de 4 | 4 de 4 |
+| **Prontos para usar** | **21 de 24** | **23 de 24** |
+| Critérios atendidos | 331 de 364 (91%) | 360 de 364 (99%) |
+| Tempo médio por tentativa | 11 min | 9 min |
+| Custo médio por tentativa | US$ 0,053 | US$ 0,051 |
+
+O agente único entregou mais marcas e sites prontos. O Pantheon entregou mais aplicativos prontos. A API empatou nos testes iniciais. Numa checagem adicional de permissões, as quatro APIs do Pantheon mantiveram o acesso de cliente separado do acesso da equipe. O mesmo ocorreu em uma das quatro APIs do agente único. [Resultados por tentativa](https://github.com/ils15/pantheon-opencode/blob/main/bench/everyday/results-2026-12-26.json)
+
 ## Marca
 
 > Cria a logo da minha padaria, a Forno Marejá. Fica na beira da praia e o forte é pão de fermentação natural assado no forno a lenha. Quero três arquivos SVG: logo.svg com o símbolo e o nome, logo-escuro.svg pra usar em cima de fundo escuro, e icone.svg só com o símbolo, quadrado, que dê pra reconhecer bem pequeno, tipo no celular. Não usa imagem nem fonte de fora.
