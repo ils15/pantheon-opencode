@@ -2745,7 +2745,7 @@ function handleMouseClick(event, action) {
 */
 const LEGACY_TUI_PREFS_STORAGE_KEY = "tui-prefs";
 /** The host turns the key into a file name and refuses anything but letters, digits, `.`, `_`
-*  and `-`, so a directory goes in as a hash: `/home/me/app` and `D:\\app` alike. */
+*  and `-`, so a directory goes in as a hash. */
 const NAMESPACED_TUI_PREFS_STORAGE_KEY_PREFIX = "tui-prefs-";
 /** Marker used to detect a freshly-created namespaced store (no exists API). */
 const LEGACY_MIGRATION_PROBE_KEY = "__pantheonTuiPrefsMigrationProbe";
