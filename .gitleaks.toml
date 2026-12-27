@@ -66,6 +66,15 @@ description = "Slack bot/user/app token (xox[baprs]-)"
 regex = '''xox[baprs]-[A-Za-z0-9-]{10,}'''
 keywords = ["xox"]
 
+# The original synthetic carriesSecret input from closed PR #687.
+# Match only that literal in that file and commit. New commits remain scanned.
+[[rules.allowlists]]
+description = "Historical Jev input test fixture"
+condition = "AND"
+commits = ["d30a5449f116473cd9e449eec06c0c0c9285e3a6"]
+paths = ['''^tests/pantheon/jev-input\.test\.ts$''']
+regexes = ['''^xoxb-1234567890-abc$''']
+
 [[rules]]
 id = "openai-style-key"
 description = "OpenAI-style secret token (sk- prefix, 20+ chars)"
