@@ -1,0 +1,30 @@
+name: tmp windows team
+on:
+  push:
+    branches: [claude/2.13.2-team-outside-zeus]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ['2.6.7']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 22 }
+      - run: npm ci --ignore-scripts
+      - shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/host" && cd "$RUNNER_TEMP/host" && npm init -y >/dev/null && npm i @opencode/cli@${{ matrix.host }} --no-audit --no-fund
+          ls -la node_modules/@opencode/cli/bin
+      - shell: bash
+        env:
+          PANTHEON_TOOL_CANARY_TIMEOUT_MS: '60000'
+        run: |
+          export PANTHEON_TOOL_CANARY_BIN="$(cygpath -w "$RUNNER_TEMP/host/node_modules/@opencode/cli/bin/opencode.exe")"
+          node scripts/build-plugin.mjs
+          node --test --test-reporter=spec tests/canary/team-outside-zeus.test.mjs
