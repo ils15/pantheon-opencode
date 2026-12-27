@@ -36,6 +36,7 @@ import type { AgentForgePermissionGate, EditPermissionGate } from './host-edit-p
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
 import { createNativeMemoryAndPersistenceTools } from './native-memory-tools.ts'
 import { createV2VisionTool, type V2VisionRuntime } from './native-vision.ts'
+import type { OutsideCallerHost } from './outside-caller.ts'
 import { createPrFeedbackTool } from './pr-feedback.ts'
 import { createReviewVerdictTool, type ReviewSyntheticSessionDomain } from './review-verdict.ts'
 import { createV2SkillSearchDefinition } from './skill-search-tool.ts'
@@ -427,6 +428,8 @@ export interface V2ToolShadowOptions {
   readonly editPermission?: EditPermissionGate
   /** Host permission check for creating or removing an agent. */
   readonly agentForgePermission?: AgentForgePermissionGate
+  /** Host lookup of an agent, to learn what a caller outside the roster may do. */
+  readonly getAgent?: OutsideCallerHost['getAgent']
 }
 
 /**
@@ -581,7 +584,9 @@ export function createV2ToolDefinitions(
   definitions.push(todoreadTool)
   definitions.push(createV2SkillSearchDefinition(hostLocationDirectory))
   definitions.push(createDeepworkTool(hostLocationDirectory))
-  definitions.push(createStepLedgerTool(hostLocationDirectory, shadow.sessionDomain))
+  definitions.push(
+    createStepLedgerTool(hostLocationDirectory, shadow.sessionDomain, shadow.getAgent),
+  )
   definitions.push(createAgentForgeTool(hostLocationDirectory, shadow.agentForgePermission))
   definitions.push(...createNativeMemoryAndPersistenceTools(hostLocationDirectory))
   definitions.push(...createCodemapTools(hostLocationDirectory))

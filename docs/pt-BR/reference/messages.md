@@ -91,8 +91,10 @@ Um script que `@themis` roda ainda pode gravar arquivos, porque o Pantheon não 
 | Dois trabalhadores querem o mesmo arquivo | `Step "api2" has overlapping ownedFiles with concurrent same-wave step(s) "api": src/api/orders.mjs` |
 | Você pausou a equipe | `The user paused this mission, so no new worker starts.` |
 | Você tem mudanças sem commit | `This worker started from the last commit and did not see these changes.` |
+| O `plan` tenta iniciar quem edita | `@plan does not edit files, so it cannot have @brontes do it. From here only @apollo can start, to read and search.` |
+| Um trabalhador tenta iniciar outro | `A worker cannot start another worker. Hand the result back to whoever started it.` |
 
-**O que fazer:** no primeiro, espere o outro terminar. No segundo, aperte `p` no painel. No terceiro, faça o commit antes, se o trabalho depende dessas mudanças.
+**O que fazer:** no primeiro, espere o outro terminar. No segundo, aperte `p` no painel. No terceiro, faça o commit antes, se o trabalho depende dessas mudanças. No quarto, mude a conversa para `@zeus` ou `build`. No último, nada. [Quem pode iniciar quem](agents.md#quando-você-fala-com-um-agente-que-não-é-do-pantheon).
 
 ## Não é nenhum destes?
 

@@ -3346,8 +3346,8 @@ function isBoardMessageTag(value) {
 }
 function extractBoardMentions(body) {
   const seen = /* @__PURE__ */ new Set();
-  const matches = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
-  for (const match of matches) {
+  const matches2 = body.matchAll(/(?:^|[\s(])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,63})/g);
+  for (const match of matches2) {
     if (match[1]) seen.add(normalizeAgentToken(match[1]));
   }
   return Array.from(seen);
@@ -6894,6 +6894,10 @@ function evaluateV2Delegation(event, session, existingStatus, origin, options) {
   if (eventCaller !== void 0 && eventCaller !== caller) return "deny";
   if (session.parentID !== void 0 && session.parentID !== null) {
     return "deny";
+  }
+  if (!PANTHEON_AGENTS.has(caller)) {
+    const mayStart = options?.outsideCallerMayStart;
+    return mayStart !== void 0 && managedTargets.every(mayStart) ? "allow" : "deny";
   }
   return managedTargets.every(
     (target) => PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target) : caller === "zeus"
@@ -11527,6 +11531,87 @@ function findObservedCommand(command, sessionID) {
   if (own !== void 0) return own;
   const runs = [...latest.values()].sort((a, b) => b.at - a.at);
   return runs.find((run) => run.exitCode === 0) ?? runs[0];
+}
+
+// src/pantheon/outside-caller.ts
+var ANY_PROJECT_FILE = "any-folder/any-file";
+var READER = "apollo";
+function agentName2(value) {
+  return typeof value === "string" ? canonicalAgentName(value.trim().replace(/^@/, "").toLowerCase()) : "";
+}
+function isOutsideCaller(caller) {
+  const name = agentName2(caller);
+  return name !== "" && !PANTHEON_AGENTS.has(name);
+}
+function unwrap(value) {
+  const record2 = value;
+  const inner = record2?.data ?? record2;
+  return inner !== null && typeof inner === "object" && !Array.isArray(inner) ? inner : void 0;
+}
+function readRules(agent) {
+  const raw = agent?.permissions;
+  if (!Array.isArray(raw)) return void 0;
+  return raw.filter(
+    (rule) => typeof rule?.action === "string" && typeof rule.resource === "string" && typeof rule.effect === "string"
+  );
+}
+function matches(pattern, value) {
+  const source = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+  return new RegExp(`^${source}$`, "s").test(value);
+}
+function effectOf(rules, action, resource) {
+  const applied = rules.filter(
+    (rule) => matches(rule.action, action) && matches(rule.resource, resource)
+  );
+  return applied.at(-1)?.effect ?? "allow";
+}
+async function resolveOutsideCaller(host, caller, sessionID) {
+  const agentID = caller.trim().replace(/^@/, "");
+  const [session, agent] = await Promise.all([
+    sessionID ? host.getSession?.({ sessionID }).catch(() => void 0) : void 0,
+    host.getAgent?.({ agentID }).catch(() => void 0)
+  ]);
+  const name = agentName2(caller);
+  const info = unwrap(session);
+  const rules = readRules(unwrap(agent));
+  const known = { name, rules: rules ?? [] };
+  if (info === void 0 || info.id !== sessionID) {
+    return { ...known, reach: "none", because: "unknown-session" };
+  }
+  if (info.parentID !== void 0 && info.parentID !== null) {
+    return { ...known, reach: "none", because: "child-session" };
+  }
+  if (rules === void 0) return { ...known, reach: "look", because: "unknown-rules" };
+  return effectOf(rules, "edit", ANY_PROJECT_FILE) === "deny" ? { ...known, reach: "look", because: "read-only" } : { ...known, reach: "team" };
+}
+function outsideCallerRefusal(caller, rawTarget) {
+  const target = agentName2(rawTarget);
+  const { name, reach, because } = caller;
+  if (reach === "none") {
+    return because === "child-session" ? "Only the main conversation starts workers, and this session was started by another agent. Do your part here and return the rest to the agent that called you." : "OpenCode did not say which conversation this is, so no worker can start from it. Do the work here.";
+  }
+  if (DENIED_DELEGATION_TARGETS.has(target)) {
+    return `@${target} is OpenCode's own agent. Start it with the \`subagent\` tool, or pick a Pantheon specialist.`;
+  }
+  if (target === "zeus") {
+    return "@zeus leads a conversation and does not run as a worker. Start the specialist that does the work, such as @brontes, @aphrodite or @demeter.";
+  }
+  if (reach === "look" && target !== READER) {
+    const why = because === "read-only" ? `@${name} does not edit files, so it cannot have @${target} do it.` : `OpenCode did not say what @${name} may do, so it cannot start @${target}.`;
+    return `${why} From here only @${READER} can start, to read and search. Every other launch gets this same answer: tell the user to switch the conversation to @zeus or @build when it is time to change files.`;
+  }
+  return void 0;
+}
+function outsideCallerRuleRefusal(caller, rawTarget) {
+  const target = agentName2(rawTarget);
+  const effect = effectOf(caller.rules, "subagent", target);
+  if (effect === "deny") {
+    return `The permission rules do not let @${caller.name} start @${target}. Do the work here, or ask the user to change the \`subagent\` rule.`;
+  }
+  if (effect === "ask") {
+    return `The permission rules ask the user before @${caller.name} starts @${target}, and a step worker cannot ask. Start it with the \`subagent\` tool, which does.`;
+  }
+  return void 0;
 }
 
 // src/pantheon/strategy-store.ts
@@ -17123,15 +17208,15 @@ function checkPlaceholderText(text3, options) {
       "No visible text supplied for the placeholder scan."
     );
   }
-  const matches = PLACEHOLDER_PATTERNS.filter((p) => p.pattern.test(stripped)).map((p) => p.label);
-  if (matches.length > 0) {
+  const matches2 = PLACEHOLDER_PATTERNS.filter((p) => p.pattern.test(stripped)).map((p) => p.label);
+  if (matches2.length > 0) {
     return {
       id: "placeholder-text",
       tier: "Reflex",
       surface,
       status: "FAIL",
-      message: `Placeholder/invented copy heuristics matched: ${matches.join(", ")}`,
-      details: { matches }
+      message: `Placeholder/invented copy heuristics matched: ${matches2.join(", ")}`,
+      details: { matches: matches2 }
     };
   }
   return { id: "placeholder-text", tier: "Reflex", surface, status: "PASS" };
@@ -18631,25 +18716,35 @@ function validateSameWaveOwnedFilesOverlap(stepKey, dependsOn, ownedFiles, steps
     }
   };
 }
-function enforceCallerTargetMatrix(context, targetAgent, action, stepKey) {
+async function launchDenial(context, host, targetAgent, action, stepKey) {
   const rawCaller = context?.agent;
   if (typeof rawCaller !== "string" || rawCaller.trim().length === 0) {
     return void 0;
   }
   const caller = rawCaller.trim().replace(/^@/, "").toLowerCase();
   const target = targetAgent.trim().replace(/^@/, "").toLowerCase();
-  if (!isCallerAllowedToTarget(caller, target)) {
-    return {
-      ok: false,
-      stepKey,
-      action,
-      error: "delegation_denied",
-      caller,
-      target,
-      message: `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only)`
-    };
+  let message;
+  if (isOutsideCaller(caller)) {
+    const outside = await resolveOutsideCaller(host, rawCaller, callerSessionID(context));
+    message = outsideCallerRefusal(outside, target) ?? outsideCallerRuleRefusal(outside, target);
+  } else if (!isCallerAllowedToTarget(caller, target)) {
+    message = `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only). Every launch of it from here gets this same answer: do your part and return the rest to the agent that called you, or tell the user to switch the conversation to @zeus.`;
   }
-  return void 0;
+  if (message === void 0) return void 0;
+  return {
+    ok: false,
+    ...stepKey === void 0 ? {} : { stepKey },
+    action,
+    error: "delegation_denied",
+    caller,
+    target,
+    message
+  };
+}
+async function reviewerDenial(context, host, verifierAgent, stepKey) {
+  if (typeof verifierAgent !== "string") return void 0;
+  const reviewer = verifierAgent.trim().replace(/^@/, "").toLowerCase();
+  return reviewer === "" || reviewer === "themis" ? void 0 : launchDenial(context, host, reviewer, "verify_ephemeral", stepKey);
 }
 function callerSessionID(context) {
   const raw = context?.sessionID;
@@ -18998,7 +19093,11 @@ async function runMissionAction(action, input, context, cwd, sessionDomain) {
   );
   return { ok: true, stepKey, agent, previousAgent: from };
 }
-function createStepLedgerTool(fallbackDir, sessionDomain) {
+function createStepLedgerTool(fallbackDir, sessionDomain, getAgent) {
+  const callerHost = {
+    getSession: typeof sessionDomain?.get === "function" ? async (input) => sessionDomain.get?.(input) : void 0,
+    getAgent
+  };
   return {
     name: "pantheon_step_ledger",
     description: "Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch). Mission control, only when the user asks: pause_mission (no new worker starts; running ones finish) | resume_mission | cancel_mission (stops every worker and closes the open steps; files stay) | cancel_step | reassign_step (agent).",
@@ -19243,6 +19342,8 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
               error: "branches array is required for verify_ephemeral"
             });
           }
+          const reviewerRefused = await reviewerDenial(context, callerHost, input.verifierAgent);
+          if (reviewerRefused) return jsonResult3(reviewerRefused);
           const parentSid = callerSessionID(context);
           const verifyOut = await verifyEphemeralBranches({
             branches,
@@ -19346,9 +19447,12 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
             return { ok: true, entry, unmetDeps };
           });
           if (!outcome.ok) return jsonResult3(outcome.failure);
+          const caller = context?.agent;
+          const refused = isOutsideCaller(caller) && agent !== "specialist" ? await launchDenial(context, callerHost, agent, "spawn_ephemeral", key) : void 0;
           return jsonResult3({
             ok: true,
             step: outcome.entry,
+            ...refused ? { cannotLaunch: refused.message } : {},
             ...outcome.entry.state === "pending" ? { unmet: outcome.unmetDeps } : {}
           });
         }
@@ -19362,7 +19466,13 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult3({ ok: false, error: "objective is required" });
           const agent = typeof input.agent === "string" && input.agent.trim() ? canonicalAgentName(input.agent.trim().replace(/^@/, "")) : launchStore.steps[key]?.agent ?? "brontes";
-          const delegationDenial = enforceCallerTargetMatrix(context, agent, "execute_step", key);
+          const delegationDenial = await launchDenial(
+            context,
+            callerHost,
+            agent,
+            "execute_step",
+            key
+          );
           if (delegationDenial) return jsonResult3(delegationDenial);
           const effectiveOwnedFiles = declaredFiles(
             input.ownedFiles,
@@ -19434,13 +19544,21 @@ function createStepLedgerTool(fallbackDir, sessionDomain) {
           const objective = typeof input.objective === "string" && input.objective.trim() ? input.objective.trim() : launchStore.steps[key]?.objective ?? "";
           if (!objective) return jsonResult3({ ok: false, error: "objective is required" });
           const targetBaseAgent = typeof input.baseAgent === "string" && input.baseAgent.trim() ? input.baseAgent.trim().replace(/^@/, "") : input.readOnly === true ? "apollo" : "brontes";
-          const delegationDenial = enforceCallerTargetMatrix(
+          const delegationDenial = await launchDenial(
             context,
+            callerHost,
             targetBaseAgent,
             "spawn_ephemeral",
             key
           );
           if (delegationDenial) return jsonResult3(delegationDenial);
+          const reviewerRefused = await reviewerDenial(
+            context,
+            callerHost,
+            input.verifierAgent,
+            key
+          );
+          if (reviewerRefused) return jsonResult3(reviewerRefused);
           const effectiveOwnedFiles = declaredFiles(
             input.ownedFiles,
             launchStore.steps[key]?.ownedFiles
@@ -21732,17 +21850,17 @@ function globToRegExp(pattern) {
   const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
   return new RegExp(`^${escaped}$`);
 }
-function matchPermissionRule(rules, agentName2) {
+function matchPermissionRule(rules, agentName3) {
   let matched;
-  const current = canonicalAgentName(agentName2);
+  const current = canonicalAgentName(agentName3);
   for (const [pattern, action] of Object.entries(rules)) {
     if (globToRegExp(canonicalAgentName(pattern)).test(current)) matched = action;
   }
   return matched;
 }
-function isAgentAllowed(rules, agentName2) {
+function isAgentAllowed(rules, agentName3) {
   if (rules === void 0 || Object.keys(rules).length === 0) return true;
-  return matchPermissionRule(rules, agentName2) === "allow";
+  return matchPermissionRule(rules, agentName3) === "allow";
 }
 
 // src/pantheon/delegation-enforce.ts
@@ -23075,18 +23193,18 @@ function hasMeaningfulStructuredContent(content) {
 }
 function rewriteChildContentMirror(content, originalText, replacement) {
   const isHostPlaceholder = originalText.trim() === HOST_EMPTY_RESULT_TEXT;
-  const matches = (value) => typeof value === "string" && (isHostPlaceholder ? value.includes(HOST_EMPTY_RESULT_TEXT) : originalText.trim() === "" && value.trim() === "");
-  if (typeof content === "string") return matches(content) ? replacement : content;
+  const matches2 = (value) => typeof value === "string" && (isHostPlaceholder ? value.includes(HOST_EMPTY_RESULT_TEXT) : originalText.trim() === "" && value.trim() === "");
+  if (typeof content === "string") return matches2(content) ? replacement : content;
   if (Array.isArray(content)) {
     return content.map((part) => {
-      if (typeof part === "string") return matches(part) ? replacement : part;
-      if (part !== null && typeof part === "object" && part.type === "text" && matches(part.text)) {
+      if (typeof part === "string") return matches2(part) ? replacement : part;
+      if (part !== null && typeof part === "object" && part.type === "text" && matches2(part.text)) {
         return { ...part, text: replacement };
       }
       return part;
     });
   }
-  if (content !== null && typeof content === "object" && content.type === "text" && matches(content.text)) {
+  if (content !== null && typeof content === "object" && content.type === "text" && matches2(content.text)) {
     return { ...content, text: replacement };
   }
   return content;
@@ -25121,9 +25239,9 @@ async function syncSchedulesWithHost(input) {
     failed: 0
   };
   let storeChanged = false;
-  const deleteMatches = async (record2, matches, reason) => {
+  const deleteMatches = async (record2, matches2, reason) => {
     let allDeleted = true;
-    for (const item of matches) {
+    for (const item of matches2) {
       const deleted = await deleteHostAutomation(surface.api, item.id);
       if (!deleted.ok) {
         allDeleted = false;
@@ -25159,9 +25277,9 @@ async function syncSchedulesWithHost(input) {
       return matched;
     };
     if (record2.enabled === false) {
-      const matches2 = findMatches();
-      if (matches2.length > 0) {
-        const deleted = await deleteMatches(record2, matches2, "disabled");
+      const matches3 = findMatches();
+      if (matches3.length > 0) {
+        const deleted = await deleteMatches(record2, matches3, "disabled");
         if (deleted) storeChanged = clearHostMarker(record2) || storeChanged;
       } else {
         if (clearHostMarker(record2)) storeChanged = true;
@@ -25172,9 +25290,9 @@ async function syncSchedulesWithHost(input) {
     }
     const mapping = mapScheduleToHostAutomation(record2);
     if (!mapping.ok) {
-      const matches2 = findMatches();
-      if (matches2.length > 0) {
-        const deleted = await deleteMatches(record2, matches2, mapping.reason);
+      const matches3 = findMatches();
+      if (matches3.length > 0) {
+        const deleted = await deleteMatches(record2, matches3, mapping.reason);
         if (deleted) storeChanged = clearHostMarker(record2) || storeChanged;
         continue;
       }
@@ -25185,10 +25303,10 @@ async function syncSchedulesWithHost(input) {
     }
     const descriptor = mapping.descriptor;
     const descriptorHash = hashHostAutomationDescriptor(descriptor);
-    const matches = findMatches();
-    let primary = markerId !== void 0 ? matches.find((item) => item.id === markerId) : void 0;
-    if (primary === void 0) primary = matches.find((item) => item.name === descriptor.name);
-    const extras = matches.filter((item) => item.id !== primary?.id);
+    const matches2 = findMatches();
+    let primary = markerId !== void 0 ? matches2.find((item) => item.id === markerId) : void 0;
+    if (primary === void 0) primary = matches2.find((item) => item.name === descriptor.name);
+    const extras = matches2.filter((item) => item.id !== primary?.id);
     if (extras.length > 0) {
       await deleteMatches(record2, extras, "duplicate");
     }
@@ -26225,13 +26343,13 @@ function consumeJevDecisionResult(response, request) {
   const answers = [];
   const missing = [];
   for (const question of request.questions) {
-    const matches = record2.answers.map((candidate) => answerForQuestion(candidate, question)).filter((answer) => answer !== null);
-    if (matches.length === 0) {
+    const matches2 = record2.answers.map((candidate) => answerForQuestion(candidate, question)).filter((answer) => answer !== null);
+    if (matches2.length === 0) {
       missing.push(question.name);
       continue;
     }
     answers.push(
-      matches.length === 1 ? matches[0] : {
+      matches2.length === 1 ? matches2[0] : {
         type: "error",
         name: question.name,
         reason: "DUPLICATE_ANSWER"
@@ -27737,13 +27855,13 @@ var CAPABILITY_TABLE = [
   { prefix: "openrouter/", maxEffort: "high", stripEffort: false, vision: true }
 ];
 function findCapability(model) {
-  const matches = CAPABILITY_TABLE.filter((entry) => {
+  const matches2 = CAPABILITY_TABLE.filter((entry) => {
     if (model.startsWith(entry.prefix)) return true;
     const segment = model.slice(model.lastIndexOf("/") + 1);
     return segment.startsWith(entry.prefix);
   });
-  matches.sort((a, b) => b.prefix.length - a.prefix.length);
-  return matches[0];
+  matches2.sort((a, b) => b.prefix.length - a.prefix.length);
+  return matches2[0];
 }
 function capabilityEntry(model) {
   const entry = findCapability(model);
@@ -29431,12 +29549,12 @@ function findActiveBugfixStep(cwd, agent, explicitStepKey) {
       return s.taskType === "bugfix" && s.state === "in_progress" ? s : null;
     }
     const normalized = agent.trim().toLowerCase();
-    const matches = Object.values(store.steps).filter(
+    const matches2 = Object.values(store.steps).filter(
       (s) => s.taskType === "bugfix" && s.state === "in_progress" && s.agent.trim().toLowerCase() === normalized
     );
-    if (matches.length === 0) return null;
-    matches.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-    return matches[0] ?? null;
+    if (matches2.length === 0) return null;
+    matches2.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+    return matches2[0] ?? null;
   } catch (err) {
     console.warn(
       `[pantheon] reproduction-gate: could not read the step ledger in ${cwd}; the bugfix RED gate is disabled for this call (${err instanceof Error ? err.message : String(err)}). Inspect .pantheon/ledger/step-ledger.json.`
@@ -32139,7 +32257,7 @@ function findAstMatchesInFile(root, relFile, pattern) {
   const source = readFileSync34(absFile, "utf8");
   if (!words2.every((word) => source.includes(word))) return [];
   const codeTokens = tokenizeCode(source, ext);
-  const matches = [];
+  const matches2 = [];
   let idx = 0;
   while (idx < codeTokens.length) {
     const firstPat = patTokens[0];
@@ -32157,7 +32275,7 @@ function findAstMatchesInFile(root, relFile, pattern) {
     const firstTok = codeTokens[idx];
     const lastTok = codeTokens[found2.endIdx - 1] ?? firstTok;
     if (firstTok && lastTok && found2.endIdx > idx) {
-      matches.push({
+      matches2.push({
         file: relFile,
         ...placeOf(source, firstTok.start),
         startOffset: firstTok.start,
@@ -32170,7 +32288,7 @@ function findAstMatchesInFile(root, relFile, pattern) {
       idx += 1;
     }
   }
-  return matches;
+  return matches2;
 }
 function substituteCaptures(template, captures) {
   return template.replace(/\${1,3}[A-Za-z_][A-Za-z0-9_]*/g, (token) => captures[token] ?? token);
@@ -32210,7 +32328,7 @@ function createAstTools(fallbackDir, editPermission) {
         const { root, files, truncated } = await filesToSearch(context, fallbackDir, input.path);
         const read = readPattern(pattern);
         const pause = createHostBreaks();
-        const matches = [];
+        const matches2 = [];
         let scannedFiles = 0;
         for (const file of files) {
           await pause();
@@ -32220,12 +32338,12 @@ function createAstTools(fallbackDir, editPermission) {
             file,
             read
           )) {
-            matches.push(match);
+            matches2.push(match);
           }
-          if (matches.length >= limit) break;
+          if (matches2.length >= limit) break;
         }
-        const more = truncated || scannedFiles < files.length || matches.length > limit;
-        const shown = matches.slice(0, limit);
+        const more = truncated || scannedFiles < files.length || matches2.length > limit;
+        const shown = matches2.slice(0, limit);
         return jsonResult5({
           ok: true,
           pattern,
@@ -37349,7 +37467,9 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
   definitions.push(todoreadTool);
   definitions.push(createV2SkillSearchDefinition(hostLocationDirectory));
   definitions.push(createDeepworkTool(hostLocationDirectory));
-  definitions.push(createStepLedgerTool(hostLocationDirectory, shadow.sessionDomain));
+  definitions.push(
+    createStepLedgerTool(hostLocationDirectory, shadow.sessionDomain, shadow.getAgent)
+  );
   definitions.push(createAgentForgeTool(hostLocationDirectory, shadow.agentForgePermission));
   definitions.push(...createNativeMemoryAndPersistenceTools(hostLocationDirectory));
   definitions.push(...createCodemapTools(hostLocationDirectory));
@@ -37636,6 +37756,10 @@ function markUnsupported(feature) {
 }
 function hostDomains(context) {
   return context;
+}
+function hostAgentLookup(context) {
+  const domain = context.agent;
+  return typeof domain?.get === "function" ? async (input) => domain.get?.(input) : void 0;
 }
 function probeHostCapabilities(context) {
   const domains = hostDomains(context);
@@ -38015,23 +38139,36 @@ function resolveCanonicalCommandsDir() {
   }
   return void 0;
 }
-function readCanonicalCommandTemplate(commandName, fallbackDescription) {
+function readCanonicalCommand(commandName, fallbackDescription) {
   try {
     const dir = resolveCanonicalCommandsDir();
     if (dir) {
       const mdPath = path3.join(dir, `${commandName}.md`);
       if (existsSync37(mdPath)) {
         const raw = readFileSync37(mdPath, "utf8");
+        const header = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw)?.[1] ?? "";
+        const forZeus = /^agent:\s*["']?zeus["']?\s*$/m.test(header);
         const body = raw.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, "").trim();
         const scripts = path3.resolve(dir, "..", "scripts");
-        if (body) return body.replaceAll("{{PANTHEON_SCRIPTS}}", () => scripts);
+        if (body) {
+          return { template: body.replaceAll("{{PANTHEON_SCRIPTS}}", () => scripts), forZeus };
+        }
       }
     }
   } catch {
   }
-  return `${fallbackDescription}
+  return { template: `${fallbackDescription}
 
-$ARGUMENTS`;
+$ARGUMENTS`, forZeus: false };
+}
+async function giveToZeus(session, getAgent, sessionID) {
+  if (typeof session?.switchAgent !== "function" || getAgent === void 0) return;
+  try {
+    const zeus = await getAgent({ agentID: "zeus" });
+    if (!zeus || "data" in zeus && !zeus.data) return;
+    await session.switchAgent({ sessionID, agent: "zeus" });
+  } catch {
+  }
 }
 function expandCommandTemplate(template, rawArgs) {
   const args = rawArgs.trim();
@@ -38059,7 +38196,7 @@ function discoverWorkflowManifestsForTransform() {
     return /* @__PURE__ */ new Map();
   }
 }
-function transformCommands(draft, sessionDomain) {
+function transformCommands(draft, sessionDomain, getAgent) {
   const workflowManifests = discoverWorkflowManifestsForTransform();
   const sendCommandPrompt = async (invocation, buildText) => {
     const promptFn = sessionDomain?.prompt;
@@ -38080,7 +38217,7 @@ function transformCommands(draft, sessionDomain) {
     const maybeAdd = draft.add;
     if (typeof maybeAdd === "function") {
       for (const cmd of CANONICAL_SLASH_COMMANDS) {
-        const template = readCanonicalCommandTemplate(cmd.name, cmd.description);
+        const { template, forZeus } = readCanonicalCommand(cmd.name, cmd.description);
         const execute = async (invocation) => {
           const promptFn = sessionDomain?.prompt;
           if (typeof promptFn !== "function" || !invocation || typeof invocation !== "object") {
@@ -38091,6 +38228,7 @@ function transformCommands(draft, sessionDomain) {
           const rawArgs = typeof inv.prompt?.text === "string" ? inv.prompt.text : "";
           const workflow = workflowManifests.get(cmd.name);
           const text3 = workflow ? renderWorkflowPrompt(workflow, rawArgs).text : expandCommandTemplate(template, rawArgs);
+          if (forZeus) await giveToZeus(sessionDomain, getAgent, inv.sessionID);
           await promptFn.call(sessionDomain, {
             ...inv.prompt ?? {},
             sessionID: inv.sessionID,
@@ -38358,7 +38496,8 @@ async function registerV2Tools(context, lifecycle) {
       {
         ...host.session !== void 0 ? { sessionDomain: host.session } : {},
         editPermission: createEditPermissionGate(permissionAssert),
-        agentForgePermission: createAgentForgePermissionGate(permissionAssert)
+        agentForgePermission: createAgentForgePermissionGate(permissionAssert),
+        getAgent: hostAgentLookup(context)
       },
       runtime,
       host.location?.directory,
@@ -39364,8 +39503,16 @@ async function registerV2PermissionHook(context, subagentOrigins, lifecycle) {
         session = retrieved;
         callerSessionParentID = session.parentID;
       }
+      const known = session;
+      const outside = origin !== void 0 && known !== void 0 && isOutsideCaller(origin.caller) ? await resolveOutsideCaller(
+        { getSession: async () => known, getAgent: hostAgentLookup(context) },
+        // The origin holds a lowercase copy; the host needs the name as it is.
+        typeof event.agent === "string" ? event.agent : origin.caller,
+        origin.sessionID
+      ) : void 0;
       decision = evaluateV2Delegation(event, session, event.effect, origin, {
-        isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget
+        isAllowedNonCanonicalTarget: isAllowedProjectAgentTarget,
+        outsideCallerMayStart: outside && ((t) => outsideCallerRefusal(outside, t) === void 0)
       });
       if (decision === "deny") {
         const root = activeHostWorkspaceDir ?? process.cwd();
@@ -39380,7 +39527,10 @@ async function registerV2PermissionHook(context, subagentOrigins, lifecycle) {
           ...callerSessionParentID !== void 0 && callerSessionParentID !== null ? [`parentID=${String(callerSessionParentID)}`] : []
         ].join(" ");
         appendV2HookLog(`[delegation-deny] ${diag} session=${String(event.sessionID ?? "")}`);
-        deny(`caller or target is not allowed by delegation policy (${diag})`);
+        const advice = outside && outsideCallerRefusal(outside, targets[0] ?? "");
+        deny(
+          `caller or target is not allowed by delegation policy (${diag})${advice ? `. ${advice}` : ""}`
+        );
         return;
       }
       if (event.effect !== "deny") {
@@ -39511,7 +39661,9 @@ var plugin = {
       { feature: "agent-transform", register: () => context.agent.transform(transformAgents) },
       {
         feature: "command-transform",
-        register: () => context.command.transform((draft) => transformCommands(draft, setupHost.session))
+        register: () => context.command.transform(
+          (draft) => transformCommands(draft, setupHost.session, hostAgentLookup(context))
+        )
       },
       {
         feature: "reference-transform",

@@ -18,6 +18,8 @@ Type `/pantheon` in OpenCode to see them all. Some have a short name.
 | `/pantheon-vision` | Chooses the [model that sees pictures](../guides/images.md). `--global` for all projects. |
 | `/pantheon-optimize` | Cleans old plans and repeated memories. Without an option, it only shows. `--archive`, `--clean`, `--consolidate`. |
 
+All of them but `/pantheon-vision` are led by `@zeus`: typed in another agent's conversation, they pass it to `@zeus`, who stays with it until you pick another agent.
+
 ## Screens
 
 | Command | What it opens |

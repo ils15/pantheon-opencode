@@ -191,7 +191,10 @@ export function v2ResourceTarget(resource: unknown): string | undefined {
  * Enforce the canonical V2 caller->target delegation matrix:
  * - `zeus` -> any agent
  * - `athena` / `brontes` -> `apollo` only
- * - any other caller -> denied
+ * - any other roster caller -> denied
+ *
+ * A caller outside the roster (OpenCode's `build`, `plan`, the user's own) is
+ * decided by `outside-caller.ts`, which needs to ask the host about it.
  *
  * The matrix only governs Pantheon targets; `evaluateV2Delegation` rejects
  * unmanaged targets for Pantheon callers before this predicate runs, and a
@@ -220,6 +223,8 @@ export function evaluateV2Delegation(
   origin?: V2SubagentOrigin,
   options?: {
     isAllowedNonCanonicalTarget?: NonCanonicalTargetPredicate | undefined
+    /** Whether a root caller outside the roster may start `target`. Omitted = deny. */
+    outsideCallerMayStart?: ((target: string) => boolean) | undefined
   },
 ): V2DelegationDecision {
   const isAllowedNonCanonicalTarget: NonCanonicalTargetPredicate =
@@ -292,9 +297,14 @@ export function evaluateV2Delegation(
     return 'deny'
   }
 
-  // Canonical targets keep the existing matrix untouched. A custom
-  // (non-canonical) target is reachable by zeus only — it inherits the
-  // "any target" tier, and no other caller gains a new edge.
+  if (!PANTHEON_AGENTS.has(caller)) {
+    const mayStart = options?.outsideCallerMayStart
+    return mayStart !== undefined && managedTargets.every(mayStart) ? 'allow' : 'deny'
+  }
+
+  // Canonical targets keep the existing matrix untouched. Among roster callers
+  // a custom (non-canonical) target is reachable by zeus only — it inherits the
+  // "any target" tier, and no other one gains a new edge.
   return managedTargets.every((target) =>
     PANTHEON_AGENTS.has(target) ? isCallerAllowedToTarget(caller, target) : caller === 'zeus',
   )
