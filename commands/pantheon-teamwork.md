@@ -20,6 +20,7 @@ A team costs more than one agent. If the objective has no parts that can run apa
 ### 3. Work
 - Run at most four workers at a time, and only on tasks that touch different files. Put overlapping tasks in sequence.
 - Create each step with `pantheon_step_ledger` (`init_step`, with `dependsOn` and `ownedFiles`), then run it with `spawn_ephemeral`. The worker edits its own worktree and branch.
+- For work committed outside Pantheon on `pantheon/eph/<stepKey>` based on current HEAD, use `attach_ephemeral` with `stepKey` and `branch` from the integration checkout. This resets review. Run `verify_ephemeral` again.
 - Give each worker the objective, scope, inputs, constraints and expected check. Do not copy the conversation.
 - Use `pantheon_board` for questions between agents, not as the record of progress.
 

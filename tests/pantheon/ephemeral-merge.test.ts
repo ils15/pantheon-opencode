@@ -2145,3 +2145,91 @@ test('S3-8 listActiveLeases() exposes production leases and the merge gate honou
     cleanup(fixture)
   }
 })
+
+test('#698 external branches integrate on one baseline and release files after verification', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-wave-'))
+  const repo = initRepo(parent)
+  try {
+    const tool = createStepLedgerTool(repo)
+    const call = async (action: string, stepKey: string, extra: Record<string, unknown> = {}) =>
+      JSON.parse(
+        String((await tool.execute({ action, stepKey, ...extra }, { directory: repo })).output),
+      )
+    const keys = ['scene', 'styles', 'ui', 'qa']
+    const baseHead = git(repo, ['rev-parse', 'HEAD'])
+    for (const key of keys) {
+      const branch = `pantheon/eph/${key}`
+      assert.ok((await call('init_step', key, { objective: key, ownedFiles: [`${key}.ts`] })).ok)
+      assert.equal((await call('attach_ephemeral', key, { branch })).error, 'branch_missing')
+      git(repo, ['checkout', '-qb', branch])
+      writeFiles(repo, { [`${key}.ts`]: key })
+      commitAll(repo, key)
+      git(repo, ['checkout', '-q', 'main'])
+      assert.equal(
+        (await call('attach_ephemeral', key, { branch: '--help' })).error,
+        'invalid_branch',
+      )
+      assert.equal(
+        (await call('attach_ephemeral', key, { branch, baseHead: '0'.repeat(40) })).error,
+        'base_mismatch',
+      )
+      assert.ok((await call('attach_ephemeral', key, { branch })).ok)
+      approveBranch(repo, key)
+      const attached = await call('attach_ephemeral', key, { branch, baseHead })
+      assert.equal(attached.step.ephemeral.verdict, undefined)
+      assert.equal(attached.step.ephemeral.baseHead, baseHead)
+      const reviewed = await verifyEphemeralBranches({
+        branches: [branch],
+        sharedRoot: repo,
+        sessionDomain: {
+          create: async () => ({ id: 'ses-review' }),
+          prompt: async () => ({ ok: true }),
+          context: async () => [
+            {
+              type: 'assistant',
+              content: [
+                { type: 'text', text: `${branch}: APPROVE_WITH_NOTES\n\n- Check integration` },
+              ],
+            },
+          ],
+        },
+      })
+      assert.ok(reviewed.ok, JSON.stringify(reviewed))
+    }
+    assert.equal(
+      (await call('init_step', 'busy', { objective: 'busy', ownedFiles: ['scene.ts'] })).error,
+      'owned_files_overlap',
+    )
+    for (const key of keys) {
+      const options = { cwd: repo, stepKey: key, allowDirty: key !== 'scene', commit: false }
+      const preview = await mergeEphemeralStep({ ...options, mode: 'preview' })
+      assert.ok(preview.readyToApply, JSON.stringify(preview))
+      const applied = await mergeEphemeralStep({
+        ...options,
+        mode: 'apply',
+        confirmToken: preview.token,
+      })
+      assert.ok(applied.ok, JSON.stringify(applied))
+      assert.equal(git(repo, ['rev-parse', 'HEAD']), baseHead)
+    }
+    commitAll(repo, 'wave')
+    for (const key of keys) {
+      assert.equal(readFileSync(join(repo, `${key}.ts`), 'utf8'), key)
+      await call('record_mutation', key, { files: [`${key}.ts`] })
+      assert.equal((await call('complete_step', key)).ok, false)
+      await call('record_verification', key, { command: 'git diff --check', exitCode: 0 })
+      assert.ok((await call('complete_step', key)).ok)
+    }
+    assert.ok(
+      (
+        await call('init_step', 'polish', {
+          objective: 'polish',
+          dependsOn: keys,
+          ownedFiles: ['scene.ts'],
+        })
+      ).ok,
+    )
+  } finally {
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
