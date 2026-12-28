@@ -2,6 +2,29 @@
 
 What is being worked on and what comes next. What already shipped is in the [CHANGELOG](CHANGELOG.md), supported hosts are in [Compatibility](docs/COMPATIBILITY.md), and packages are on the [releases page](https://github.com/ils15/pantheon-opencode/releases). No dates are promised here.
 
+## 2.14.0 — Autonomy and integration
+
+Track the [single 2.14.0 milestone](https://github.com/ils15/pantheon-opencode/milestone/2) on GitHub. Keep 2.13.4 stable during development. Each workstream can merge independently after review and CI. Publish once after integrated validation. No date is set.
+
+| Workstream | Issues | Evidence for release |
+|---|---|---|
+| Delegation and model selection | [#583](https://github.com/ils15/pantheon-opencode/issues/583), [#587](https://github.com/ils15/pantheon-opencode/issues/587) | Effective model and provider checked before dispatch, with direct, coordinated and planned execution covered |
+| Mission state and memory | [#604](https://github.com/ils15/pantheon-opencode/issues/604), [#586](https://github.com/ils15/pantheon-opencode/issues/586) | Pause, cancel and resume across worktrees without duplicate writes or lost steps |
+| Team Work | [#705](https://github.com/ils15/pantheon-opencode/issues/705), [#706](https://github.com/ils15/pantheon-opencode/issues/706) | One reviewed commit, safe recovery on conflict, verified steps closed exactly once |
+| External agents | [#708](https://github.com/ils15/pantheon-opencode/issues/708) | Separate live handoffs for Hermes Agent, Claude Code and Codex through OpenCode |
+| Cost and scale | [#537](https://github.com/ils15/pantheon-opencode/issues/537), [#648](https://github.com/ils15/pantheon-opencode/issues/648), [#709](https://github.com/ils15/pantheon-opencode/issues/709) | Matched single-agent and team runs, review quality, browser discovery, long tasks and projects over 32 files |
+| Terminal and Desktop | [#605](https://github.com/ils15/pantheon-opencode/issues/605), [#588](https://github.com/ils15/pantheon-opencode/issues/588) | Real Desktop and terminal checks for navigation, cost, model and blocking reasons |
+| Architecture | [#608](https://github.com/ils15/pantheon-opencode/issues/608), [#643](https://github.com/ils15/pantheon-opencode/issues/643) | Review existing guarantees, remove duplication and test refactored modules |
+| Live scenario | [#707](https://github.com/ils15/pantheon-opencode/issues/707) | Four real workers, independent review, integrated Solar System and browser results |
+| Documentation and release | [#710](https://github.com/ils15/pantheon-opencode/issues/710) | Clean install, upgrade, bilingual guides and screenshots, full CI and package verification |
+
+### How to deliver the milestone
+
+1. Select an open issue. Check what already works against the stable release, especially for the older research and architecture checklists. Link the implementation branch and PR to the issue.
+2. Run independent workstreams in parallel. Build batch integration ([#705](https://github.com/ils15/pantheon-opencode/issues/705)) before automatic completion ([#706](https://github.com/ils15/pantheon-opencode/issues/706)), then exercise both with four workers ([#707](https://github.com/ils15/pantheon-opencode/issues/707)). Use the shared mission state ([#604](https://github.com/ils15/pantheon-opencode/issues/604)) to verify recovery.
+3. Record the test command, result and independent review in each PR. Keep simulated and live results separate. Use the milestone to track open work and the changelog to describe delivered behavior.
+4. Use [#710](https://github.com/ils15/pantheon-opencode/issues/710) for the final decision. Resolve failed checks before cutting the release. Close the milestone after verifying the published package, documentation and archive.
+
 ## Released: 2.13
 
 - **`@zeus` does the work** and calls other agents only when they add something; `@themis` reviews what is risky.

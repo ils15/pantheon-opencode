@@ -16,4 +16,6 @@
 
 ## Mexer no Pantheon
 
+Acompanhe as entregas e os critérios de aceite da [versão 2.14.0](https://github.com/ils15/pantheon-opencode/milestone/2).
+
 Estas páginas descem até o código. Em português: [Arquitetura](ARCHITECTURE.md), [MCP](MCP.md), [Alinhamento com o OpenCode 2.6](OPENCODE-2.6-ALIGNMENT.md), [Processo de release](RELEASING.md) e [Proteção da branch](BRANCH-PROTECTION.md). As outras estão na [lista em inglês](../README.md#work-on-pantheon).
