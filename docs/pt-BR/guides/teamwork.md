@@ -49,3 +49,15 @@ Mais agentes gastam mais rápido, e nem sempre terminam antes: alguém ainda pre
 ## Fases ou equipe?
 
 Os dois usam o mesmo tipo de plano. Use [um projeto em fases](big-project.md) quando uma etapa depende da outra. Use a equipe quando as partes são independentes.
+
+## Revisar trabalho de outro agente
+
+Crie a etapa com `init_step` e declare os arquivos em `ownedFiles`. Se outro agente já fez o commit numa branch local criada a partir do HEAD atual, registre a branch na cópia de integração com esta chamada de `pantheon_step_ledger`.
+
+```json
+{"action":"attach_ephemeral","stepKey":"scene","branch":"pantheon/eph/scene"}
+```
+
+O nome deve ser `pantheon/eph/<stepKey>`. Você pode informar o SHA completo esperado em `baseHead`. O registro descarta a aprovação anterior. Rode `verify_ephemeral` antes de integrar.
+
+Para quatro branches aprovadas com a mesma base e arquivos distintos, comece com a árvore limpa. Para cada branch, rode `merge_ephemeral` em `preview` e depois `apply` com o token novo e `commit:false`. A partir da segunda, use `allowDirty:true` só se todas as mudanças locais vierem das integrações anteriores. Teste o conjunto e faça um único commit. Registre `record_mutation` e `record_verification` para cada etapa e chame `complete_step` antes de reutilizar os arquivos.

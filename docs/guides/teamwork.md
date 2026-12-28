@@ -49,3 +49,15 @@ More agents spend faster, and do not always finish earlier: someone still has to
 ## Deepwork or team?
 
 Both use the same kind of plan. Use [a project in phases](big-project.md) when one step depends on another. Use the team when the parts are independent.
+
+## Review another agent’s work
+
+Create the step with `init_step` and declare its files in `ownedFiles`. If another agent has committed changes on a local branch based on the current HEAD, register it from the integration checkout using this call to `pantheon_step_ledger`.
+
+```json
+{"action":"attach_ephemeral","stepKey":"scene","branch":"pantheon/eph/scene"}
+```
+
+Use the name `pantheon/eph/<stepKey>`. Optionally pass the expected full HEAD SHA as `baseHead`. Attachment clears previous approval. Run `verify_ephemeral` before merging.
+
+For four approved branches sharing a baseline with disjoint files, start clean. For each branch run `merge_ephemeral` in `preview` then `apply` with the fresh token and `commit:false`. After the first branch, use `allowDirty:true` only if all local changes come from earlier applies. Test the combined changes and commit once. Record `record_mutation` and `record_verification` for each step and call `complete_step` before reusing its files.

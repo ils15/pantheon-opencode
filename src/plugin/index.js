@@ -7658,6 +7658,22 @@ async function resolveCommit(root, ref) {
   const sha = res.stdout.trim();
   return /^[0-9a-f]{40,64}$/.test(sha) ? sha : void 0;
 }
+async function inspectExternalBranch(root, stepKey, branch, requestedBase) {
+  if (branch !== EPH_BRANCH_PREFIX + stepKey || !SAFE_EPH_BRANCH_RE.test(branch) || branch.includes(".."))
+    return { error: "invalid_branch" };
+  const ref = `refs/heads/${branch}`;
+  const tip = await resolveCommit(root, ref);
+  if (!tip) return { error: "branch_missing" };
+  const symbolic = await git(root, ["rev-parse", "--symbolic-full-name", branch]);
+  if (!symbolic.ok || symbolic.stdout.trim() !== ref) return { error: "ambiguous_branch" };
+  const current = await git(root, ["symbolic-ref", "--quiet", "HEAD"]);
+  if (!current.ok) return { error: "detached_head" };
+  if (current.stdout.trim() === ref) return { error: "branch_is_head" };
+  const baseHead = await resolveCommit(root, "HEAD");
+  if (!baseHead || requestedBase !== void 0 && requestedBase !== baseHead || !(await git(root, ["merge-base", "--is-ancestor", baseHead, tip])).ok)
+    return { error: "base_mismatch" };
+  return { branch, baseHead };
+}
 async function gitVersion(root) {
   const res = await git(root, ["version"]);
   const match = /(\d+)\.(\d+)/.exec(res.stdout);
@@ -8151,7 +8167,7 @@ async function mergeEphemeralStep(input) {
   if (!branch) {
     return refuse(base, "missing_branch", {
       head: headNow,
-      hint: "spawn_ephemeral records ephemeral.branch on the ledger entry after a preserve; re-run the worker or set it explicitly."
+      hint: "spawn_ephemeral records ephemeral.branch on the ledger entry after a preserve; use attach_ephemeral for an existing pantheon/eph/<stepKey> branch."
     });
   }
   if (!branch.startsWith(EPH_BRANCH_PREFIX) || !SAFE_EPH_BRANCH_RE.test(branch) || branch.includes("..")) {
@@ -19109,7 +19125,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent) {
   };
   return {
     name: "pantheon_step_ledger",
-    description: "Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. Ephemeral handoff: spawn_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch). Mission control, only when the user asks: pause_mission (no new worker starts; running ones finish) | resume_mission | cancel_mission (stops every worker and closes the open steps; files stay) | cancel_step | reassign_step (agent).",
+    description: "Manage atomic Step-Ledger execution contracts with hard verification gates, Git checkpoints, bugfix reproduction tracking, and isolated sub-session step runner. Lifecycle: init_step | execute_step -> [record_reproduction] -> record_mutation -> record_verification -> complete_step | rollback_step | unblock_step | status. Ephemeral handoff: spawn_ephemeral or attach_ephemeral -> verify_ephemeral -> merge_ephemeral (preview mints a single-use MERGE- token; apply squashes it unstaged and repeats the recorded checks, undoing the merge when one fails, or discard deletes the branch). Mission control, only when the user asks: pause_mission (no new worker starts; running ones finish) | resume_mission | cancel_mission (stops every worker and closes the open steps; files stay) | cancel_step | reassign_step (agent).",
     input: {
       type: "object",
       additionalProperties: false,
@@ -19121,6 +19137,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent) {
             "init_step",
             "execute_step",
             "spawn_ephemeral",
+            "attach_ephemeral",
             "verify_ephemeral",
             "record_reproduction",
             "record_mutation",
@@ -19137,7 +19154,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent) {
             "cancel_mission",
             "status"
           ],
-          description: "Ledger operation (init_step | execute_step | spawn_ephemeral | verify_ephemeral | record_reproduction | record_mutation | record_verification | complete_step | rollback_step | unblock_step | merge_ephemeral | scrub_checkpoints | reassign_step | cancel_step | pause_mission | resume_mission | cancel_mission | status)"
+          description: "Ledger operation (init_step | execute_step | spawn_ephemeral | attach_ephemeral | verify_ephemeral | record_reproduction | record_mutation | record_verification | complete_step | rollback_step | unblock_step | merge_ephemeral | scrub_checkpoints | reassign_step | cancel_step | pause_mission | resume_mission | cancel_mission | status)"
         },
         stepKey: {
           type: "string",
@@ -19145,9 +19162,17 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent) {
         },
         objective: { type: "string", description: "Bounded step objective" },
         agent: { type: "string", description: "Assigned specialist agent" },
+        branch: {
+          type: "string",
+          description: "attach_ephemeral: existing local pantheon/eph/<stepKey> branch based on current HEAD. Clears prior review."
+        },
+        baseHead: {
+          type: "string",
+          description: "attach_ephemeral: optional full expected HEAD commit ID."
+        },
         role: {
           type: "string",
-          description: "Worker role slug for spawn_ephemeral. Built in: `challenger` tries to prove a risky plan or change wrong, `tracer` finds the cause of a failure that survived repairs; both change nothing and answer with a report."
+          description: "Worker role slug for spawn_ephemeral or attach_ephemeral. Built in: `challenger` tries to prove a risky plan or change wrong, `tracer` finds the cause of a failure that survived repairs; both change nothing and answer with a report."
         },
         baseAgent: {
           type: "string",
@@ -19295,7 +19320,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent) {
         },
         commit: {
           type: "boolean",
-          description: "merge_ephemeral apply: commit the squash instead of leaving it unstaged (default false, review-first)"
+          description: "merge_ephemeral apply: commit the squash instead of leaving it unstaged (default false, review-first). For disjoint siblings use fresh previews, commit:false and allowDirty:true after the first apply, then one integration commit and complete_step after verification."
         }
       }
     },
@@ -19368,6 +19393,36 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent) {
           return jsonResult3(outcome);
         }
         const key = assertSafeStepKey(input.stepKey);
+        if (action === "attach_ephemeral") {
+          const inspected = await inspectExternalBranch(cwd, key, input.branch, input.baseHead);
+          if ("error" in inspected) return jsonResult3({ ok: false, error: inspected.error });
+          const role = input.role;
+          if (role !== void 0 && (typeof role !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(role)))
+            return jsonResult3({ ok: false, error: "invalid_role" });
+          return jsonResult3(
+            updateStepLedger(resolveSharedPantheonRoot(cwd), (ledger) => {
+              const step = ledger.steps[key];
+              if (!step) return { ok: false, error: "step_not_found" };
+              if (step.state !== "in_progress" || step.worker || step.ephemeral?.mergedAt || step.ephemeral?.discardedAt || step.ephemeral?.branch && step.ephemeral.branch !== inspected.branch)
+                return { ok: false, error: "step_unavailable" };
+              const overlap = validateSameWaveOwnedFilesOverlap(
+                key,
+                step.dependsOn,
+                step.ownedFiles ?? [],
+                ledger.steps
+              );
+              if (!overlap.ok) return overlap.failure;
+              step.ephemeral = {
+                branch: inspected.branch,
+                baseHead: inspected.baseHead,
+                role: role ?? step.ephemeral?.role ?? step.agent,
+                ...step.ephemeral?.worktreeDir ? { worktreeDir: step.ephemeral.worktreeDir } : {}
+              };
+              step.updatedAt = nowIso;
+              return { ok: true, step };
+            })
+          );
+        }
         if (action === "merge_ephemeral") {
           const callerSidMerge = typeof context?.sessionID === "string" ? context.sessionID : void 0;
           const mergeOut = await mergeEphemeralStep({

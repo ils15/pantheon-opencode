@@ -13,6 +13,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+
+- **Team Work** — Register existing local worker branches with `attach_ephemeral` for independent review and integration (#698).
+
 ## [v2.13.3] - 2026-12-27
 
 ### 🆕 What's New

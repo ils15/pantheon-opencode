@@ -35,6 +35,8 @@ O passo a passo, com um projeto de exemplo, está em [Sua primeira tarefa](docs/
 - **Trabalho em paralelo sem atropelo.** Até quatro agentes ao mesmo tempo, e nunca dois donos do mesmo arquivo.
 - **Você vê o que acontece.** O painel mostra cada agente, a tarefa, o tempo e o custo, no terminal e no Desktop.
 
+Já tem uma branch criada por outro agente? [Registre o trabalho para revisão](docs/pt-BR/guides/teamwork.md) com `attach_ephemeral`.
+
 ## Quem faz o quê
 
 | Agente | Cuida de | Edita código |

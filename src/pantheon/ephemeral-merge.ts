@@ -383,6 +383,37 @@ async function resolveCommit(root: string, ref: string): Promise<string | undefi
   return /^[0-9a-f]{40,64}$/.test(sha) ? sha : undefined
 }
 
+// Bind an external worker to the same namespace and baseline used by spawn.
+export async function inspectExternalBranch(
+  root: string,
+  stepKey: string,
+  branch: unknown,
+  requestedBase: unknown,
+) {
+  if (
+    branch !== EPH_BRANCH_PREFIX + stepKey ||
+    !SAFE_EPH_BRANCH_RE.test(branch) ||
+    branch.includes('..')
+  )
+    return { error: 'invalid_branch' } as const
+  const ref = `refs/heads/${branch}`
+  const tip = await resolveCommit(root, ref)
+  if (!tip) return { error: 'branch_missing' } as const
+  const symbolic = await git(root, ['rev-parse', '--symbolic-full-name', branch])
+  if (!symbolic.ok || symbolic.stdout.trim() !== ref) return { error: 'ambiguous_branch' } as const
+  const current = await git(root, ['symbolic-ref', '--quiet', 'HEAD'])
+  if (!current.ok) return { error: 'detached_head' } as const
+  if (current.stdout.trim() === ref) return { error: 'branch_is_head' } as const
+  const baseHead = await resolveCommit(root, 'HEAD')
+  if (
+    !baseHead ||
+    (requestedBase !== undefined && requestedBase !== baseHead) ||
+    !(await git(root, ['merge-base', '--is-ancestor', baseHead, tip])).ok
+  )
+    return { error: 'base_mismatch' } as const
+  return { branch, baseHead } as const
+}
+
 async function gitVersion(root: string): Promise<[number, number]> {
   const res = await git(root, ['version'])
   const match = /(\d+)\.(\d+)/.exec(res.stdout)
@@ -1148,7 +1179,7 @@ export async function mergeEphemeralStep(
   if (!branch) {
     return refuse(base, 'missing_branch', {
       head: headNow,
-      hint: 'spawn_ephemeral records ephemeral.branch on the ledger entry after a preserve; re-run the worker or set it explicitly.',
+      hint: 'spawn_ephemeral records ephemeral.branch on the ledger entry after a preserve; use attach_ephemeral for an existing pantheon/eph/<stepKey> branch.',
     })
   }
   // The ledger is a user-editable file, so the branch is untrusted input to git.
