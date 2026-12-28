@@ -67,6 +67,7 @@ In 2.13, reading four files in full takes 46% fewer input tokens than in 2.12: f
 | Choose models and limit what you spend | [Models and cost](docs/guides/models-and-cost.md) |
 | Solve a problem | [Common problems](docs/help/problems.md) |
 | Copy ready-made requests | [A small change](docs/guides/small-change.md) and the other [guides](docs/README.md) |
+| Track development | [Roadmap](ROADMAP.md) and [2.14.0 milestone](https://github.com/ils15/pantheon-opencode/milestone/2) |
 | Contribute | [CONTRIBUTING](CONTRIBUTING.md) |
 
 To cite the project, use the DOI [10.5281/zenodo.22650136](https://doi.org/10.5281/zenodo.22650136).

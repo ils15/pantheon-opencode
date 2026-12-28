@@ -67,6 +67,7 @@ Na 2.13, ler quatro arquivos por inteiro gasta 46% menos tokens de entrada que n
 | Escolher modelos e limitar o gasto | [Modelos e custo](docs/pt-BR/guides/models-and-cost.md) |
 | Resolver um problema | [Problemas comuns](docs/pt-BR/help/problems.md) |
 | Copiar pedidos prontos | [Uma mudança pequena](docs/pt-BR/guides/small-change.md) e os outros [guias](docs/pt-BR/README.md) |
+| Acompanhar o desenvolvimento | [Planejamento](ROADMAP.md) e [milestone 2.14.0](https://github.com/ils15/pantheon-opencode/milestone/2) |
 | Contribuir | [CONTRIBUTING](CONTRIBUTING.md) |
 
 Para citar o projeto, use o DOI [10.5281/zenodo.22650136](https://doi.org/10.5281/zenodo.22650136).
