@@ -13,9 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.13.4] - 2026-12-28
+
+### 🆕 What's New
+
+- **Team Work** — Review a branch created by another agent without editing the step ledger by hand.
+
 ### Added
 
-- **Team Work** — Register existing local worker branches with `attach_ephemeral` for independent review and integration (#698).
+- **External branches** — Use `attach_ephemeral` to register a local `pantheon/eph/<stepKey>` branch based on the current HEAD. Attaching clears prior approval and requires a fresh review (#698).
 
 ## [v2.13.3] - 2026-12-27
 
