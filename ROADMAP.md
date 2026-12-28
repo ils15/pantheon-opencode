@@ -40,6 +40,14 @@ Each of these stays as it is until measurements say otherwise.
 - **OpenCode 2.0.0 is the lowest accepted host.** Reopen when install data shows almost nobody below a proposed new floor.
 - **Pantheon has no scheduler of its own for background work.** OpenCode runs the sessions; Pantheon limits and watches them.
 
+## Team Work follow-up
+
+The [four-branch regression test](tests/pantheon/ephemeral-merge.test.ts) for [#698](https://github.com/ils15/pantheon-opencode/issues/698) registers existing local branches with `attach_ephemeral`. It uses real Git operations and simulated reviewer replies. Each branch still requires its own preview and apply. Each verified step still requires `complete_step`.
+
+- **Batch integration.** Preview all approved branches on one baseline, reject overlapping files or changed approvals, and apply the group in one commit. Test that a failed check leaves the original checkout intact.
+- **Automatic completion.** Close only steps with satisfied dependencies and passing evidence for the integrated changes. Keep failed or unverified steps open and test that a dependent task can safely reuse files.
+- **Live validation.** Repeat the [Solar System](docs/gains/solar-system.md) scenario with four live workers and independent review. Record the resulting commit, step states and browser checks. Separately verify branch handoff from Hermes Agent, Claude Code and Codex through OpenCode.
+
 ## Known gaps
 
 - The acceptance test against a real host (`PANTHEON_ACCEPTANCE_HOST=1`) is run by hand. CI runs the in-process mode.
