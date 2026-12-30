@@ -193,14 +193,17 @@ function resolveDeepworkRoot(dir: string): string {
   if (basename(resolvedInput) === 'deepwork' && basename(dirname(resolvedInput)) === '.pantheon') {
     return input
   }
-  const local = join(input, '.pantheon', 'deepwork')
+  const isolated = process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === '1'
+  const sharedRoot = isolated ? resolvedInput : resolveSharedDeepworkRoot(resolvedInput)
+  const shared = join(sharedRoot, '.pantheon', 'deepwork')
+  if (existsSync(shared)) return shared
+  // A linked worktree must follow the same root choice as the writer even
+  // when the shared directory does not exist yet. A stale local copy must not
+  // shadow the canonical shared state.
+  if (resolve(sharedRoot) !== resolvedInput) return shared
+  const local = join(resolvedInput, '.pantheon', 'deepwork')
   if (existsSync(local)) return local
-  const sharedRoot = resolveSharedDeepworkRoot(input)
-  if (resolve(sharedRoot) !== resolve(input)) {
-    const shared = join(sharedRoot, '.pantheon', 'deepwork')
-    if (existsSync(shared)) return shared
-  }
-  if (looksLikeDeepworkRoot(input)) return input
+  if (looksLikeDeepworkRoot(resolvedInput)) return resolvedInput
   return local
 }
 

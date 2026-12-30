@@ -288,6 +288,27 @@ export function stepDetailText(step: CockpitStepEntry, isPt: boolean): string {
         ? `${step.hops} ${step.hops === 1 ? 'envio' : 'envios'}`
         : `sent ${step.hops} ${step.hops === 1 ? 'time' : 'times'}`
       : '',
+    step.agent ? (isPt ? `agente: ${step.agent}` : `agent: ${step.agent}`) : '',
+    step.sessionID ? (isPt ? `sessão: ${step.sessionID}` : `session: ${step.sessionID}`) : '',
+    ...(['requestedRoute', 'resolvedRoute', 'observedRoute'] as const).flatMap((key) => {
+      const route = step[key]
+      if (!route) return []
+      const label =
+        key === 'requestedRoute'
+          ? isPt
+            ? 'solicitada'
+            : 'requested'
+          : key === 'resolvedRoute'
+            ? isPt
+              ? 'resolvida'
+              : 'resolved'
+            : isPt
+              ? 'observada'
+              : 'observed'
+      return [
+        `${isPt ? 'rota' : 'route'} ${label}: ${route.providerID}/${route.id}${route.variant ? ` (${route.variant})` : ''}`,
+      ]
+    }),
     known
       ? isPt
         ? `tokens: ${tokensIn ?? '?'} de entrada, ${tokensOut ?? '?'} de saída`

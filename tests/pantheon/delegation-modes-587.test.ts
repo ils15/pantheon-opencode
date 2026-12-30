@@ -230,3 +230,35 @@ test('#587: no silent escalation on error, timeout, or cancelled question', asyn
     assert.equal(deepRes.trace.length, 1, 'must halt before implement/review when plan fails')
   }
 })
+
+test('#587 workflow assessment uses the project entry mode and never starts a session', async () => {
+  const { createStepLedgerTool } = await import('../../src/pantheon/step-ledger.ts')
+  let launches = 0
+  const ledger = createStepLedgerTool(
+    process.cwd(),
+    {
+      create: async () => {
+        launches++
+        return { id: 'unexpected' }
+      },
+    },
+    async ({ agentID }) => ({ data: { mode: agentID === 'demeter' ? 'subagent' : 'all' } }),
+  )
+  const assess = async (agent: string, scope: Record<string, unknown>) =>
+    JSON.parse(
+      String(
+        (
+          await ledger.execute(
+            { action: 'assess_workflow', agent, scope: { touchedFilesCount: 1, ...scope } },
+            {},
+          )
+        ).output,
+      ),
+    )
+  assert.equal((await assess('brontes', {})).mode, 'direct')
+  assert.equal((await assess('brontes', { hasAuthOrSecurityChange: true })).mode, 'standard')
+  assert.equal((await assess('brontes', { explicitPlanRequested: true })).mode, 'deep')
+  assert.equal((await assess('demeter', {})).error, 'entry_mode_denied')
+  assert.equal((await assess('brontes', { risk: 'unknown' })).ok, false)
+  assert.equal(launches, 0)
+})

@@ -11,6 +11,7 @@ import { appendFile, mkdir, readdir, readFile, rename, writeFile } from 'node:fs
 import { join } from 'node:path'
 import { createExecutionReceipt } from '../execution-receipt.ts'
 import { ThemisReflexController } from '../themis-reflex.ts'
+import { resolveSharedPantheonRoot } from '../tool-context.ts'
 import { type UserLanguage, userLanguage } from '../user-language.ts'
 import { generateMarkdownDocument } from './plan-projection.ts'
 import {
@@ -54,7 +55,7 @@ export interface JournalEvent {
 }
 
 export function deepworkRootDir(cwd = process.cwd()): string {
-  return join(cwd, '.pantheon', 'deepwork')
+  return join(resolveSharedPantheonRoot(cwd), '.pantheon', 'deepwork')
 }
 
 export function deepworkPlanDir(cwd = process.cwd(), slug: string): string {

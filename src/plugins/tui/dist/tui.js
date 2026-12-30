@@ -31,6 +31,37 @@ function canonicalAgentRecord(record) {
 	}
 	return out;
 }
+// src/release-highlights-pt.ts
+function portugueseReleaseItems(version) {
+	switch (version.replace(/^v/i, "")) {
+		case "2.14.0": return [
+			{
+				title: "Integração em lote",
+				detail: "Confira as branches aprovadas em conjunto e conclua as etapas verificadas em um único commit."
+			},
+			{
+				title: "Escolha do modelo",
+				detail: "Exija um modelo ao delegar e confira no painel qual modelo a sessão utilizou."
+			},
+			{
+				title: "Planos compartilhados",
+				detail: "Acompanhe o mesmo plano nos diretórios de trabalho vinculados."
+			}
+		];
+		case "2.13.4": return [{
+			title: "Revisão de branches externas",
+			detail: "Registre o trabalho de outro agente com attach_ephemeral sem editar o registro de etapas à mão."
+		}];
+		case "2.13.3": return [{
+			title: "Atualizações automáticas",
+			detail: "Ative o canal estável nas configurações do terminal ou do Desktop."
+		}, {
+			title: "Revisão",
+			detail: "Aprove uma branch com uma lista de observações."
+		}];
+		default: return [];
+	}
+}
 Object.freeze([
 	"auto",
 	"pt-BR",
@@ -376,6 +407,29 @@ function clipToCellWidth(value, maxCells, ellipsis = "…") {
 /** Resolve effective light-theme flag from `tui.theme.mode` (`'light' | 'dark' | 'auto'`). */
 function resolveThemeIsLight(mode, hostIsLight) {
 	return mode === "light" ? true : mode === "dark" ? false : hostIsLight;
+}
+function homeBudget(columns) {
+	return Math.max(0, columns - 14);
+}
+/** Keep complete clickable items in priority order even when the terminal shrinks. */
+function fitHomeStatus(columns, parts) {
+	let remaining = homeBudget(columns);
+	const visible = { ...parts };
+	for (const key of Object.keys(parts)) {
+		const width = cellWidth(parts[key]);
+		if (width <= remaining) remaining -= width;
+		else visible[key] = "";
+	}
+	return visible;
+}
+function homeCommands(isPt, columns) {
+	return [
+		isPt ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings",
+		"/cockpit · /artifacts · /pantheon-todo · /pantheon-settings",
+		"/cockpit · /artifacts · /pantheon-todo",
+		"/cockpit · /artifacts",
+		"/cockpit"
+	].find((text) => cellWidth(text) <= homeBudget(columns)) ?? "";
 }
 /** Replica of the server `ID_PATTERN` (declarative-workflows.ts). */
 const WORKFLOW_ID_PATTERN = /^pantheon-[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -1155,6 +1209,8 @@ function buildAboutTab(version, extra) {
 }
 function buildChangelogTab(version, items = [], languagePref) {
 	const isPt = languagePref === "pt-BR";
+	const localized = isPt ? portugueseReleaseItems(version) : [];
+	if (localized.length) items = localized;
 	const rows = [];
 	if (items.length > 0) items.forEach((item, index) => {
 		rows.push({
@@ -1172,7 +1228,7 @@ function buildChangelogTab(version, items = [], languagePref) {
 	});
 	return {
 		id: "changelog",
-		title: isPt ? "Changelog" : "Changelog",
+		title: isPt ? "Novidades" : "Changelog",
 		groups: [{
 			title: isPt ? `Novidades na versão v${version}` : `What's New in v${version}`,
 			rows
@@ -5255,14 +5311,13 @@ function resolveDeepworkRoot(dir) {
 	if (!input) return "";
 	const resolvedInput = resolve(input);
 	if (basename(resolvedInput) === "deepwork" && basename(dirname(resolvedInput)) === ".pantheon") return input;
-	const local = join(input, ".pantheon", "deepwork");
+	const sharedRoot = process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY === "1" ? resolvedInput : resolveSharedDeepworkRoot(resolvedInput);
+	const shared = join(sharedRoot, ".pantheon", "deepwork");
+	if (existsSync(shared)) return shared;
+	if (resolve(sharedRoot) !== resolvedInput) return shared;
+	const local = join(resolvedInput, ".pantheon", "deepwork");
 	if (existsSync(local)) return local;
-	const sharedRoot = resolveSharedDeepworkRoot(input);
-	if (resolve(sharedRoot) !== resolve(input)) {
-		const shared = join(sharedRoot, ".pantheon", "deepwork");
-		if (existsSync(shared)) return shared;
-	}
-	if (looksLikeDeepworkRoot(input)) return input;
+	if (looksLikeDeepworkRoot(resolvedInput)) return resolvedInput;
 	return local;
 }
 function resolveJournalPath(planDir) {
@@ -6006,6 +6061,18 @@ function loadStepDependencyField(step, field) {
 function isRecordValue(value) {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+function loadStepRoute(value) {
+	if (!isRecordValue(value)) return void 0;
+	const providerID = typeof value.providerID === "string" ? value.providerID.trim() : "";
+	const id = typeof value.id === "string" ? value.id.trim() : "";
+	if (!providerID || !id) return void 0;
+	const variant = typeof value.variant === "string" ? value.variant.trim() : "";
+	return {
+		providerID,
+		id,
+		...variant ? { variant } : {}
+	};
+}
 /** Where the selected row is now. When it left the list, the nearest row that still exists. */
 function selectedIndex(keys, selection) {
 	const at = selection.key === void 0 ? -1 : keys.indexOf(selection.key);
@@ -6078,27 +6145,36 @@ function loadStepEntries(workspaceDir) {
 function parseStepLedger(ledgerPath) {
 	const parsed = JSON.parse(readFileSync(ledgerPath, "utf8"));
 	return {
-		entries: Object.values(parsed.steps ?? {}).map((s) => ({
-			stepKey: String(s.stepKey ?? ""),
-			objective: String(s.objective ?? ""),
-			agent: String(s.agent ?? "specialist"),
-			state: String(s.state ?? "pending"),
-			...typeof s.taskType === "string" ? { taskType: s.taskType } : {},
-			mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
-			...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
-			...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
-			...typeof s.tokensOut === "number" || s.tokensOut === null ? { tokensOut: s.tokensOut } : {},
-			...typeof s.verificationAttempts === "number" && Number.isFinite(s.verificationAttempts) && s.verificationAttempts >= 0 ? { verificationAttempts: s.verificationAttempts } : {},
-			...typeof s.verificationFailures === "number" && Number.isFinite(s.verificationFailures) && s.verificationFailures >= 0 ? { verificationFailures: s.verificationFailures } : {},
-			...typeof s.lastMutationAt === "number" && Number.isFinite(s.lastMutationAt) ? { lastMutationAt: s.lastMutationAt } : s.lastMutationAt === null ? { lastMutationAt: null } : {},
-			...typeof s.lastVerifiedAt === "number" && Number.isFinite(s.lastVerifiedAt) ? { lastVerifiedAt: s.lastVerifiedAt } : s.lastVerifiedAt === null ? { lastVerifiedAt: null } : {},
-			...typeof s.receiptId === "string" ? { receiptId: s.receiptId } : {},
-			hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
-			...loadStepDependencyField(s, "dependsOn"),
-			...loadStepDependencyField(s, "blockedBy"),
-			...typeof s.blockReason === "string" && s.blockReason.trim() ? { blockReason: s.blockReason.trim() } : typeof s.cascadeReason === "string" && s.cascadeReason.trim() ? { blockReason: s.cascadeReason.trim() } : {},
-			updatedAt: String(s.updatedAt ?? "")
-		})).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+		entries: Object.values(parsed.steps ?? {}).map((s) => {
+			const requestedRoute = loadStepRoute(s.requestedRoute);
+			const resolvedRoute = loadStepRoute(s.resolvedRoute);
+			const observedRoute = loadStepRoute(s.observedRoute);
+			return {
+				stepKey: String(s.stepKey ?? ""),
+				objective: String(s.objective ?? ""),
+				agent: String(s.agent ?? "specialist"),
+				state: String(s.state ?? "pending"),
+				...requestedRoute ? { requestedRoute } : {},
+				...resolvedRoute ? { resolvedRoute } : {},
+				...observedRoute ? { observedRoute } : {},
+				...typeof s.sessionID === "string" && s.sessionID.trim() ? { sessionID: s.sessionID.trim() } : {},
+				...typeof s.taskType === "string" ? { taskType: s.taskType } : {},
+				mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
+				...typeof s.hops === "number" && Number.isFinite(s.hops) && s.hops >= 0 ? { hops: s.hops } : {},
+				...typeof s.tokensIn === "number" || s.tokensIn === null ? { tokensIn: s.tokensIn } : {},
+				...typeof s.tokensOut === "number" || s.tokensOut === null ? { tokensOut: s.tokensOut } : {},
+				...typeof s.verificationAttempts === "number" && Number.isFinite(s.verificationAttempts) && s.verificationAttempts >= 0 ? { verificationAttempts: s.verificationAttempts } : {},
+				...typeof s.verificationFailures === "number" && Number.isFinite(s.verificationFailures) && s.verificationFailures >= 0 ? { verificationFailures: s.verificationFailures } : {},
+				...typeof s.lastMutationAt === "number" && Number.isFinite(s.lastMutationAt) ? { lastMutationAt: s.lastMutationAt } : s.lastMutationAt === null ? { lastMutationAt: null } : {},
+				...typeof s.lastVerifiedAt === "number" && Number.isFinite(s.lastVerifiedAt) ? { lastVerifiedAt: s.lastVerifiedAt } : s.lastVerifiedAt === null ? { lastVerifiedAt: null } : {},
+				...typeof s.receiptId === "string" ? { receiptId: s.receiptId } : {},
+				hasBaselineTree: typeof s.baselineTree === "string" && s.baselineTree.length === 40,
+				...loadStepDependencyField(s, "dependsOn"),
+				...loadStepDependencyField(s, "blockedBy"),
+				...typeof s.blockReason === "string" && s.blockReason.trim() ? { blockReason: s.blockReason.trim() } : typeof s.cascadeReason === "string" && s.cascadeReason.trim() ? { blockReason: s.cascadeReason.trim() } : {},
+				updatedAt: String(s.updatedAt ?? "")
+			};
+		}).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
 		corrupt: false
 	};
 }
@@ -7835,6 +7911,17 @@ function stepDetailText(step, isPt) {
 		step.stepKey,
 		isPt ? `${files} ${files === 1 ? "arquivo alterado" : "arquivos alterados"}` : `${files} ${files === 1 ? "file" : "files"} changed`,
 		step.hops !== void 0 ? isPt ? `${step.hops} ${step.hops === 1 ? "envio" : "envios"}` : `sent ${step.hops} ${step.hops === 1 ? "time" : "times"}` : "",
+		step.agent ? isPt ? `agente: ${step.agent}` : `agent: ${step.agent}` : "",
+		step.sessionID ? isPt ? `sessão: ${step.sessionID}` : `session: ${step.sessionID}` : "",
+		...[
+			"requestedRoute",
+			"resolvedRoute",
+			"observedRoute"
+		].flatMap((key) => {
+			const route = step[key];
+			if (!route) return [];
+			return [`${isPt ? "rota" : "route"} ${key === "requestedRoute" ? isPt ? "solicitada" : "requested" : key === "resolvedRoute" ? isPt ? "resolvida" : "resolved" : isPt ? "observada" : "observed"}: ${route.providerID}/${route.id}${route.variant ? ` (${route.variant})` : ""}`];
+		}),
 		known ? isPt ? `tokens: ${tokensIn ?? "?"} de entrada, ${tokensOut ?? "?"} de saída` : `tokens: ${tokensIn ?? "?"} in, ${tokensOut ?? "?"} out` : (step.hops ?? 0) > 0 ? isPt ? "tokens não informados" : "tokens not reported" : "",
 		attempts > 0 ? isPt ? `${attempts} conferências${failures > 0 ? `, ${failures} com falha` : ""}` : `${attempts} checks${failures > 0 ? `, ${failures} failed` : ""}` : "",
 		typeof step.lastVerifiedAt === "number" ? isPt ? `conferida às ${clock(step.lastVerifiedAt)}` : `checked at ${clock(step.lastVerifiedAt)}` : isPt ? "ainda não conferida" : "not checked yet",
@@ -10543,7 +10630,7 @@ const MODEL_USAGE_SESSION_LIMIT = 8;
 * default) instead of inventing zeros, so callers can omit the row safely.
 */
 const RUNNING_JOBS_CEILING = 3;
-function asRecord$1(value) {
+function asRecord$2(value) {
 	return typeof value === "object" && value !== null ? value : void 0;
 }
 function finiteNonNegative(value) {
@@ -10567,17 +10654,17 @@ function firstString(record, keys) {
 }
 /** Accept either a raw token object or a stats payload carrying `tokens`. */
 function tokenRecord(value) {
-	const record = asRecord$1(value);
+	const record = asRecord$2(value);
 	if (!record) return void 0;
 	if (record.tokens !== void 0) {
-		const nested = asRecord$1(record.tokens);
+		const nested = asRecord$2(record.tokens);
 		if (nested) return nested;
 	}
 	return record;
 }
 function extractTokenParts(value) {
 	const record = tokenRecord(value);
-	const cache = asRecord$1(record?.cache);
+	const cache = asRecord$2(record?.cache);
 	return {
 		input: firstNumber(record, [
 			"input",
@@ -10657,11 +10744,11 @@ function hasStatsFields(record) {
 /** Normalize one `session.stats` payload (or a wrapped `{ data }` response)
 *  defensively. Every field is optional; absent/malformed values stay null. */
 function normalizeSessionStats(result) {
-	const record = asRecord$1(result);
-	const payload = record !== void 0 ? hasStatsFields(record) ? record : asRecord$1(record.data) ?? record : void 0;
+	const record = asRecord$2(result);
+	const payload = record !== void 0 ? hasStatsFields(record) ? record : asRecord$2(record.data) ?? record : void 0;
 	const tokens = normalizeTokenCounters(payload?.tokens ?? payload);
 	const cacheHit = explicitCacheHit(payload) ?? cacheHitRate(payload?.tokens) ?? cacheHitRate(payload) ?? null;
-	const subagentRecord = asRecord$1(payload?.subagents);
+	const subagentRecord = asRecord$2(payload?.subagents);
 	const subagentCount = firstNumber(payload, ["subagents", "subagentCount"]) ?? firstNumber(subagentRecord, ["count"]);
 	const subagentSpend = firstNumber(payload, [
 		"subagentSpend",
@@ -10687,7 +10774,7 @@ function computeSubagentSpend(input) {
 	let childTotal = 0;
 	let foundChildCost = false;
 	for (const raw of children) {
-		const child = asRecord$1(raw);
+		const child = asRecord$2(raw);
 		if (!child) continue;
 		const id = typeof child.id === "string" ? child.id : "";
 		if (rootID !== "" && id === rootID) continue;
@@ -10728,7 +10815,7 @@ function formatSubagentSpendLine(spend, isPt = false) {
 function readRunningJobs(context, sessionID, ceiling = 3) {
 	const id = typeof sessionID === "string" ? sessionID.trim() : "";
 	if (id === "") return null;
-	const job = asRecord$1(asRecord$1(asRecord$1(context)?.data)?.job);
+	const job = asRecord$2(asRecord$2(asRecord$2(context)?.data)?.job);
 	const list = job?.list;
 	if (typeof list !== "function") return null;
 	let raw;
@@ -10740,7 +10827,7 @@ function readRunningJobs(context, sessionID, ceiling = 3) {
 	if (!Array.isArray(raw)) return null;
 	const all = [];
 	for (const entry of raw) {
-		const record = asRecord$1(entry);
+		const record = asRecord$2(entry);
 		if (!record) continue;
 		const status = record.status;
 		if (typeof status === "string" && status !== "" && status !== "running") continue;
@@ -10781,7 +10868,7 @@ function formatRunningJobsSummary(view, isPt = false) {
 function readPath(root, path) {
 	let current = root;
 	for (const key of path) {
-		const record = asRecord$1(current);
+		const record = asRecord$2(current);
 		if (!record) return void 0;
 		try {
 			current = record[key];
@@ -10796,29 +10883,29 @@ function readPath(root, path) {
 *  exposed surface answers, the previous behavior (hints shown) is kept. */
 function resolvePromptHints(context, slotProps) {
 	const candidates = [
-		readPath(asRecord$1(slotProps), ["hints"]),
-		readPath(asRecord$1(context), ["prompt", "hints"]),
-		readPath(asRecord$1(context), [
+		readPath(asRecord$2(slotProps), ["hints"]),
+		readPath(asRecord$2(context), ["prompt", "hints"]),
+		readPath(asRecord$2(context), [
 			"config",
 			"prompt",
 			"hints"
 		]),
-		readPath(asRecord$1(context), [
+		readPath(asRecord$2(context), [
 			"ui",
 			"prompt",
 			"hints"
 		]),
-		readPath(asRecord$1(context), [
+		readPath(asRecord$2(context), [
 			"options",
 			"prompt",
 			"hints"
 		]),
-		readPath(asRecord$1(context), [
+		readPath(asRecord$2(context), [
 			"app",
 			"prompt",
 			"hints"
 		]),
-		readPath(asRecord$1(context), [
+		readPath(asRecord$2(context), [
 			"app",
 			"config",
 			"prompt",
@@ -12175,6 +12262,7 @@ function inspectAuditConfigFile(filePath, configDir) {
 					replacement: "pantheon-opencode/tui"
 				};
 			}
+			if (parsedRef?.kind === "package") return null;
 			if (hasNpmNativePlugin || ref.startsWith("!") || !existsSync(resolve(configDir, cleanRef))) return { action: "remove" };
 			return null;
 		};
@@ -16294,6 +16382,111 @@ function SidebarView(props) {
 		return _el$10;
 	})();
 }
+// src/subagent-history.ts
+/** Parent-transcript facts that explain a delegated child session. */
+function isValidSessionID(id) {
+	return typeof id === "string" && id.startsWith("ses");
+}
+const DISPATCH_PREFIX_KINDS = [
+	["council", "coun"],
+	["discovery", "disc"],
+	["ephemeral", "eph"],
+	["hotfix", "eph"],
+	["plan", "plan"],
+	["review", "revw"],
+	["team", "team"],
+	["swarm", "team"]
+];
+const DISPATCH_AGENT_KINDS = {
+	apollo: "disc",
+	athena: "plan",
+	themis: "revw"
+};
+/** Kind declared by a leading `[prefix]` on the description. */
+function dispatchKindFromPrefix(description) {
+	if (typeof description !== "string") return null;
+	const match = /^\s*\[\s*([a-z]+)\s*\]/i.exec(description);
+	if (match === null) return null;
+	const token = (match[1] ?? "").toLowerCase();
+	for (const [word, kind] of DISPATCH_PREFIX_KINDS) if (word === token) return kind;
+	return null;
+}
+/** Kind implied by the child's agent when no purpose prefix was supplied. */
+function dispatchKindFromAgent(agent) {
+	if (typeof agent !== "string") return null;
+	return DISPATCH_AGENT_KINDS[agent.trim().toLowerCase()] ?? null;
+}
+/** Classify from the parent's declared purpose, then the child agent. */
+function classifyDispatchKind(call) {
+	if (call === null || call === void 0) return {
+		kind: null,
+		origin: "unavailable"
+	};
+	const fromPrefix = dispatchKindFromPrefix(call.description);
+	if (fromPrefix !== null) return {
+		kind: fromPrefix,
+		origin: "prefix"
+	};
+	return {
+		kind: dispatchKindFromAgent(call.agent) ?? "oth",
+		origin: "agent"
+	};
+}
+const SUBAGENT_TOOL = "subagent";
+const SUBAGENT_SESSION_PATTERN = /sessionID="([^"]+)"/;
+function toolContentText(content) {
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	const chunks = [];
+	for (const part of content) {
+		const text = part?.text;
+		if (typeof text === "string") chunks.push(text);
+	}
+	return chunks.join("\n");
+}
+function asRecord$1(value) {
+	return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+function subagentSessionID(state) {
+	const metadata = asRecord$1(state.metadata);
+	const output = asRecord$1(state.output);
+	const result = asRecord$1(state.result);
+	const direct = [
+		metadata?.sessionID,
+		output?.sessionID,
+		result?.sessionID
+	];
+	for (const candidate of direct) if (typeof candidate === "string" && candidate !== "") return candidate;
+	return SUBAGENT_SESSION_PATTERN.exec(toolContentText(state.content))?.[1] ?? null;
+}
+/** Extract correlated child calls without parsing partial streaming input. */
+function collectSubagentCalls(messages) {
+	const calls = /* @__PURE__ */ new Map();
+	if (!Array.isArray(messages)) return calls;
+	for (const rawMessage of messages) {
+		const message = asRecord$1(rawMessage);
+		if (message?.type !== "assistant" || !Array.isArray(message.content)) continue;
+		for (const rawPart of message.content) {
+			const part = asRecord$1(rawPart);
+			if (part?.type !== "tool" || part?.name !== SUBAGENT_TOOL) continue;
+			const state = asRecord$1(part.state);
+			if (!state) continue;
+			if (state.status === "streaming" || state.status === "pending") continue;
+			const sessionID = subagentSessionID(state);
+			if (!isValidSessionID(sessionID)) continue;
+			const input = asRecord$1(state.input) ?? {};
+			const agent = typeof input.agent === "string" ? input.agent : "";
+			const description = typeof input.description === "string" ? input.description : "";
+			calls.set(sessionID, {
+				sessionID,
+				agent,
+				description,
+				background: input.background === true
+			});
+		}
+	}
+	return calls;
+}
 // src/todo-state.ts
 function summarizeTodos(items) {
 	let done = 0;
@@ -16905,7 +17098,9 @@ async function openWhatsNew(input) {
 	const { version, statePath, changelogText, show, force = false } = input;
 	if (typeof version !== "string" || version.trim() === "") return false;
 	if (!force && !await shouldShowWhatsNew(version, statePath)) return false;
-	const lines = whatsNewLines(changelogText ? extractHighlights(changelogText, version) : { ...EMPTY_HIGHLIGHTS });
+	const highlights = changelogText ? extractHighlights(changelogText, version) : { ...EMPTY_HIGHLIGHTS };
+	const translated = input.language === "pt-BR" && highlights.found ? portugueseReleaseItems(version) : [];
+	const lines = translated.length ? translated.map((item) => `• ${item.title} — ${item.detail}`) : whatsNewLines(highlights);
 	if (lines.length === 0) return false;
 	const pages = paginateWhatsNewLines(lines);
 	const data = {
@@ -17191,6 +17386,7 @@ async function maybeShowWhatsNew(context, options = {}) {
 			else if (typeof registered?.dispose === "function") disposeLayer = () => registered.dispose();
 		} catch {}
 		await openWhatsNew({
+			language: resolveLanguage(tuiPrefs().layout?.language),
 			version,
 			statePath,
 			changelogText,
@@ -17292,8 +17488,7 @@ function formatSidebarUpdateBadge(currentVersion, availableVersion, isPt, maxCel
 }
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 function formatHomeCommandHints(isPt, columns) {
-	if (typeof columns === "number" && Number.isFinite(columns) && columns < 80) return isPt ? "/cockpit · /artifacts · /todo · /settings" : "/cockpit · /artifacts · /todo · /settings";
-	return isPt ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings";
+	return homeCommands(isPt, columns ?? 80);
 }
 /** Localized PromptFooter status line with optional ASCII glyph fallback. */
 function formatPromptFooterText(presetName, runningCount, isPt, ascii = false) {
@@ -17454,11 +17649,6 @@ async function resolveActivePresetForTui(env, cwd) {
 		},
 		overrides: emptyOverrides()
 	};
-}
-/** `SessionInfo.id` is always a `ses…` handle. Guarded so a placeholder or a
-*  foreign id never reaches the status/navigate APIs. */
-function isValidSessionID(id) {
-	return typeof id === "string" && id.startsWith("ses");
 }
 function numberOrNull(value) {
 	return typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -18794,117 +18984,6 @@ function presetHeaderLine(presetName, providerID) {
 	const room = HEADER_MAX_WIDTH - `${base} · `.length;
 	if (room < 2) return truncateLabel(base, HEADER_MAX_WIDTH);
 	return `${base} · ${truncateLabel(provider, room)}`;
-}
-/** One classification plus the evidence that produced it. */
-/** Bracketed description prefix → short label (`[council]` → `coun`). */
-const DISPATCH_PREFIX_KINDS = [
-	["council", "coun"],
-	["discovery", "disc"],
-	["ephemeral", "eph"],
-	["hotfix", "eph"],
-	["plan", "plan"],
-	["review", "revw"],
-	["team", "team"],
-	["swarm", "team"]
-];
-/** Agent → kind, consulted only when the description declares no prefix.
-*  `council` is deliberately absent — see the section comment. */
-const DISPATCH_AGENT_KINDS = {
-	apollo: "disc",
-	athena: "plan",
-	themis: "revw"
-};
-/** Kind declared by a leading `[prefix]` on the description: case-insensitive
-*  and tolerant of spaces inside the brackets. Null when none is declared. */
-function dispatchKindFromPrefix(description) {
-	if (typeof description !== "string") return null;
-	const match = /^\s*\[\s*([a-z]+)\s*\]/i.exec(description);
-	if (match === null) return null;
-	const token = (match[1] ?? "").toLowerCase();
-	for (const [word, kind] of DISPATCH_PREFIX_KINDS) if (word === token) return kind;
-	return null;
-}
-/** Kind implied by the child's agent, null for an agent that implies none. */
-function dispatchKindFromAgent(agent) {
-	if (typeof agent !== "string") return null;
-	return DISPATCH_AGENT_KINDS[agent.trim().toLowerCase()] ?? null;
-}
-/** Classify one dispatch. The description prefix always wins over the agent;
-*  otherwise the agent decides, and anything else is `oth` (a real dispatch we
-*  simply cannot name). A missing call is the only `unavailable` outcome. Pure. */
-function classifyDispatchKind(call) {
-	if (call === null || call === void 0) return {
-		kind: null,
-		origin: "unavailable"
-	};
-	const fromPrefix = dispatchKindFromPrefix(call.description);
-	if (fromPrefix !== null) return {
-		kind: fromPrefix,
-		origin: "prefix"
-	};
-	return {
-		kind: dispatchKindFromAgent(call.agent) ?? "oth",
-		origin: "agent"
-	};
-}
-/** A `subagent` tool call the parent made, as its own transcript records it. */
-/** Host tool that spawns a child (V2 name; it is not `task`). */
-const SUBAGENT_TOOL = "subagent";
-/** The tool result also names its child: `<subagent sessionID="ses_…" …>`. */
-const SUBAGENT_SESSION_PATTERN = /sessionID="([^"]+)"/;
-/** Text of a tool `content` payload, joined; tolerant of the string form. */
-function toolContentText(content) {
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	const chunks = [];
-	for (const part of content) {
-		const text = part?.text;
-		if (typeof text === "string") chunks.push(text);
-	}
-	return chunks.join("\n");
-}
-/** Child session id of one `subagent` call: the exact `metadata.sessionID`
-*  first, then an `output`/`result` id, then the `<subagent sessionID="…">` tag
-*  in the result text. Null when the call has not produced a child yet. */
-function subagentSessionID(state) {
-	const direct = [
-		state?.metadata?.sessionID,
-		state?.output?.sessionID,
-		state?.result?.sessionID
-	];
-	for (const candidate of direct) if (typeof candidate === "string" && candidate !== "") return candidate;
-	return SUBAGENT_SESSION_PATTERN.exec(toolContentText(state?.content))?.[1] ?? null;
-}
-/** Correlate the parent transcript's `subagent` calls with the children they
-*  spawned: child session id → `{ agent, description, background }`. One pass
-*  over the list the sidebar already holds — no request, no `message.sync` on
-*  the child. `streaming`/`pending` states carry their input as *partial JSON
-*  text*, so they are skipped rather than parsed. Fail-open: a malformed part
-*  contributes nothing. Pure. */
-function collectSubagentCalls(messages) {
-	const calls = /* @__PURE__ */ new Map();
-	if (!Array.isArray(messages)) return calls;
-	for (const message of messages) {
-		if (message?.type !== "assistant" || !Array.isArray(message.content)) continue;
-		for (const part of message.content) {
-			if (part?.type !== "tool" || part?.name !== SUBAGENT_TOOL) continue;
-			const state = part.state;
-			if (state === null || typeof state !== "object") continue;
-			if (state.status === "streaming" || state.status === "pending") continue;
-			const sessionID = subagentSessionID(state);
-			if (!isValidSessionID(sessionID)) continue;
-			const input = state.input !== null && typeof state.input === "object" ? state.input : {};
-			const agent = typeof input.agent === "string" ? input.agent : "";
-			const description = typeof input.description === "string" ? input.description : "";
-			calls.set(sessionID, {
-				sessionID,
-				agent,
-				description,
-				background: input.background === true
-			});
-		}
-	}
-	return calls;
 }
 /** Atividade em tempo real extraída das mensagens em cache de um subagente. */
 function fileBasename(raw) {
@@ -21486,10 +21565,8 @@ function HomeStatus(props) {
 	const hints = () => resolvePromptHints(props.context);
 	const isLight = () => resolveThemeIsLight(tuiPrefs().theme?.mode, props.context?.themeMode === "light");
 	const noColor = isNoColorEnv();
-	const terminalCols = () => {
-		const cols = props.context?.ui?.terminal?.width ?? process.stdout?.columns;
-		return typeof cols === "number" && Number.isFinite(cols) ? cols : void 0;
-	};
+	const dimensions = useTerminalDimensions();
+	const terminalCols = () => dimensions().width;
 	const olympus = () => isLight() ? "#5b46e5" : "#a896ff";
 	const accent = () => {
 		const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent;
@@ -21503,20 +21580,37 @@ function HomeStatus(props) {
 		isPt: isPt(),
 		compact: true
 	});
+	const status = createMemo(() => {
+		const plan = activePlan();
+		const badge = updateBadge();
+		const presetName = preset().name;
+		const count = artifacts().length;
+		return fitHomeStatus(terminalCols(), {
+			marker: formatStatusGlyph("◈ ", noColor),
+			brand: `Pantheon v2.13.4`,
+			update: badge ? ` · ${badge}` : "",
+			cockpit: " · Cockpit",
+			settings: isPt() ? " · Ajustes" : " · Settings",
+			tasks: isPt() ? " · Tarefas" : " · Tasks",
+			preset: presetName ? ` ${formatStatusGlyph("▸", noColor)} ${presetName}` : "",
+			plan: plan ? ` · ${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan.title, 20)}` : "",
+			documents: count ? ` · ${isPt() ? "Documentos" : "Documents"} (${count})` : ""
+		});
+	});
 	return createComponent(Show, {
 		get when() {
 			return tuiPrefs().footer.home;
 		},
 		get children() {
-			var _el$21 = createElement("box"), _el$22 = createElement("box"), _el$23 = createElement("box"), _el$24 = createElement("text"), _el$25 = createElement("text"), _el$28 = createElement("box"), _el$29 = createElement("text"), _el$30 = createElement("box"), _el$31 = createElement("text"), _el$33 = createElement("box"), _el$34 = createElement("text");
+			var _el$21 = createElement("box"), _el$22 = createElement("box"), _el$23 = createElement("box"), _el$24 = createElement("text"), _el$25 = createElement("text"), _el$28 = createElement("box"), _el$29 = createElement("text"), _el$30 = createElement("box"), _el$31 = createElement("text"), _el$32 = createElement("box"), _el$33 = createElement("text");
 			insertNode(_el$21, _el$22);
 			setProp(_el$21, "flexDirection", "column");
 			insertNode(_el$22, _el$23);
 			insertNode(_el$22, _el$28);
 			insertNode(_el$22, _el$30);
-			insertNode(_el$22, _el$33);
+			insertNode(_el$22, _el$32);
 			setProp(_el$22, "flexDirection", "row");
-			setProp(_el$22, "flexWrap", "wrap");
+			setProp(_el$22, "flexWrap", "nowrap");
 			insertNode(_el$23, _el$24);
 			insertNode(_el$23, _el$25);
 			setProp(_el$23, "flexDirection", "row");
@@ -21525,43 +21619,44 @@ function HomeStatus(props) {
 				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
 			}));
 			setProp(_el$24, "attributes", 1);
-			insert(_el$24, () => formatStatusGlyph("◈ ", noColor));
-			insert(_el$25, () => `Pantheon v2.13.4${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
+			insert(_el$24, () => status().marker);
+			insert(_el$25, () => status().brand, null);
+			insert(_el$25, () => status().preset, null);
 			insert(_el$22, createComponent(Show, {
 				get when() {
-					return updateBadge();
+					return status().update;
 				},
 				children: (badge) => (() => {
-					var _el$36 = createElement("box"), _el$37 = createElement("text");
-					insertNode(_el$36, _el$37);
-					setProp(_el$36, "onMouseDown", stopMouseEvent);
-					setProp(_el$36, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$35 = createElement("box"), _el$36 = createElement("text");
+					insertNode(_el$35, _el$36);
+					setProp(_el$35, "onMouseDown", stopMouseEvent);
+					setProp(_el$35, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openPantheonSettings(props.context, { initialTab: "updates" });
 					}));
-					insert(_el$37, () => ` · ${badge()}`);
-					effect((_$p) => setProp(_el$37, "fg", accent(), _$p));
-					return _el$36;
+					insert(_el$36, badge);
+					effect((_$p) => setProp(_el$36, "fg", accent(), _$p));
+					return _el$35;
 				})()
 			}), _el$28);
 			insert(_el$22, createComponent(Show, {
 				get when() {
-					return activePlan();
+					return memo(() => !!status().plan)() && activePlan();
 				},
 				children: (plan) => (() => {
-					var _el$38 = createElement("box"), _el$39 = createElement("text");
-					insertNode(_el$38, _el$39);
-					setProp(_el$38, "onMouseDown", stopMouseEvent);
-					setProp(_el$38, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$37 = createElement("box"), _el$38 = createElement("text");
+					insertNode(_el$37, _el$38);
+					setProp(_el$37, "onMouseDown", stopMouseEvent);
+					setProp(_el$37, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context), { initialArtifactId: plan().id });
 					}));
-					insert(_el$39, () => ` · ${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 20)}`);
-					effect((_$p) => setProp(_el$39, "fg", accent(), _$p));
-					return _el$38;
+					insert(_el$38, () => status().plan);
+					effect((_$p) => setProp(_el$38, "fg", accent(), _$p));
+					return _el$37;
 				})()
 			}), _el$28);
 			insert(_el$22, createComponent(Show, {
 				get when() {
-					return artifacts().length > 0;
+					return status().documents;
 				},
 				get children() {
 					var _el$26 = createElement("box"), _el$27 = createElement("text");
@@ -21570,10 +21665,7 @@ function HomeStatus(props) {
 					setProp(_el$26, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context));
 					}));
-					insert(_el$27, (() => {
-						var _c$2 = memo(() => !!isPt());
-						return () => _c$2() ? ` · Documentos (${artifacts().length})` : ` · Documents (${artifacts().length})`;
-					})());
+					insert(_el$27, () => status().documents);
 					effect((_$p) => setProp(_el$27, "fg", muted(), _$p));
 					return _el$26;
 				}
@@ -21583,29 +21675,29 @@ function HomeStatus(props) {
 			setProp(_el$28, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openTodoPanel(props.context);
 			}));
-			insert(_el$29, () => isPt() ? " · Tarefas" : " · Tasks");
+			insert(_el$29, () => status().tasks);
 			insertNode(_el$30, _el$31);
 			setProp(_el$30, "onMouseDown", stopMouseEvent);
 			setProp(_el$30, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
 			}));
-			insertNode(_el$31, createTextNode(` · Cockpit`));
-			insertNode(_el$33, _el$34);
-			setProp(_el$33, "onMouseDown", stopMouseEvent);
-			setProp(_el$33, "onMouseUp", (event) => handleMouseClick(event, () => {
+			insert(_el$31, () => status().cockpit);
+			insertNode(_el$32, _el$33);
+			setProp(_el$32, "onMouseDown", stopMouseEvent);
+			setProp(_el$32, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openPantheonSettings(props.context);
 			}));
-			insert(_el$34, () => isPt() ? " · Ajustes" : " · Settings");
+			insert(_el$33, () => status().settings);
 			insert(_el$21, createComponent(Show, {
 				get when() {
 					return hints();
 				},
 				get children() {
-					var _el$35 = createElement("text");
-					setProp(_el$35, "wrapMode", "none");
-					insert(_el$35, () => clipToCellWidth(formatHomeCommandHints(isPt(), terminalCols()), terminalCols() ?? 120));
-					effect((_$p) => setProp(_el$35, "fg", muted(), _$p));
-					return _el$35;
+					var _el$34 = createElement("text");
+					setProp(_el$34, "wrapMode", "none");
+					insert(_el$34, () => formatHomeCommandHints(isPt(), terminalCols()));
+					effect((_$p) => setProp(_el$34, "fg", muted(), _$p));
+					return _el$34;
 				}
 			}), null);
 			effect((_p$) => {
@@ -21614,7 +21706,7 @@ function HomeStatus(props) {
 				_v$0 !== _p$.t && (_p$.t = setProp(_el$25, "fg", _v$0, _p$.t));
 				_v$1 !== _p$.a && (_p$.a = setProp(_el$29, "fg", _v$1, _p$.a));
 				_v$10 !== _p$.o && (_p$.o = setProp(_el$31, "fg", _v$10, _p$.o));
-				_v$11 !== _p$.i && (_p$.i = setProp(_el$34, "fg", _v$11, _p$.i));
+				_v$11 !== _p$.i && (_p$.i = setProp(_el$33, "fg", _v$11, _p$.i));
 				return _p$;
 			}, {
 				e: void 0,
@@ -21681,10 +21773,10 @@ function PromptFooter(props) {
 			return memo(() => !!tuiPrefs().footer.prompt)() && model.running() > 0;
 		},
 		get children() {
-			var _el$40 = createElement("text");
-			insert(_el$40, () => formatPromptFooterText(model.preset().name, model.running(), isPt(), noColor));
-			effect((_$p) => setProp(_el$40, "fg", muted(), _$p));
-			return _el$40;
+			var _el$39 = createElement("text");
+			insert(_el$39, () => formatPromptFooterText(model.preset().name, model.running(), isPt(), noColor));
+			effect((_$p) => setProp(_el$39, "fg", muted(), _$p));
+			return _el$39;
 		}
 	});
 }
@@ -21821,6 +21913,6 @@ const plugin = Plugin.define({
 		return cleanup;
 	}
 });
-export { CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, clipToCellWidth, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextSpendLine, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatHomeCommandHints, formatPromptFooterText, formatRunningJobLine, formatRunningJobsSummary, formatSidebarUpdateBadge, formatSpendUSD, formatSpent, formatStatusGlyph, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, isNoColorEnv, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveModelContextSnapshot, resolvePromptHints, resolveThemeIsLight, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
+export { CONTEXT_BAR_CELLS, CONTEXT_BAR_EMPTY_CELL, CONTEXT_BAR_FILLED_CELL, DELEGATION_CHILD_STATUS_GRACE_MS, DISPATCH_AGENT_CEILING, DISPATCH_AGENT_WIDTH, DISPATCH_COST_WIDTH, DISPATCH_COUNT_WIDTH, DISPATCH_DONE_MARKER, DISPATCH_DURATION_WIDTH, DISPATCH_GROUP_COST_WIDTH, DISPATCH_KIND_ORIGIN_LABELS, DISPATCH_MAX_LINES, DISPATCH_MAX_WIDTH, DISPATCH_MIN_AGENT_WIDTH, DISPATCH_MODEL_WIDTH, DISPATCH_PANEL_AGENT_WIDTH, DISPATCH_PANEL_COMMANDS, DISPATCH_PANEL_COST_WIDTH, DISPATCH_PANEL_DASH, DISPATCH_PANEL_DURATION_WIDTH, DISPATCH_PANEL_EMPTY_TEXT, DISPATCH_PANEL_FULLSCREEN_BADGE, DISPATCH_PANEL_HEADER_MARKER, DISPATCH_PANEL_KIND_WIDTH, DISPATCH_PANEL_MIN_AGENT_WIDTH, DISPATCH_PANEL_NAME, DISPATCH_PANEL_PAGE_SIZE, DISPATCH_PANEL_RULE_CHAR, DISPATCH_PANEL_SELECTION_GUTTER, DISPATCH_PANEL_SELECTION_MARKER, DISPATCH_PANEL_TITLE_WIDTH, DISPATCH_PANEL_TOAST, DISPATCH_PANEL_WIDE_MIN_WIDTH, DISPATCH_RUNNING_CEILING, GIT_ARROW_DOWN, GIT_ARROW_UP, GIT_CHANGES_DEBOUNCE_MS, GIT_CLI_DEBOUNCE_MS, GIT_CLI_MAX_BUFFER, GIT_CLI_MIN_INTERVAL_MS, GIT_CLI_TIMEOUT_MS, HEADER_MAX_WIDTH, MODEL_USAGE_COST_WIDTH, MODEL_USAGE_DEBOUNCE_MS, MODEL_USAGE_MESSAGE_LIMIT, MODEL_USAGE_MODEL_WIDTH, MODEL_USAGE_SESSION_LIMIT, MODEL_USAGE_TOKEN_WIDTH, MODEL_USAGE_VISIBLE_CEILING, PRESET_MARKER, RUNNING_JOBS_CEILING, SIDEBAR_REFRESH_EVENTS, SIDEBAR_WAITING_LABEL, SPEND_30D_LABEL, SPEND_30D_MS, SPEND_LINE_SEPARATOR, SPEND_PROBE_TOLERANCE_MS, SPEND_PROBE_WINDOW_MS, SPEND_REFRESH_DEBOUNCE_MS, SPEND_TODAY_LABEL, TODO_TEXT_WIDTH, TODO_VISIBLE_CEILING, UNKNOWN_AGENT, agentKey, buildDispatchBlock, cacheHitPercent, cacheHitRate, ceilingModelUsage, ceilingTodoItems, cellWidth, childAgentRowText, classifyDispatchKind, classifyToolPart, clipToCellWidth, collectChildAgentUsage, collectCockpitChildren, collectCockpitTelemetry, collectDispatch, collectModelUsage, collectSubagentCalls, collectWarmupTargets, completedSummaryText, computeContextUsage, computeSubagentSpend, contextBar, contextBarFilled, contextBlockRows, contextPerformanceLine, contextSpendLine, contextUsageTone, countGitChanges, countSessionCompactions, countToolCalls, countUserTurns, createDispatchPanelModel, createFooterModel, createSidebarModel, plugin as default, defaultGitExec, delegationStateFromOutcome, delegationStateFromStatus, detectDelegationCompletions, dispatchAgentText, dispatchElapsed, dispatchHeaderSummary, dispatchKindFromAgent, dispatchKindFromPrefix, dispatchKindSuffix, dispatchModelText, dispatchPanelCell, dispatchPanelDetail, dispatchPanelFooter, dispatchPanelHeader, dispatchPanelKeymapLayer, dispatchPanelLayout, dispatchPanelMarker, dispatchPanelRangeText, dispatchPanelRowText, dispatchPanelRows, dispatchPanelRule, dispatchPanelTitle, dispatchPanelWindow, dispatchTokenLine, dispatchTokens, dispatchTotalCost, enrichDispatchEntries, extractChildActivity, extractCompactionInfo, extractTokenAnatomy, failedSuffixText, formatCompactionBadge, formatContextWindow, formatDispatchCost, formatDispatchDuration, formatGitChanges, formatGitSnapshot, formatHomeCommandHints, formatPromptFooterText, formatRunningJobLine, formatRunningJobsSummary, formatSidebarUpdateBadge, formatSpendUSD, formatSpent, formatStatusGlyph, formatSubagentSpendLine, formatTokenAnatomyLine, formatTokenAnatomySplit, formatTokenCount, formatToolCallLine, formatToolDomainLine, formatTurnCostLine, formatTurnCostUSD, formatTurnsBadge, formatUsageCost, formatUsageTokens, gitProbeAllowed, hiddenChildAgentsText, isNoColorEnv, isTodoStatus, isValidSessionID, lastAssistantWithTokens, latestTodoItems, latestTurnCost, messageTokensTotal, modelRefID, modelUsageRowText, modelUsageRows, navigateToSession, normalizeSessionStats, normalizeTokenCounters, openDispatchPanel, openTodoPanel, orderDispatchEntries, orderTodoItems, padCell, parseGitAheadBehind, parseGitStatusPorcelain, parsePresetOverrides, parseTodoItems, performDispatchPanelAction, presetFromEnv, presetHeaderLine, providerIDFromModels, providerIDFromRef, readGitSnapshot, readRunningJobs, resetSpendUnit, resolveActiveModelRef, resolveActivePresetForTui, resolveContextLimit, resolveModelContextSnapshot, resolvePromptHints, resolveThemeIsLight, resolvedSpendUnit, runDispatchPanelCommand, runningChildRowText, shortModelID, shortSessionID, sidebarMoneyLines, sidebarPlaceholder, sidebarTextLines, spendWindows, spinnerFrame, startOfLocalDay, statsCost, statsRangeMatches, summarizeToolDomains, toDelegationView, toDispatchEntry, todoRowText, todoTone, toolContentText, transcriptWindow, truncateLabel, turnTokensPerSecond, withBlockSpacers };
 
 //# sourceMappingURL=tui.js.map

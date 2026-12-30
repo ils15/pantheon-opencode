@@ -2,6 +2,8 @@
 
 This guide defines the product contract for choosing between **Direct**, **Standard**, and **Deep** execution using Pantheon's existing primitives — without introducing a second orchestrator or duplicate agent profiles. **No new mode is enabled by default** in this evaluation.
 
+Use `pantheon_step_ledger` with `action: "assess_workflow"` and a task `scope` to inspect the recommended mode and entry agent. The host must allow the proposed entry agent as a primary agent. This read-only action neither starts a worker nor grants approval.
+
 ## Mode Definitions
 
 | Mode | When to Use | Entry Role & Behavior | Planning / Review Gates |

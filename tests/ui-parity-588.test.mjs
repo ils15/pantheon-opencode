@@ -83,6 +83,12 @@ const SHARED_STEPS_FIXTURE = [
     stepKey: 'step-in-progress',
     objective: 'Implement partial telemetry display',
     agent: 'brontes',
+    sessionID: 'ses_route_588',
+    requestedRoute: { providerID: 'openai', id: 'model-requested' },
+    resolvedRoute: { providerID: 'openai', id: 'model-resolved', variant: 'high' },
+    observedRoute: { providerID: 'openai', id: 'model-observed' },
+    owner: 'themis review',
+    waitingOn: 'review verdict',
     state: 'in_progress',
     mutatedCount: 2,
     mutatedFileCount: 2,
@@ -310,6 +316,14 @@ test('TUI and Desktop report usage honestly on a shared fixture', () => {
 
   assert.match(tui[4], /tokens: 300 in, 150 out/)
   assert.match(desktopText, /450 tok/)
+  assert.match(tui[0], /route requested: openai\/model-requested/)
+  assert.match(tui[0], /route resolved: openai\/model-resolved \(high\)/)
+  assert.match(tui[0], /route observed: openai\/model-observed/)
+  assert.match(tui[0], /session: ses_route_588/)
+  assert.match(desktopText, /requested route: openai\/model-requested/)
+  assert.match(desktopText, /resolved route: openai\/model-resolved \(high\)/)
+  assert.match(desktopText, /observed route: openai\/model-observed/)
+  assert.match(desktopText, /session: ses_route_588/)
 
   // Never dispatched: no word about tokens.
   assert.doesNotMatch(tui[5], /token/)
@@ -333,6 +347,10 @@ test('TUI and Desktop say why a step is stuck, and for what it waits', () => {
   assert.match(desktopText, /nobody checked the result/)
   assert.match(desktopText, /hephaestus · step-blocked · waiting for step-in-progress/)
   assert.match(desktopText, /checked 2×, 2 failed/)
+  const inProgress = stepDetailText(SHARED_STEPS_FIXTURE[0], false)
+  assert.match(inProgress, /agent: brontes/)
+  assert.match(desktopText, /next action: themis review/)
+  assert.match(desktopText, /waiting on: review verdict/)
 
   assert.match(stepDetailText(SHARED_STEPS_FIXTURE[3], false), /step-blocked/)
   assert.match(desktopText, /iris · .*step-blocked/)
@@ -556,4 +574,27 @@ test('P1 regression: bridge.normalizeSnapshot preserves tokens and reviewVerdict
   assert.match(rendered, /zero\napollo · 0 tok/)
   assert.match(rendered, /absent\napollo\n/)
   assert.match(rendered, /Retry\nthemis\nFix requested/)
+})
+
+test('bridge preserves only valid persisted model routes and session IDs', () => {
+  const normalized = guiBridge.normalizeSnapshot({
+    schema: guiBridge.COCKPIT_SCHEMA,
+    steps: [
+      {
+        stepKey: 'route-step',
+        requestedRoute: { providerID: 'openai', id: 'requested', variant: 'high' },
+        resolvedRoute: { providerID: 'openai', id: 'resolved' },
+        observedRoute: { providerID: 'openai', id: '' },
+        sessionID: 'ses_route',
+      },
+    ],
+  })
+  assert.deepEqual(normalized.steps[0].requestedRoute, {
+    providerID: 'openai',
+    id: 'requested',
+    variant: 'high',
+  })
+  assert.deepEqual(normalized.steps[0].resolvedRoute, { providerID: 'openai', id: 'resolved' })
+  assert.equal(normalized.steps[0].observedRoute, undefined)
+  assert.equal(normalized.steps[0].sessionID, 'ses_route')
 })

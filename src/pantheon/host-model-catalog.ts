@@ -44,6 +44,31 @@ export interface NormalizedHostModel {
   readonly variants?: readonly string[]
 }
 
+export interface RequiredModelRoute {
+  readonly providerID: string
+  readonly id: string
+  readonly variant?: string
+}
+
+/** Validate a required route against the host's live catalog, when available. */
+export function validateRequiredModelRoute(
+  route: RequiredModelRoute,
+  catalog: readonly NormalizedHostModel[] | undefined,
+): string | undefined {
+  if (!route.providerID.trim() || !route.id.trim())
+    return 'provider and model IDs must be non-empty'
+  if (!catalog) return 'host model catalog is unavailable; required route cannot be verified'
+  const model = catalog.find(
+    (entry) => entry.providerID === route.providerID && entry.id === route.id,
+  )
+  if (!model) return `required model ${route.providerID}/${route.id} is not in the host catalog`
+  if (model.enabled === false) return `required model ${route.providerID}/${route.id} is disabled`
+  if (route.variant && !model.variants?.includes(route.variant)) {
+    return `required variant ${route.variant} is unavailable for ${route.providerID}/${route.id}`
+  }
+  return undefined
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

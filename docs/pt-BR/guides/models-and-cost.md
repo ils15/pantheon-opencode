@@ -86,3 +86,7 @@ Se o provedor cair ou sua cota acabar, o Pantheon pode seguir com outro modelo. 
 - Não divida trabalho pequeno entre agentes: cada um começa lendo.
 
 O que já foi medido está em [Resultados medidos](../gains/measured.md).
+
+## Exigir um modelo ao delegar (em desenvolvimento)
+
+Em `execute_step` e `spawn_ephemeral`, informe `"model":{"providerID":"provedor","id":"modelo","variant":"high"}`. Use os identificadores do catálogo do OpenCode. A variante é opcional. Se o catálogo estiver indisponível ou a sessão criada ou retomada divergir do pedido, o agente não recebe o prompt. Sem `model`, a herança normal continua valendo. O painel distingue o pedido da rota observada. No Desktop, os detalhes de sessão exigem a opção de dados completos.

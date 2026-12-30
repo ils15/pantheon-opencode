@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { renderMermaidToUnicode } from '../src/plugins/tui/src/mermaid-ascii.ts'
-import { cellWidth } from '../src/plugins/tui/src/sidebar-width.ts'
+import { cellWidth, fitHomeStatus, homeCommands } from '../src/plugins/tui/src/sidebar-width.ts'
 
 const SRC = join(import.meta.dirname, '..', 'src', 'plugins', 'tui', 'src')
 const read = (name) => readFileSync(join(SRC, name), 'utf8')
@@ -89,11 +89,40 @@ test('index.tsx propagates parentID, clamps sidebar lines, handles NO_COLOR/ASCI
   assert.ok(index.includes('export function formatStatusGlyph('))
   // 50-col HomeStatus
   assert.ok(index.includes('export function formatHomeCommandHints('))
-  assert.ok(index.includes('/cockpit · /artifacts · /todo · /settings'))
+  assert.ok(index.includes('fitHomeStatus('))
   // PromptFooter PT-BR / EN localization
   assert.ok(index.includes('export function formatPromptFooterText('))
   assert.ok(index.includes("'ativos'"))
   assert.ok(index.includes("'active'"))
   // tui.theme.mode
   assert.ok(index.includes('resolveThemeIsLight('))
+})
+
+test('home footer budgets the host version column and only advertises complete commands', () => {
+  for (const columns of [50, 80, 140]) {
+    for (const pt of [true, false]) {
+      const parts = {
+        brand: '◈ Pantheon v2.13.4',
+        cockpit: ' · Cockpit',
+        settings: pt ? ' · Ajustes' : ' · Settings',
+        tasks: pt ? ' · Tarefas' : ' · Tasks',
+      }
+      const visible = fitHomeStatus(columns, parts)
+      assert.ok(visible.brand && visible.cockpit)
+      if (columns >= 80) assert.deepEqual(visible, parts)
+      assert.ok(cellWidth(Object.values(visible).join('')) <= columns - 14)
+      const hints = homeCommands(pt, columns)
+      assert.ok(cellWidth(hints) <= columns - 14)
+      assert.match(hints, /\/cockpit|\/pantheon-cockpit/)
+      assert.doesNotMatch(hints, /\/todo\b|\/settings\b/)
+      assert.doesNotMatch(hints, /…|\([^)]*$/)
+    }
+  }
+  const busy = fitHomeStatus(50, {
+    brand: 'Pantheon',
+    plan: '日本語'.repeat(14),
+    tasks: ' · Tasks',
+  })
+  assert.equal(busy.plan, '')
+  assert.equal(busy.tasks, ' · Tasks')
 })

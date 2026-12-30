@@ -473,6 +473,27 @@ function stepFacts(locale, step) {
   const facts = []
   const key = asText(safeGet(step, 'stepKey'), '')
   if (key && asText(safeGet(step, 'objective'), '')) facts.push(key)
+  const taskType = asText(safeGet(step, 'taskType'), '')
+  if (taskType) facts.push(`${tr(locale, 'type', 'tipo')}: ${taskType}`)
+  const sessionID = asText(safeGet(step, 'sessionID'), '')
+  if (sessionID) facts.push(`${tr(locale, 'session', 'sessão')}: ${sessionID}`)
+  for (const [field, en, pt] of [
+    ['requestedRoute', 'requested route', 'rota solicitada'],
+    ['resolvedRoute', 'resolved route', 'rota resolvida'],
+    ['observedRoute', 'observed route', 'rota observada'],
+  ]) {
+    const route = asObject(safeGet(step, field))
+    const providerID = asText(safeGet(route, 'providerID'), '')
+    const id = asText(safeGet(route, 'id'), '')
+    if (providerID && id) {
+      const variant = asText(safeGet(route, 'variant'), '')
+      facts.push(`${tr(locale, en, pt)}: ${providerID}/${id}${variant ? ` (${variant})` : ''}`)
+    }
+  }
+  const owner = asText(safeGet(step, 'owner'), '')
+  if (owner) facts.push(`${tr(locale, 'next action', 'próxima ação')}: ${owner}`)
+  const waitingOn = asText(safeGet(step, 'waitingOn'), '')
+  if (waitingOn) facts.push(`${tr(locale, 'waiting on', 'aguardando')}: ${waitingOn}`)
   const waiting = stringItems(safeGet(step, 'blockedBy'), 100)
   const dependsOn = stringItems(safeGet(step, 'dependsOn'), 100)
   if (waiting.length > 0) {

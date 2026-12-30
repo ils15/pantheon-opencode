@@ -148,7 +148,7 @@ describe('Bilingual settings tabs rendering', () => {
       ],
       'pt-BR',
     )
-    assert.equal(tabPt.title, 'Changelog')
+    assert.equal(tabPt.title, 'Novidades')
     assert.equal(tabPt.groups[0].title, 'Novidades na versão v2.0.4')
     const itemRow = tabPt.groups[0].rows[0]
     assert.equal(itemRow.value, '', 'value column is empty to avoid title overlap')

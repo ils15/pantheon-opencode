@@ -116,6 +116,33 @@ export declare function formatRunningJobsSummary(view: RunningJobsView | null | 
  *  owns that flag (it is not duplicated in Pantheon's TUI prefs); when no
  *  exposed surface answers, the previous behavior (hints shown) is kept. */
 export declare function resolvePromptHints(context: unknown, slotProps?: unknown): boolean;
+/** Parent-transcript facts that explain a delegated child session. */
+export declare function isValidSessionID(id: unknown): id is string;
+type DispatchKind = 'coun' | 'plan' | 'revw' | 'eph' | 'team' | 'disc' | 'oth';
+type DispatchKindOrigin = 'prefix' | 'agent' | 'unavailable';
+type DispatchKindLabel = {
+  kind: DispatchKind | null;
+  origin: DispatchKindOrigin;
+};
+/** Kind declared by a leading `[prefix]` on the description. */
+export declare function dispatchKindFromPrefix(description: unknown): DispatchKind | null;
+/** Kind implied by the child's agent when no purpose prefix was supplied. */
+export declare function dispatchKindFromAgent(agent: unknown): DispatchKind | null;
+/** Classify from the parent's declared purpose, then the child agent. */
+export declare function classifyDispatchKind(call: {
+  description?: unknown;
+  agent?: unknown;
+} | null | undefined): DispatchKindLabel;
+/** A `subagent` tool call as recorded in the parent's transcript. */
+type SubagentCall = {
+  sessionID: string;
+  agent: string;
+  description: string;
+  background: boolean;
+};
+export declare function toolContentText(content: unknown): string;
+/** Extract correlated child calls without parsing partial streaming input. */
+export declare function collectSubagentCalls(messages: readonly unknown[] | null | undefined): Map<string, SubagentCall>;
 /** Shared bounds for cached recent model-usage aggregation. */
 export declare const MODEL_USAGE_VISIBLE_CEILING = 3;
 export declare const MODEL_USAGE_MESSAGE_LIMIT = 400;
@@ -190,9 +217,6 @@ export declare function presetFromEnv(env: Record<string, string | undefined>): 
 /** Resolve the active preset plus its per-agent overrides: env > file > default.
  *  An env-selected preset has no file overrides by construction. */
 export declare function resolveActivePresetForTui(env: Record<string, string | undefined>, cwd: string): Promise<ActivePresetDetail>;
-/** `SessionInfo.id` is always a `ses…` handle. Guarded so a placeholder or a
- *  foreign id never reaches the status/navigate APIs. */
-export declare function isValidSessionID(id: unknown): id is string;
 /** Model reference shapes the host publishes: `ModelRef` objects, bare ids, or
  *  `provider/model` strings. Returns the id part, never throws. */
 export declare function modelRefID(ref: unknown): string | null;
@@ -615,40 +639,6 @@ export declare const HEADER_MAX_WIDTH = 28;
  *  cut first when the row overflows, so the preset name is never the casualty;
  *  a missing provider leaves the preset alone (no `unknown` placeholder). */
 export declare function presetHeaderLine(presetName: string, providerID: string | null): string;
-export type DispatchKind = 'coun' | 'plan' | 'revw' | 'eph' | 'team' | 'disc' | 'oth';
-export type DispatchKindOrigin = 'prefix' | 'agent' | 'unavailable';
-/** One classification plus the evidence that produced it. */
-export type DispatchKindLabel = {
-  kind: DispatchKind | null;
-  origin: DispatchKindOrigin;
-};
-/** Kind declared by a leading `[prefix]` on the description: case-insensitive
- *  and tolerant of spaces inside the brackets. Null when none is declared. */
-export declare function dispatchKindFromPrefix(description: unknown): DispatchKind | null;
-/** Kind implied by the child's agent, null for an agent that implies none. */
-export declare function dispatchKindFromAgent(agent: unknown): DispatchKind | null;
-/** Classify one dispatch. The description prefix always wins over the agent;
- *  otherwise the agent decides, and anything else is `oth` (a real dispatch we
- *  simply cannot name). A missing call is the only `unavailable` outcome. Pure. */
-export declare function classifyDispatchKind(call: {
-  description?: unknown;
-  agent?: unknown;
-} | null | undefined): DispatchKindLabel;
-/** A `subagent` tool call the parent made, as its own transcript records it. */
-export type SubagentCall = {
-  /** Child session id the call created — the correlation key. */
-  sessionID: string;
-  agent: string;
-  description: string;
-  background: boolean;
-};
-/** Correlate the parent transcript's `subagent` calls with the children they
- *  spawned: child session id → `{ agent, description, background }`. One pass
- *  over the list the sidebar already holds — no request, no `message.sync` on
- *  the child. `streaming`/`pending` states carry their input as *partial JSON
- *  text*, so they are skipped rather than parsed. Fail-open: a malformed part
- *  contributes nothing. Pure. */
-export declare function collectSubagentCalls(messages: readonly any[] | null | undefined): Map<string, SubagentCall>;
 export type DelegationState = 'running' | 'completed' | 'failed' | 'interrupted';
 export type DelegationTone = 'warning' | 'error' | 'success';
 export type ChildAttention = 'question' | 'permission' | 'error';
@@ -1263,5 +1253,5 @@ declare const plugin: {
   id: string;
   setup(context: Context): (() => void) | undefined;
 };
-export { type ContextProgressTone, type NormalizedTokenCounters, type RunningJobView, type RunningJobsView, type SessionStatsTelemetry, plugin as default };
+export { type ContextProgressTone, type DispatchKind, type DispatchKindLabel, type DispatchKindOrigin, type NormalizedTokenCounters, type RunningJobView, type RunningJobsView, type SessionStatsTelemetry, type SubagentCall, plugin as default };
 //# sourceMappingURL=tui.d.ts.map

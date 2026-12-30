@@ -406,3 +406,38 @@ test('a project with only its own Node script keeps the manifest that approves i
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+for (const cleanup of ['postinstall', 'settings']) {
+  test(`${cleanup} keeps supported TUI package registrations and explicit user choices`, (t) => {
+    const root = mkdtempSync(join(tmpdir(), 'pantheon-keep-tui-'))
+    t.after(() => {
+      resetLegacyMigrationCacheForTests()
+      rmSync(root, { recursive: true, force: true })
+    })
+    const configDir = join(root, 'config')
+    const workspaceDir = join(root, 'workspace')
+    mkdirSync(configDir)
+    mkdirSync(workspaceDir)
+    const cli = join(configDir, 'cli.json')
+    const tui = join(configDir, 'tui.json')
+    const raw = '{"plugins":["pantheon-opencode"]}\n'
+    const plugins = [
+      'pantheon-opencode@latest',
+      { package: 'pantheon-opencode/tui@2.13.4', options: { theme: 'light' } },
+      '!pantheon-opencode',
+      'other',
+    ]
+    writeFileSync(cli, raw)
+    writeFileSync(tui, JSON.stringify({ plugins: [...plugins, 'plugins/pantheon-tui'] }))
+    if (cleanup === 'postinstall') {
+      ensureLegacyStoresMigratedOnce(configDir, {
+        isGlobalConfig: true,
+        cleanCopiedInstallArtifacts: true,
+      })
+    } else {
+      tuiCleanLegacyArtifacts({ workspaceDir, globalConfigDir: configDir })
+    }
+    assert.equal(readFileSync(cli, 'utf8'), raw)
+    assert.deepEqual(JSON.parse(readFileSync(tui, 'utf8')).plugins, plugins)
+  })
+}

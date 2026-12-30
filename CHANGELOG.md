@@ -13,6 +13,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+### Added
+
+- **Team Work** — Preview reviewed sibling branches together, run checks on the combined tree and close the verified steps in one batch.
+- **Delegation** — Require an exact provider, model and optional variant on a step. Inspect the requested and observed routes in the cockpit.
+- **Browser tasks** — Reuse a validated local browser path across worker prompts.
+
+### Fixed
+
+- **Updates** — Preserve supported npm registrations in terminal settings when cleaning up older installs.
+- **Terminal** — Keep home actions on one line and show complete commands at narrow widths.
+- **Worktrees** — Read and write Deepwork plans under the shared mission root unless isolation is enabled.
+
 ## [v2.13.4] - 2026-12-28
 
 ### 🆕 What's New

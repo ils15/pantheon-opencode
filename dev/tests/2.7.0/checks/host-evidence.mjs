@@ -77,7 +77,7 @@ function writeProbe(sandbox) {
       '        writeFileSync(',
       `          ${JSON.stringify(sandbox.proofFile)},`,
       '          JSON.stringify({',
-      '            names: (list ?? []).map((tool) => tool.name),',
+      '            names: (list ?? []).map((tool) => tool.id ?? tool.name),',
       '            directory: ctx.location?.directory,',
       '          }),',
       '        )',

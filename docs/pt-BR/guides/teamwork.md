@@ -61,3 +61,17 @@ Crie a etapa com `init_step` e declare os arquivos em `ownedFiles`. Se outro age
 O nome deve ser `pantheon/eph/<stepKey>`. Você pode informar o SHA completo esperado em `baseHead`. O registro descarta a aprovação anterior. Rode `verify_ephemeral` antes de integrar.
 
 Para quatro branches aprovadas com a mesma base e arquivos distintos, comece com a árvore limpa. Para cada branch, rode `merge_ephemeral` em `preview` e depois `apply` com o token novo e `commit:false`. A partir da segunda, use `allowDirty:true` só se todas as mudanças locais vierem das integrações anteriores. Teste o conjunto e faça um único commit. Registre `record_mutation` e `record_verification` para cada etapa e chame `complete_step` antes de reutilizar os arquivos.
+
+## Integrar em lote (em desenvolvimento)
+
+Na raiz limpa do repositório, escolha de 2 a 16 etapas independentes aprovadas, com arquivos distintos e base igual ao HEAD atual. Cada etapa precisa de um comando de verificação repetível ou de um comando comum definido pelo usuário em `PANTHEON_MERGE_CHECK`. A verificação roda em um worktree temporário, onde dependências ignoradas pelo Git podem estar ausentes. Confira os comandos na prévia.
+
+```json
+{"action":"merge_ephemeral","mode":"preview","stepKeys":["scene","styles","ui","qa"]}
+```
+
+```json
+{"action":"merge_ephemeral","mode":"apply","stepKeys":["scene","styles","ui","qa"],"confirmToken":"MERGE-…"}
+```
+
+Substitua `MERGE-…` pelo token da prévia e mantenha a ordem das etapas. O token vale por dez minutos e uma tentativa. Uma alteração na base ou na revisão exige nova prévia. Se os testes falharem, a árvore de integração permanece intacta. Após o commit único, confira `metadataRecorded` e `completed`. Se o registro falhar após o commit, confira o SHA e conclua as etapas manualmente sem reaplicar o lote.

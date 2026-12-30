@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, it } from 'node:test'
@@ -17,6 +18,7 @@ import {
   computeTaskReadiness,
   deepworkPlanJsonPath,
   deepworkPlanMdPath,
+  deepworkRootDir,
   listPlans,
   readJournal,
   readPlan,
@@ -25,6 +27,32 @@ import {
   verifyTaskAcceptance,
   writePlan,
 } from '../../src/pantheon/deepwork/plan-tracker.ts'
+
+it('deepworkRootDir uses the shared main-worktree root unless isolation is enabled', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-deepwork-root-'))
+  const main = join(parent, 'repo')
+  const worktree = join(parent, 'worktree')
+  const previousIsolation = process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY
+  try {
+    mkdirSync(main, { recursive: true })
+    execFileSync('git', ['init', '-q', main])
+    execFileSync('git', ['config', 'user.email', 'test@pantheon.dev'], { cwd: main })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: main })
+    writeFileSync(join(main, 'README.md'), '# test\n')
+    execFileSync('git', ['add', 'README.md'], { cwd: main })
+    execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: main })
+    execFileSync('git', ['worktree', 'add', '--detach', worktree], { cwd: main })
+
+    delete process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY
+    assert.equal(deepworkRootDir(worktree), join(main, '.pantheon', 'deepwork'))
+    process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY = '1'
+    assert.equal(deepworkRootDir(worktree), join(worktree, '.pantheon', 'deepwork'))
+  } finally {
+    if (previousIsolation === undefined) delete process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY
+    else process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY = previousIsolation
+    rmSync(parent, { recursive: true, force: true })
+  }
+})
 
 function samplePlan(): DeepworkPlan {
   return {

@@ -23,6 +23,22 @@ To use a model that is not in the list, write it in `.pantheon/active-preset.jso
 
 The names above are examples. `opencode models` lists the real ones.
 
+## Require an exact route for a delegated step (in development)
+
+For an `execute_step` or `spawn_ephemeral` call that must use a specific provider and model, pass `model` explicitly:
+
+```json
+{
+  "action": "execute_step",
+  "stepKey": "implement-api",
+  "agent": "brontes",
+  "objective": "Implement the API change",
+  "model": { "providerID": "provider-a", "id": "large", "variant": "high" }
+}
+```
+
+This explicit call route takes precedence over the project agent override, the selected plugin preset, and the parent or restored session route. Pantheon creates or reuses the session, reads its effective model, and sends no prompt unless provider, model, and variant match exactly. If the catalog is unavailable or the host cannot report the route, the step stops with an error. Calls without `model` keep normal OpenCode inheritance and project configuration behavior.
+
 ## Where a better model pays off
 
 | Agent | Suggestion |

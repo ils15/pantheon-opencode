@@ -9,6 +9,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Plugin } from '@opencode/plugin/tui'
 import type { Context, KeymapLayer, PanelInput } from '@opencode/plugin/tui/context'
+import { useTerminalDimensions } from '@opentui/solid'
 import type { Accessor, JSX } from 'solid-js'
 import {
   createEffect,
@@ -65,10 +66,21 @@ import { type SidebarFact, SidebarView } from './sidebar-view'
 import {
   cellWidth,
   clipToCellWidth,
+  fitHomeStatus,
   GRAPHEMES,
+  homeCommands,
   resolveThemeIsLight,
   SIDEBAR_CONTENT_WIDTH,
 } from './sidebar-width'
+import {
+  classifyDispatchKind,
+  collectSubagentCalls,
+  type DispatchKind,
+  type DispatchKindOrigin,
+  isValidSessionID,
+  type SubagentCall,
+  toolContentText,
+} from './subagent-history'
 import { openTodoDialog } from './todo'
 import {
   initTuiPrefs,
@@ -132,6 +144,20 @@ export {
   resolvePromptHints,
 } from './observability'
 export { cellWidth, clipToCellWidth, resolveThemeIsLight } from './sidebar-width'
+export type {
+  DispatchKind,
+  DispatchKindLabel,
+  DispatchKindOrigin,
+  SubagentCall,
+} from './subagent-history'
+export {
+  classifyDispatchKind,
+  collectSubagentCalls,
+  dispatchKindFromAgent,
+  dispatchKindFromPrefix,
+  isValidSessionID,
+  toolContentText,
+} from './subagent-history'
 
 /** True when `NO_COLOR` is set (non-empty), `TERM=dumb`, or `PANTHEON_ASCII=1`. */
 export function isNoColorEnv(env: Record<string, string | undefined> = process.env): boolean {
@@ -178,15 +204,7 @@ export function formatSidebarUpdateBadge(
 
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 export function formatHomeCommandHints(isPt: boolean, columns: number | undefined): string {
-  const narrow = typeof columns === 'number' && Number.isFinite(columns) && columns < 80
-  if (narrow) {
-    return isPt
-      ? '/cockpit · /artifacts · /todo · /settings'
-      : '/cockpit · /artifacts · /todo · /settings'
-  }
-  return isPt
-    ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings'
-    : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings'
+  return homeCommands(isPt, columns ?? 80)
 }
 
 /** Localized PromptFooter status line with optional ASCII glyph fallback. */
@@ -394,12 +412,6 @@ export async function resolveActivePresetForTui(
 }
 
 /* ─── Session helpers ────────────────────────────────────── */
-
-/** `SessionInfo.id` is always a `ses…` handle. Guarded so a placeholder or a
- *  foreign id never reaches the status/navigate APIs. */
-export function isValidSessionID(id: unknown): id is string {
-  return typeof id === 'string' && id.startsWith('ses')
-}
 
 function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -2130,149 +2142,6 @@ export function presetHeaderLine(presetName: string, providerID: string | null):
   const room = HEADER_MAX_WIDTH - `${base} · `.length
   if (room < 2) return truncateLabel(base, HEADER_MAX_WIDTH)
   return `${base} · ${truncateLabel(provider, room)}`
-}
-
-/* ─── Dispatch kind (why the child exists) ────────────────
- * The host's own row answers *who* runs and *how much* it cost, never *why* the
- * child exists. Only two evidence sources are allowed here, and neither is
- * invented: the `description` the parent typed for the `subagent` call (a
- * bracketed prefix such as `[review]`), and — when the prefix is absent — the
- * agent that owns the child (athena plans, themis reviews, apollo scouts).
- * `council` is the single exception: a round of specialists is
- * a declared intent, not an agent identity, so it is *never* inferred from the
- * agent. Every classification carries the `origin` of its evidence, and a child
- * that cannot be correlated to a call degrades to `{ null, 'unavailable' }`
- * instead of a guess. Pure. */
-
-export type DispatchKind = 'coun' | 'plan' | 'revw' | 'eph' | 'team' | 'disc' | 'oth'
-export type DispatchKindOrigin = 'prefix' | 'agent' | 'unavailable'
-
-/** One classification plus the evidence that produced it. */
-export type DispatchKindLabel = { kind: DispatchKind | null; origin: DispatchKindOrigin }
-
-/** Bracketed description prefix → short label (`[council]` → `coun`). */
-const DISPATCH_PREFIX_KINDS: ReadonlyArray<readonly [string, DispatchKind]> = [
-  ['council', 'coun'],
-  ['discovery', 'disc'],
-  ['ephemeral', 'eph'],
-  ['hotfix', 'eph'],
-  ['plan', 'plan'],
-  ['review', 'revw'],
-  ['team', 'team'],
-  // Prefix used before 2.13.
-  ['swarm', 'team'],
-]
-
-/** Agent → kind, consulted only when the description declares no prefix.
- *  `council` is deliberately absent — see the section comment. */
-const DISPATCH_AGENT_KINDS: Readonly<Record<string, DispatchKind>> = {
-  apollo: 'disc',
-  athena: 'plan',
-  themis: 'revw',
-}
-
-/** Kind declared by a leading `[prefix]` on the description: case-insensitive
- *  and tolerant of spaces inside the brackets. Null when none is declared. */
-export function dispatchKindFromPrefix(description: unknown): DispatchKind | null {
-  if (typeof description !== 'string') return null
-  const match = /^\s*\[\s*([a-z]+)\s*\]/i.exec(description)
-  if (match === null) return null
-  const token = (match[1] ?? '').toLowerCase()
-  for (const [word, kind] of DISPATCH_PREFIX_KINDS) {
-    if (word === token) return kind
-  }
-  return null
-}
-
-/** Kind implied by the child's agent, null for an agent that implies none. */
-export function dispatchKindFromAgent(agent: unknown): DispatchKind | null {
-  if (typeof agent !== 'string') return null
-  return DISPATCH_AGENT_KINDS[agent.trim().toLowerCase()] ?? null
-}
-
-/** Classify one dispatch. The description prefix always wins over the agent;
- *  otherwise the agent decides, and anything else is `oth` (a real dispatch we
- *  simply cannot name). A missing call is the only `unavailable` outcome. Pure. */
-export function classifyDispatchKind(
-  call: { description?: unknown; agent?: unknown } | null | undefined,
-): DispatchKindLabel {
-  if (call === null || call === undefined) return { kind: null, origin: 'unavailable' }
-  const fromPrefix = dispatchKindFromPrefix(call.description)
-  if (fromPrefix !== null) return { kind: fromPrefix, origin: 'prefix' }
-  return { kind: dispatchKindFromAgent(call.agent) ?? 'oth', origin: 'agent' }
-}
-
-/** A `subagent` tool call the parent made, as its own transcript records it. */
-export type SubagentCall = {
-  /** Child session id the call created — the correlation key. */
-  sessionID: string
-  agent: string
-  description: string
-  background: boolean
-}
-
-/** Host tool that spawns a child (V2 name; it is not `task`). */
-const SUBAGENT_TOOL = 'subagent'
-/** The tool result also names its child: `<subagent sessionID="ses_…" …>`. */
-const SUBAGENT_SESSION_PATTERN = /sessionID="([^"]+)"/
-
-/** Text of a tool `content` payload, joined; tolerant of the string form. */
-function toolContentText(content: unknown): string {
-  if (typeof content === 'string') return content
-  if (!Array.isArray(content)) return ''
-  const chunks: string[] = []
-  for (const part of content) {
-    const text = (part as { text?: unknown } | null | undefined)?.text
-    if (typeof text === 'string') chunks.push(text)
-  }
-  return chunks.join('\n')
-}
-
-/** Child session id of one `subagent` call: the exact `metadata.sessionID`
- *  first, then an `output`/`result` id, then the `<subagent sessionID="…">` tag
- *  in the result text. Null when the call has not produced a child yet. */
-function subagentSessionID(state: any): string | null {
-  const direct = [state?.metadata?.sessionID, state?.output?.sessionID, state?.result?.sessionID]
-  for (const candidate of direct) {
-    if (typeof candidate === 'string' && candidate !== '') return candidate
-  }
-  const match = SUBAGENT_SESSION_PATTERN.exec(toolContentText(state?.content))
-  return match?.[1] ?? null
-}
-
-/** Correlate the parent transcript's `subagent` calls with the children they
- *  spawned: child session id → `{ agent, description, background }`. One pass
- *  over the list the sidebar already holds — no request, no `message.sync` on
- *  the child. `streaming`/`pending` states carry their input as *partial JSON
- *  text*, so they are skipped rather than parsed. Fail-open: a malformed part
- *  contributes nothing. Pure. */
-export function collectSubagentCalls(
-  messages: readonly any[] | null | undefined,
-): Map<string, SubagentCall> {
-  const calls = new Map<string, SubagentCall>()
-  if (!Array.isArray(messages)) return calls
-  for (const message of messages) {
-    if (message?.type !== 'assistant' || !Array.isArray(message.content)) continue
-    for (const part of message.content) {
-      if (part?.type !== 'tool' || part?.name !== SUBAGENT_TOOL) continue
-      const state = part.state
-      if (state === null || typeof state !== 'object') continue
-      if (state.status === 'streaming' || state.status === 'pending') continue
-      const sessionID = subagentSessionID(state)
-      if (!isValidSessionID(sessionID)) continue
-      const input =
-        state.input !== null && typeof state.input === 'object' ? (state.input as any) : {}
-      const agent = typeof input.agent === 'string' ? input.agent : ''
-      const description = typeof input.description === 'string' ? input.description : ''
-      calls.set(sessionID, {
-        sessionID,
-        agent,
-        description,
-        background: input.background === true,
-      })
-    }
-  }
-  return calls
 }
 
 /* ─── Delegation helpers ─────────────────────────────────── */
@@ -5609,10 +5478,8 @@ function HomeStatus(props: { context: any }) {
   const isLight = () =>
     resolveThemeIsLight(tuiPrefs().theme?.mode, props.context?.themeMode === 'light')
   const noColor = isNoColorEnv()
-  const terminalCols = () => {
-    const cols = props.context?.ui?.terminal?.width ?? process.stdout?.columns
-    return typeof cols === 'number' && Number.isFinite(cols) ? cols : undefined
-  }
+  const dimensions = useTerminalDimensions()
+  const terminalCols = () => dimensions().width
   const olympus = () => (isLight() ? '#5b46e5' : '#a896ff')
   const accent = () => {
     const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent
@@ -5629,10 +5496,27 @@ function HomeStatus(props: { context: any }) {
       isPt: isPt(),
       compact: true,
     })
+  const status = createMemo(() => {
+    const plan = activePlan()
+    const badge = updateBadge()
+    const presetName = preset().name
+    const count = artifacts().length
+    return fitHomeStatus(terminalCols(), {
+      marker: formatStatusGlyph('◈ ', noColor),
+      brand: `Pantheon v${__PANTHEON_VERSION__}`,
+      update: badge ? ` · ${badge}` : '',
+      cockpit: ' · Cockpit',
+      settings: isPt() ? ' · Ajustes' : ' · Settings',
+      tasks: isPt() ? ' · Tarefas' : ' · Tasks',
+      preset: presetName ? ` ${formatStatusGlyph(PRESET_MARKER, noColor)} ${presetName}` : '',
+      plan: plan ? ` · ${isPt() ? '▸ Plano' : '▸ Plan'}: ${truncateLabel(plan.title, 20)}` : '',
+      documents: count ? ` · ${isPt() ? 'Documentos' : 'Documents'} (${count})` : '',
+    })
+  })
   return (
     <Show when={tuiPrefs().footer.home}>
       <box flexDirection="column">
-        <box flexDirection="row" flexWrap="wrap">
+        <box flexDirection="row" flexWrap="nowrap">
           <box
             flexDirection="row"
             onMouseDown={stopMouseEvent}
@@ -5643,13 +5527,14 @@ function HomeStatus(props: { context: any }) {
             }
           >
             <text fg={olympus()} attributes={1}>
-              {formatStatusGlyph('◈ ', noColor)}
+              {status().marker}
             </text>
             <text fg={muted()}>
-              {`Pantheon v${__PANTHEON_VERSION__}${preset().name ? ` ${formatStatusGlyph(PRESET_MARKER, noColor)} ${preset().name}` : ''}`}
+              {status().brand}
+              {status().preset}
             </text>
           </box>
-          <Show when={updateBadge()}>
+          <Show when={status().update}>
             {(badge) => (
               <box
                 onMouseDown={stopMouseEvent}
@@ -5659,11 +5544,11 @@ function HomeStatus(props: { context: any }) {
                   })
                 }
               >
-                <text fg={accent()}>{` · ${badge()}`}</text>
+                <text fg={accent()}>{badge()}</text>
               </box>
             )}
           </Show>
-          <Show when={activePlan()}>
+          <Show when={status().plan && activePlan()}>
             {(plan) => (
               <box
                 onMouseDown={stopMouseEvent}
@@ -5675,13 +5560,11 @@ function HomeStatus(props: { context: any }) {
                   })
                 }
               >
-                <text fg={accent()}>
-                  {` · ${isPt() ? '▸ Plano' : '▸ Plan'}: ${truncateLabel(plan().title, 20)}`}
-                </text>
+                <text fg={accent()}>{status().plan}</text>
               </box>
             )}
           </Show>
-          <Show when={artifacts().length > 0}>
+          <Show when={status().documents}>
             <box
               onMouseDown={stopMouseEvent}
               onMouseUp={(event: any) =>
@@ -5690,11 +5573,7 @@ function HomeStatus(props: { context: any }) {
                 })
               }
             >
-              <text fg={muted()}>
-                {isPt()
-                  ? ` · Documentos (${artifacts().length})`
-                  : ` · Documents (${artifacts().length})`}
-              </text>
+              <text fg={muted()}>{status().documents}</text>
             </box>
           </Show>
           <box
@@ -5705,7 +5584,7 @@ function HomeStatus(props: { context: any }) {
               })
             }
           >
-            <text fg={muted()}>{isPt() ? ' · Tarefas' : ' · Tasks'}</text>
+            <text fg={muted()}>{status().tasks}</text>
           </box>
           <box
             onMouseDown={stopMouseEvent}
@@ -5715,7 +5594,7 @@ function HomeStatus(props: { context: any }) {
               })
             }
           >
-            <text fg={accent()}>{' · Cockpit'}</text>
+            <text fg={accent()}>{status().cockpit}</text>
           </box>
           <box
             onMouseDown={stopMouseEvent}
@@ -5725,12 +5604,12 @@ function HomeStatus(props: { context: any }) {
               })
             }
           >
-            <text fg={muted()}>{isPt() ? ' · Ajustes' : ' · Settings'}</text>
+            <text fg={muted()}>{status().settings}</text>
           </box>
         </box>
         <Show when={hints()}>
           <text fg={muted()} wrapMode="none">
-            {clipToCellWidth(formatHomeCommandHints(isPt(), terminalCols()), terminalCols() ?? 120)}
+            {formatHomeCommandHints(isPt(), terminalCols())}
           </text>
         </Show>
       </box>

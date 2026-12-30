@@ -2233,3 +2233,142 @@ test('#698 external branches integrate on one baseline and release files after v
     rmSync(parent, { recursive: true, force: true })
   }
 })
+
+test('#705/#706 batch integrates four reviewed branches once, and only after combined checks', async (t) => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-batch-'))
+  const repo = initRepo(parent)
+  const env = process.env.PANTHEON_MERGE_CHECK
+  t.after(() => {
+    if (env === undefined) delete process.env.PANTHEON_MERGE_CHECK
+    else process.env.PANTHEON_MERGE_CHECK = env
+    rmSync(parent, { recursive: true, force: true })
+  })
+  const keys = ['scene', 'styles', 'ui', 'qa']
+  const tool = createStepLedgerTool(repo)
+  const call = async (action: string, extra: Record<string, unknown>) =>
+    JSON.parse(String((await tool.execute({ action, ...extra }, { directory: repo })).output))
+  const batch = (confirmToken?: string) =>
+    call('merge_ephemeral', {
+      stepKeys: keys,
+      ...(confirmToken ? { mode: 'apply', confirmToken } : { mode: 'preview' }),
+    })
+  const base = git(repo, ['rev-parse', 'HEAD'])
+  for (const stepKey of keys) {
+    const branch = `pantheon/eph/${stepKey}`
+    assert.ok((await call('init_step', { stepKey, objective: stepKey, ownedFiles: [stepKey] })).ok)
+    git(repo, ['checkout', '-qb', branch])
+    if (stepKey === 'ui') git(repo, ['mv', 'src/a.ts', 'src/new name.ts'])
+    if (stepKey === 'styles') git(repo, ['rm', 'src/b.ts'])
+    writeFiles(repo, {
+      [stepKey]: stepKey,
+      ...(stepKey === 'qa'
+        ? {
+            'wave.test.mjs':
+              "import {readFileSync} from 'node:fs'; for(const k of ['scene','styles','ui','qa']) if(readFileSync(k,'utf8')!==k) throw Error(k)",
+          }
+        : {}),
+    })
+    commitAll(repo, stepKey)
+    git(repo, ['checkout', '-q', 'main'])
+    assert.ok((await call('attach_ephemeral', { stepKey, branch })).ok)
+    approveBranch(repo, stepKey)
+  }
+  process.env.PANTHEON_MERGE_CHECK = 'node --test missing-file.test.mjs'
+  const preview = await batch()
+  assert.ok(preview.token, JSON.stringify(preview))
+  assert.equal((await batch(preview.token)).error, 'batch_check_failed')
+  assert.equal(git(repo, ['rev-parse', 'HEAD']), base)
+  assert.equal(existsSync(join(repo, 'scene')), false)
+  assert.equal(git(repo, ['status', '--porcelain']), '')
+  process.env.PANTHEON_MERGE_CHECK = 'node --test wave.test.mjs'
+  const stale = await batch()
+  approveBranch(repo, 'qa', 'BLOCK')
+  assert.equal((await batch(stale.token)).ok, false)
+  approveBranch(repo, 'qa')
+  assert.equal((await batch(stale.token)).ok, false)
+  const dirty = await batch()
+  writeFileSync(join(repo, 'personal'), 'mine')
+  assert.equal((await batch(dirty.token)).ok, false)
+  assert.equal(readFileSync(join(repo, 'personal'), 'utf8'), 'mine')
+  rmSync(join(repo, 'personal'))
+  const beforeChange = await batch()
+  git(repo, ['checkout', '-q', 'pantheon/eph/scene'])
+  writeFiles(repo, { extra: 'other' })
+  commitAll(repo, 'changed after preview')
+  git(repo, ['checkout', '-q', 'main'])
+  approveBranch(repo, 'scene')
+  assert.equal((await batch(beforeChange.token)).ok, false)
+  const overlap = 'pantheon/eph/collision'
+  git(repo, ['checkout', '-qb', overlap])
+  writeFiles(repo, { scene: 'colliding' })
+  commitAll(repo, 'overlap')
+  git(repo, ['checkout', '-q', 'main'])
+  assert.match((await batch()).message, /lease_conflict/)
+  git(repo, ['branch', '-D', overlap])
+  git(repo, ['checkout', '-q', 'pantheon/eph/qa'])
+  writeFiles(repo, { 'scene/card.ts': 'nested' })
+  commitAll(repo, 'file vs directory')
+  git(repo, ['checkout', '-q', 'main'])
+  approveBranch(repo, 'qa')
+  const collision = await batch()
+  assert.equal(collision.ok, false)
+  assert.match(collision.message, /scene/)
+  assert.match(collision.message, /qa/)
+  git(repo, ['checkout', '-q', 'pantheon/eph/qa'])
+  git(repo, ['rm', 'scene/card.ts'])
+  commitAll(repo, 'remove directory collision')
+  git(repo, ['checkout', '-q', 'main'])
+  approveBranch(repo, 'qa')
+
+  const hooks = join(parent, 'hooks')
+  mkdirSync(hooks)
+  writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  git(repo, ['config', 'core.hooksPath', hooks])
+  const postCheckout = join(hooks, 'post-checkout')
+  writeFileSync(postCheckout, '#!/bin/sh\necho unexpected > extra.txt\ngit add extra.txt\n', {
+    mode: 0o755,
+  })
+  const injected = await batch()
+  assert.equal(injected.ok, false)
+  assert.equal(injected.message, 'batch_checkout_changed')
+  assert.equal(existsSync(join(repo, 'extra.txt')), false)
+  writeFileSync(postCheckout, '#!/bin/sh\nexit 1\n')
+  assert.equal((await batch()).ok, false)
+  assert.doesNotMatch(git(repo, ['worktree', 'list']), /\/batch-[a-f0-9]{8}-/)
+  rmSync(postCheckout)
+  const rejected = await batch()
+  assert.ok(rejected.token)
+  assert.equal((await batch(rejected.token)).ok, false)
+  assert.equal(git(repo, ['rev-parse', 'HEAD']), base)
+  assert.equal(git(repo, ['status', '--porcelain']), '')
+  for (const key of keys) assert.equal(readStepLedger(repo).steps[key].state, 'in_progress')
+  git(repo, ['config', '--unset', 'core.hooksPath'])
+  assert.ok(
+    (await call('init_step', { stepKey: 'next', objective: 'waiting', dependsOn: keys })).ok,
+  )
+  const ready = await batch()
+  const applied = await batch(ready.token)
+  assert.ok(applied.ok, JSON.stringify(applied))
+  assert.equal(existsSync(join(repo, 'src/a.ts')), false)
+  assert.equal(existsSync(join(repo, 'src/b.ts')), false)
+  assert.equal(existsSync(join(repo, 'src/new name.ts')), true)
+  assert.equal((await call('status', { stepKey: 'next' })).ready, true)
+  assert.equal(git(repo, ['rev-parse', 'HEAD^']), base)
+  assert.equal((await batch(ready.token)).ok, false)
+  for (const key of keys) {
+    const step = readStepLedger(repo).steps[key]
+    assert.equal(step?.state, 'done')
+    assert.equal(step?.verificationEvidence, 'observed')
+    assert.equal(step?.ephemeral?.mergeCheck, 'passed')
+  }
+  assert.ok(
+    (
+      await call('init_step', {
+        stepKey: 'finish',
+        objective: 'finish',
+        ownedFiles: ['scene'],
+        dependsOn: keys,
+      })
+    ).ok,
+  )
+})
