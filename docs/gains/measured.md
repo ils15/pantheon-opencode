@@ -122,3 +122,7 @@ node bench/bin/compare.mjs --model <provider/model> --max-usd 10 --plan
 > With `--plan`, it only lists what it would do. Without it, it **makes paid calls** on your account, up to the ceiling in `--max-usd`.
 
 *Measured on December 25 and 26, 2026, on OpenCode 2.6.7. In the token tables, one token was counted as four characters. The first two tables are from before the last cut in the agents' text, so today's numbers are a little lower.*
+
+## A local check of the bakery account policy
+
+Can a customer become staff just because their email matches the team's? We gave the same four policy decisions to Qwen3 0.6B through OpenCode alone and with Pantheon, repeating the prompt four times. OpenCode alone got 10 of 16 decisions right and Pantheon got 8 of 16. Neither got all four right in a single round. This narrow check measures one local model on one prompt. We kept the automated account check and made it essential for future API evaluations. [Prompt, results and limits](../research/local-review-214.md)
