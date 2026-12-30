@@ -408,6 +408,29 @@ function clipToCellWidth(value, maxCells, ellipsis = "…") {
 function resolveThemeIsLight(mode, hostIsLight) {
 	return mode === "light" ? true : mode === "dark" ? false : hostIsLight;
 }
+function homeBudget(columns) {
+	return Math.max(0, columns - 14);
+}
+/** Keep complete clickable items in priority order even when the terminal shrinks. */
+function fitHomeStatus(columns, parts) {
+	let remaining = homeBudget(columns);
+	const visible = { ...parts };
+	for (const key of Object.keys(parts)) {
+		const width = cellWidth(parts[key]);
+		if (width <= remaining) remaining -= width;
+		else visible[key] = "";
+	}
+	return visible;
+}
+function homeCommands(isPt, columns) {
+	return [
+		isPt ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings",
+		"/cockpit · /artifacts · /pantheon-todo · /pantheon-settings",
+		"/cockpit · /artifacts · /pantheon-todo",
+		"/cockpit · /artifacts",
+		"/cockpit"
+	].find((text) => cellWidth(text) <= homeBudget(columns)) ?? "";
+}
 /** Replica of the server `ID_PATTERN` (declarative-workflows.ts). */
 const WORKFLOW_ID_PATTERN = /^pantheon-[a-z0-9]+(-[a-z0-9]+)*$/;
 function emptyWorkflowDiscovery() {
@@ -17464,8 +17487,7 @@ function formatSidebarUpdateBadge(currentVersion, availableVersion, isPt, maxCel
 }
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 function formatHomeCommandHints(isPt, columns) {
-	if (typeof columns === "number" && Number.isFinite(columns) && columns < 80) return isPt ? "/cockpit · /artifacts · /todo · /settings" : "/cockpit · /artifacts · /todo · /settings";
-	return isPt ? "Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings" : "Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings";
+	return homeCommands(isPt, columns ?? 80);
 }
 /** Localized PromptFooter status line with optional ASCII glyph fallback. */
 function formatPromptFooterText(presetName, runningCount, isPt, ascii = false) {
@@ -21542,10 +21564,8 @@ function HomeStatus(props) {
 	const hints = () => resolvePromptHints(props.context);
 	const isLight = () => resolveThemeIsLight(tuiPrefs().theme?.mode, props.context?.themeMode === "light");
 	const noColor = isNoColorEnv();
-	const terminalCols = () => {
-		const cols = props.context?.ui?.terminal?.width ?? process.stdout?.columns;
-		return typeof cols === "number" && Number.isFinite(cols) ? cols : void 0;
-	};
+	const dimensions = useTerminalDimensions();
+	const terminalCols = () => dimensions().width;
 	const olympus = () => isLight() ? "#5b46e5" : "#a896ff";
 	const accent = () => {
 		const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent;
@@ -21559,20 +21579,37 @@ function HomeStatus(props) {
 		isPt: isPt(),
 		compact: true
 	});
+	const status = createMemo(() => {
+		const plan = activePlan();
+		const badge = updateBadge();
+		const presetName = preset().name;
+		const count = artifacts().length;
+		return fitHomeStatus(terminalCols(), {
+			marker: formatStatusGlyph("◈ ", noColor),
+			brand: `Pantheon v2.13.4`,
+			update: badge ? ` · ${badge}` : "",
+			cockpit: " · Cockpit",
+			settings: isPt() ? " · Ajustes" : " · Settings",
+			tasks: isPt() ? " · Tarefas" : " · Tasks",
+			preset: presetName ? ` ${formatStatusGlyph("▸", noColor)} ${presetName}` : "",
+			plan: plan ? ` · ${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan.title, 20)}` : "",
+			documents: count ? ` · ${isPt() ? "Documentos" : "Documents"} (${count})` : ""
+		});
+	});
 	return createComponent(Show, {
 		get when() {
 			return tuiPrefs().footer.home;
 		},
 		get children() {
-			var _el$21 = createElement("box"), _el$22 = createElement("box"), _el$23 = createElement("box"), _el$24 = createElement("text"), _el$25 = createElement("text"), _el$28 = createElement("box"), _el$29 = createElement("text"), _el$30 = createElement("box"), _el$31 = createElement("text"), _el$33 = createElement("box"), _el$34 = createElement("text");
+			var _el$21 = createElement("box"), _el$22 = createElement("box"), _el$23 = createElement("box"), _el$24 = createElement("text"), _el$25 = createElement("text"), _el$28 = createElement("box"), _el$29 = createElement("text"), _el$30 = createElement("box"), _el$31 = createElement("text"), _el$32 = createElement("box"), _el$33 = createElement("text");
 			insertNode(_el$21, _el$22);
 			setProp(_el$21, "flexDirection", "column");
 			insertNode(_el$22, _el$23);
 			insertNode(_el$22, _el$28);
 			insertNode(_el$22, _el$30);
-			insertNode(_el$22, _el$33);
+			insertNode(_el$22, _el$32);
 			setProp(_el$22, "flexDirection", "row");
-			setProp(_el$22, "flexWrap", "wrap");
+			setProp(_el$22, "flexWrap", "nowrap");
 			insertNode(_el$23, _el$24);
 			insertNode(_el$23, _el$25);
 			setProp(_el$23, "flexDirection", "row");
@@ -21581,43 +21618,44 @@ function HomeStatus(props) {
 				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
 			}));
 			setProp(_el$24, "attributes", 1);
-			insert(_el$24, () => formatStatusGlyph("◈ ", noColor));
-			insert(_el$25, () => `Pantheon v2.13.4${preset().name ? ` ${formatStatusGlyph("▸", noColor)} ${preset().name}` : ""}`);
+			insert(_el$24, () => status().marker);
+			insert(_el$25, () => status().brand, null);
+			insert(_el$25, () => status().preset, null);
 			insert(_el$22, createComponent(Show, {
 				get when() {
-					return updateBadge();
+					return status().update;
 				},
 				children: (badge) => (() => {
-					var _el$36 = createElement("box"), _el$37 = createElement("text");
-					insertNode(_el$36, _el$37);
-					setProp(_el$36, "onMouseDown", stopMouseEvent);
-					setProp(_el$36, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$35 = createElement("box"), _el$36 = createElement("text");
+					insertNode(_el$35, _el$36);
+					setProp(_el$35, "onMouseDown", stopMouseEvent);
+					setProp(_el$35, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openPantheonSettings(props.context, { initialTab: "updates" });
 					}));
-					insert(_el$37, () => ` · ${badge()}`);
-					effect((_$p) => setProp(_el$37, "fg", accent(), _$p));
-					return _el$36;
+					insert(_el$36, badge);
+					effect((_$p) => setProp(_el$36, "fg", accent(), _$p));
+					return _el$35;
 				})()
 			}), _el$28);
 			insert(_el$22, createComponent(Show, {
 				get when() {
-					return activePlan();
+					return memo(() => !!status().plan)() && activePlan();
 				},
 				children: (plan) => (() => {
-					var _el$38 = createElement("box"), _el$39 = createElement("text");
-					insertNode(_el$38, _el$39);
-					setProp(_el$38, "onMouseDown", stopMouseEvent);
-					setProp(_el$38, "onMouseUp", (event) => handleMouseClick(event, () => {
+					var _el$37 = createElement("box"), _el$38 = createElement("text");
+					insertNode(_el$37, _el$38);
+					setProp(_el$37, "onMouseDown", stopMouseEvent);
+					setProp(_el$37, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context), { initialArtifactId: plan().id });
 					}));
-					insert(_el$39, () => ` · ${isPt() ? "▸ Plano" : "▸ Plan"}: ${truncateLabel(plan().title, 20)}`);
-					effect((_$p) => setProp(_el$39, "fg", accent(), _$p));
-					return _el$38;
+					insert(_el$38, () => status().plan);
+					effect((_$p) => setProp(_el$38, "fg", accent(), _$p));
+					return _el$37;
 				})()
 			}), _el$28);
 			insert(_el$22, createComponent(Show, {
 				get when() {
-					return artifacts().length > 0;
+					return status().documents;
 				},
 				get children() {
 					var _el$26 = createElement("box"), _el$27 = createElement("text");
@@ -21626,10 +21664,7 @@ function HomeStatus(props) {
 					setProp(_el$26, "onMouseUp", (event) => handleMouseClick(event, () => {
 						openArtifactsDialog(props.context, resolveSidebarCwd(props.context));
 					}));
-					insert(_el$27, (() => {
-						var _c$2 = memo(() => !!isPt());
-						return () => _c$2() ? ` · Documentos (${artifacts().length})` : ` · Documents (${artifacts().length})`;
-					})());
+					insert(_el$27, () => status().documents);
 					effect((_$p) => setProp(_el$27, "fg", muted(), _$p));
 					return _el$26;
 				}
@@ -21639,29 +21674,29 @@ function HomeStatus(props) {
 			setProp(_el$28, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openTodoPanel(props.context);
 			}));
-			insert(_el$29, () => isPt() ? " · Tarefas" : " · Tasks");
+			insert(_el$29, () => status().tasks);
 			insertNode(_el$30, _el$31);
 			setProp(_el$30, "onMouseDown", stopMouseEvent);
 			setProp(_el$30, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openPantheonCockpit(props.context, resolveSidebarCwd(props.context));
 			}));
-			insertNode(_el$31, createTextNode(` · Cockpit`));
-			insertNode(_el$33, _el$34);
-			setProp(_el$33, "onMouseDown", stopMouseEvent);
-			setProp(_el$33, "onMouseUp", (event) => handleMouseClick(event, () => {
+			insert(_el$31, () => status().cockpit);
+			insertNode(_el$32, _el$33);
+			setProp(_el$32, "onMouseDown", stopMouseEvent);
+			setProp(_el$32, "onMouseUp", (event) => handleMouseClick(event, () => {
 				openPantheonSettings(props.context);
 			}));
-			insert(_el$34, () => isPt() ? " · Ajustes" : " · Settings");
+			insert(_el$33, () => status().settings);
 			insert(_el$21, createComponent(Show, {
 				get when() {
 					return hints();
 				},
 				get children() {
-					var _el$35 = createElement("text");
-					setProp(_el$35, "wrapMode", "none");
-					insert(_el$35, () => clipToCellWidth(formatHomeCommandHints(isPt(), terminalCols()), terminalCols() ?? 120));
-					effect((_$p) => setProp(_el$35, "fg", muted(), _$p));
-					return _el$35;
+					var _el$34 = createElement("text");
+					setProp(_el$34, "wrapMode", "none");
+					insert(_el$34, () => formatHomeCommandHints(isPt(), terminalCols()));
+					effect((_$p) => setProp(_el$34, "fg", muted(), _$p));
+					return _el$34;
 				}
 			}), null);
 			effect((_p$) => {
@@ -21670,7 +21705,7 @@ function HomeStatus(props) {
 				_v$0 !== _p$.t && (_p$.t = setProp(_el$25, "fg", _v$0, _p$.t));
 				_v$1 !== _p$.a && (_p$.a = setProp(_el$29, "fg", _v$1, _p$.a));
 				_v$10 !== _p$.o && (_p$.o = setProp(_el$31, "fg", _v$10, _p$.o));
-				_v$11 !== _p$.i && (_p$.i = setProp(_el$34, "fg", _v$11, _p$.i));
+				_v$11 !== _p$.i && (_p$.i = setProp(_el$33, "fg", _v$11, _p$.i));
 				return _p$;
 			}, {
 				e: void 0,
@@ -21737,10 +21772,10 @@ function PromptFooter(props) {
 			return memo(() => !!tuiPrefs().footer.prompt)() && model.running() > 0;
 		},
 		get children() {
-			var _el$40 = createElement("text");
-			insert(_el$40, () => formatPromptFooterText(model.preset().name, model.running(), isPt(), noColor));
-			effect((_$p) => setProp(_el$40, "fg", muted(), _$p));
-			return _el$40;
+			var _el$39 = createElement("text");
+			insert(_el$39, () => formatPromptFooterText(model.preset().name, model.running(), isPt(), noColor));
+			effect((_$p) => setProp(_el$39, "fg", muted(), _$p));
+			return _el$39;
 		}
 	});
 }

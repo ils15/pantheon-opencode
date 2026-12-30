@@ -9,6 +9,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Plugin } from '@opencode/plugin/tui'
 import type { Context, KeymapLayer, PanelInput } from '@opencode/plugin/tui/context'
+import { useTerminalDimensions } from '@opentui/solid'
 import type { Accessor, JSX } from 'solid-js'
 import {
   createEffect,
@@ -65,7 +66,9 @@ import { type SidebarFact, SidebarView } from './sidebar-view'
 import {
   cellWidth,
   clipToCellWidth,
+  fitHomeStatus,
   GRAPHEMES,
+  homeCommands,
   resolveThemeIsLight,
   SIDEBAR_CONTENT_WIDTH,
 } from './sidebar-width'
@@ -201,15 +204,7 @@ export function formatSidebarUpdateBadge(
 
 /** Concise command hints that fit gracefully on narrow 50-col terminals (#605). */
 export function formatHomeCommandHints(isPt: boolean, columns: number | undefined): string {
-  const narrow = typeof columns === 'number' && Number.isFinite(columns) && columns < 80
-  if (narrow) {
-    return isPt
-      ? '/cockpit · /artifacts · /todo · /settings'
-      : '/cockpit · /artifacts · /todo · /settings'
-  }
-  return isPt
-    ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings'
-    : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings'
+  return homeCommands(isPt, columns ?? 80)
 }
 
 /** Localized PromptFooter status line with optional ASCII glyph fallback. */
@@ -5483,10 +5478,8 @@ function HomeStatus(props: { context: any }) {
   const isLight = () =>
     resolveThemeIsLight(tuiPrefs().theme?.mode, props.context?.themeMode === 'light')
   const noColor = isNoColorEnv()
-  const terminalCols = () => {
-    const cols = props.context?.ui?.terminal?.width ?? process.stdout?.columns
-    return typeof cols === 'number' && Number.isFinite(cols) ? cols : undefined
-  }
+  const dimensions = useTerminalDimensions()
+  const terminalCols = () => dimensions().width
   const olympus = () => (isLight() ? '#5b46e5' : '#a896ff')
   const accent = () => {
     const pref = tuiDraftPreview()?.theme?.accent ?? tuiPrefs().theme?.accent
@@ -5503,10 +5496,27 @@ function HomeStatus(props: { context: any }) {
       isPt: isPt(),
       compact: true,
     })
+  const status = createMemo(() => {
+    const plan = activePlan()
+    const badge = updateBadge()
+    const presetName = preset().name
+    const count = artifacts().length
+    return fitHomeStatus(terminalCols(), {
+      marker: formatStatusGlyph('◈ ', noColor),
+      brand: `Pantheon v${__PANTHEON_VERSION__}`,
+      update: badge ? ` · ${badge}` : '',
+      cockpit: ' · Cockpit',
+      settings: isPt() ? ' · Ajustes' : ' · Settings',
+      tasks: isPt() ? ' · Tarefas' : ' · Tasks',
+      preset: presetName ? ` ${formatStatusGlyph(PRESET_MARKER, noColor)} ${presetName}` : '',
+      plan: plan ? ` · ${isPt() ? '▸ Plano' : '▸ Plan'}: ${truncateLabel(plan.title, 20)}` : '',
+      documents: count ? ` · ${isPt() ? 'Documentos' : 'Documents'} (${count})` : '',
+    })
+  })
   return (
     <Show when={tuiPrefs().footer.home}>
       <box flexDirection="column">
-        <box flexDirection="row" flexWrap="wrap">
+        <box flexDirection="row" flexWrap="nowrap">
           <box
             flexDirection="row"
             onMouseDown={stopMouseEvent}
@@ -5517,13 +5527,14 @@ function HomeStatus(props: { context: any }) {
             }
           >
             <text fg={olympus()} attributes={1}>
-              {formatStatusGlyph('◈ ', noColor)}
+              {status().marker}
             </text>
             <text fg={muted()}>
-              {`Pantheon v${__PANTHEON_VERSION__}${preset().name ? ` ${formatStatusGlyph(PRESET_MARKER, noColor)} ${preset().name}` : ''}`}
+              {status().brand}
+              {status().preset}
             </text>
           </box>
-          <Show when={updateBadge()}>
+          <Show when={status().update}>
             {(badge) => (
               <box
                 onMouseDown={stopMouseEvent}
@@ -5533,11 +5544,11 @@ function HomeStatus(props: { context: any }) {
                   })
                 }
               >
-                <text fg={accent()}>{` · ${badge()}`}</text>
+                <text fg={accent()}>{badge()}</text>
               </box>
             )}
           </Show>
-          <Show when={activePlan()}>
+          <Show when={status().plan && activePlan()}>
             {(plan) => (
               <box
                 onMouseDown={stopMouseEvent}
@@ -5549,13 +5560,11 @@ function HomeStatus(props: { context: any }) {
                   })
                 }
               >
-                <text fg={accent()}>
-                  {` · ${isPt() ? '▸ Plano' : '▸ Plan'}: ${truncateLabel(plan().title, 20)}`}
-                </text>
+                <text fg={accent()}>{status().plan}</text>
               </box>
             )}
           </Show>
-          <Show when={artifacts().length > 0}>
+          <Show when={status().documents}>
             <box
               onMouseDown={stopMouseEvent}
               onMouseUp={(event: any) =>
@@ -5564,11 +5573,7 @@ function HomeStatus(props: { context: any }) {
                 })
               }
             >
-              <text fg={muted()}>
-                {isPt()
-                  ? ` · Documentos (${artifacts().length})`
-                  : ` · Documents (${artifacts().length})`}
-              </text>
+              <text fg={muted()}>{status().documents}</text>
             </box>
           </Show>
           <box
@@ -5579,7 +5584,7 @@ function HomeStatus(props: { context: any }) {
               })
             }
           >
-            <text fg={muted()}>{isPt() ? ' · Tarefas' : ' · Tasks'}</text>
+            <text fg={muted()}>{status().tasks}</text>
           </box>
           <box
             onMouseDown={stopMouseEvent}
@@ -5589,7 +5594,7 @@ function HomeStatus(props: { context: any }) {
               })
             }
           >
-            <text fg={accent()}>{' · Cockpit'}</text>
+            <text fg={accent()}>{status().cockpit}</text>
           </box>
           <box
             onMouseDown={stopMouseEvent}
@@ -5599,12 +5604,12 @@ function HomeStatus(props: { context: any }) {
               })
             }
           >
-            <text fg={muted()}>{isPt() ? ' · Ajustes' : ' · Settings'}</text>
+            <text fg={muted()}>{status().settings}</text>
           </box>
         </box>
         <Show when={hints()}>
           <text fg={muted()} wrapMode="none">
-            {clipToCellWidth(formatHomeCommandHints(isPt(), terminalCols()), terminalCols() ?? 120)}
+            {formatHomeCommandHints(isPt(), terminalCols())}
           </text>
         </Show>
       </box>

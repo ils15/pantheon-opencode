@@ -152,3 +152,34 @@ export function clipToCellWidth(value: string, maxCells: number, ellipsis = '…
 export function resolveThemeIsLight(mode: string | undefined, hostIsLight: boolean): boolean {
   return mode === 'light' ? true : mode === 'dark' ? false : hostIsLight
 }
+
+// OpenCode reserves a right-hand version label, padding and a gap on Home.
+function homeBudget(columns: number) {
+  return Math.max(0, columns - 14)
+}
+
+/** Keep complete clickable items in priority order even when the terminal shrinks. */
+export function fitHomeStatus<K extends string>(columns: number, parts: Record<K, string>) {
+  let remaining = homeBudget(columns)
+  const visible = { ...parts }
+  for (const key of Object.keys(parts) as K[]) {
+    const width = cellWidth(parts[key])
+    if (width <= remaining) remaining -= width
+    else visible[key] = ''
+  }
+  return visible
+}
+
+export function homeCommands(isPt: boolean, columns: number) {
+  const detailed = isPt
+    ? 'Atalhos: /pantheon-cockpit (Equipe) · /pantheon-artifacts (Documentos) · /pantheon-todo (Tarefas) · /pantheon-settings'
+    : 'Commands: /pantheon-cockpit (Team) · /pantheon-artifacts (Documents) · /pantheon-todo (Tasks) · /pantheon-settings'
+  const candidates = [
+    detailed,
+    '/cockpit · /artifacts · /pantheon-todo · /pantheon-settings',
+    '/cockpit · /artifacts · /pantheon-todo',
+    '/cockpit · /artifacts',
+    '/cockpit',
+  ]
+  return candidates.find((text) => cellWidth(text) <= homeBudget(columns)) ?? ''
+}
