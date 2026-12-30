@@ -9279,6 +9279,16 @@ async function batchSnapshot(root, shared, keys, sessionID) {
       revision: JSON.stringify(step)
     });
   }
+  for (const [file, stepKey] of owners) {
+    let slash = file.lastIndexOf("/");
+    while (slash > 0) {
+      const ancestor = file.slice(0, slash);
+      const owner = owners.get(ancestor);
+      if (owner && owner !== stepKey)
+        throw new Error(JSON.stringify({ file, stepKey, ancestor, owner }));
+      slash = file.lastIndexOf("/", slash - 1);
+    }
+  }
   return { branch, base, members };
 }
 async function mergeEphemeralBatch(cwd, keys, mode, confirmToken, sessionID) {
