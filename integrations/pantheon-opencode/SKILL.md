@@ -62,6 +62,8 @@ The session does not see your conversation. Include:
 
 A non-zero exit code means the run failed, for example because the agent or model was not found. Exit code 0 only means the turn ended. Before you report success, check `git status` and the diff, and run the test command yourself.
 
+For a structured answer, ask for one final JSON object. Capture stdout directly from the process and pass its exit code as the only argument to `node integrations/pantheon-opencode/read-run.mjs`, with that stdout on stdin. Check the returned `data` against the task contract. Never substitute a model-authored success message for the process output.
+
 ## Rules
 
 - One writer per checkout. Run tasks in parallel only when they touch different files, each in its own clone or worktree that you created.
