@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **External agents** — Read a structured JSON answer from a completed OpenCode run and reject interrupted or mixed sessions.
 - **Team Work** — Preview reviewed sibling branches together, run checks on the combined tree and close the verified steps in one batch.
 - **Delegation** — Require an exact provider, model and optional variant on a step. Inspect the requested and observed routes in the cockpit.
 - **Browser tasks** — Reuse a validated local browser path across worker prompts.

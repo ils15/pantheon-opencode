@@ -29,6 +29,24 @@ Cada linha da saída é um objeto JSON:
 
 O código de saída `0` diz que a conversa terminou, não que o trabalho está certo. Confira com `git diff` e rode os testes. Para continuar com o mesmo contexto, acrescente `--session <sessionID>`, que vem em toda linha.
 
+## Conferir uma resposta estruturada
+
+No Hermes Agent, Claude Code ou Codex, peça ao processo coordenador para guardar a saída padrão do OpenCode separada dos logs e do texto do modelo. O exemplo usa a raiz deste repositório. Em uma instalação npm, aponte `reader` para o mesmo arquivo dentro do pacote.
+
+```bash
+reader=integrations/pantheon-opencode/read-run.mjs
+events=$(mktemp) || exit 1
+trap 'rm -- "$events"' EXIT
+status=0
+PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --agent zeus \
+  'Return only {"planet":"Earth","moons":1}. Use no tools.' >"$events" || status=$?
+node "$reader" "$status" <"$events"
+```
+
+O leitor devolve `sessionID` e `data`. Exige saída zero, uma só sessão, etapas completas e um objeto JSON na resposta final. Aceita um único bloco de código JSON. Recusa erros, pedidos de aprovação, saída interrompida e mais de 8 MiB. O comando usa o modelo configurado e pode consumir créditos.
+
+Use a saída direta do processo que você iniciou. Um texto colado pode imitar eventos. Confira os campos de `data` com o contrato da tarefa. Para mudanças de código, confirme o diff e os testes antes de integrar com [Team Work](teamwork.md).
+
 ## Só consultar, sem usar modelo
 
 O Pantheon também responde por MCP, o formato que agentes usam para falar com ferramentas. Assim dá para usar o índice do código e a memória do projeto:

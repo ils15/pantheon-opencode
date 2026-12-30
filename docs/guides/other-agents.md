@@ -29,6 +29,24 @@ Each line of the output is a JSON object:
 
 Exit code `0` says the conversation ended, not that the job is right. Check with `git diff` and run the tests. To continue with the same context, add `--session <sessionID>`, which comes on every line.
 
+## Check a structured response
+
+With Hermes Agent, Claude Code or Codex, have the coordinator capture OpenCode stdout separately from logs and model text. This example runs from the checkout root. For an npm installation, point `reader` to the same file inside the package.
+
+```bash
+reader=integrations/pantheon-opencode/read-run.mjs
+events=$(mktemp) || exit 1
+trap 'rm -- "$events"' EXIT
+status=0
+PANTHEON_NON_INTERACTIVE=1 opencode run --standalone --format json --agent zeus \
+  'Return only {"planet":"Earth","moons":1}. Use no tools.' >"$events" || status=$?
+node "$reader" "$status" <"$events"
+```
+
+The reader returns `sessionID` and `data`. It requires exit zero, one session, complete steps and a final JSON object. It accepts one surrounding JSON code fence. It rejects errors, approval requests, interrupted output and streams over 8 MiB. The command uses your configured model and can consume credits.
+
+Use direct output from the process you started. Pasted text can imitate events. Check the fields in `data` against your task contract. For code changes, verify the diff and run the tests before integrating with [Team Work](teamwork.md).
+
 ## Only consult, without using a model
 
 Pantheon also answers through MCP, the format agents use to talk to tools. That gives access to the code index and the project's memory:
