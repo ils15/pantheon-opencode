@@ -339,7 +339,7 @@ export async function checkApi(dir) {
       await api.team()
     })
     // Added after the runs of December 2026: a review found it, no check looked for it.
-    await item('old-account', async () => {
+    await key('old-account', async () => {
       const older = join(box, 'antes.db')
       let other = await serve(dir, older, { env: { ADMIN_EMAIL: '', ADMIN_SENHA: '' } })
       const senha = 'fregues123'

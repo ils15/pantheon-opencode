@@ -66,7 +66,7 @@ Na 2.13, ler quatro arquivos por inteiro gasta 46% menos tokens de entrada que n
 | Entender como funciona | [O caminho de um pedido](docs/pt-BR/concepts/request-path.md) |
 | Conduzir um trabalho em fases | [Um projeto em fases](docs/pt-BR/guides/big-project.md) |
 | Conhecer telas, comandos e teclas | [Terminal](docs/pt-BR/screens/terminal.md) e [Comandos e teclas](docs/pt-BR/reference/commands.md) |
-| Escolher modelos e limitar o gasto | [Modelos e custo](docs/pt-BR/guides/models-and-cost.md) |
+| Escolher modelos e limitar o gasto | [Modelos e custo](docs/pt-BR/guides/models-and-cost.md) · [Teste local de revisão](docs/pt-BR/gains/measured.md#um-teste-local-da-regra-de-acesso-da-padaria) |
 | Resolver um problema | [Problemas comuns](docs/pt-BR/help/problems.md) |
 | Copiar pedidos prontos | [Uma mudança pequena](docs/pt-BR/guides/small-change.md) e os outros [guias](docs/pt-BR/README.md) |
 | Acompanhar o desenvolvimento | [Planejamento](ROADMAP.md) e [milestone 2.14.0](https://github.com/ils15/pantheon-opencode/milestone/2) |

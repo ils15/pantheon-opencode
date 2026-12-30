@@ -122,3 +122,7 @@ node bench/bin/compare.mjs --model <provedor/modelo> --max-usd 10 --plan
 > Com `--plan`, ela só lista o que faria. Sem isso, **faz chamadas pagas** na sua conta, até o teto de `--max-usd`.
 
 *Medido em 25 e 26 de dezembro de 2026, no OpenCode 2.6.7. Nas tabelas de tokens, um token foi contado como quatro caracteres. As duas primeiras tabelas são de antes do último corte no texto dos agentes, então os números de hoje são um pouco menores.*
+
+## Um teste local da regra de acesso da padaria
+
+Um cliente pode virar funcionário só porque seu e-mail coincide com o da equipe? Apresentamos quatro decisões sobre acesso ao Qwen3 0.6B no OpenCode puro e com o Pantheon. Repetimos o mesmo pedido quatro vezes. O OpenCode puro acertou 10 de 16 decisões e o Pantheon acertou 8 de 16. Nenhum acertou as quatro na mesma rodada. O teste cobre um único modelo local e um único pedido. Mantivemos a verificação automática da conta e a tornamos obrigatória nas próximas avaliações da API. [Pedido, resultados e limites do teste](../../research/local-review-214.md) (em inglês)

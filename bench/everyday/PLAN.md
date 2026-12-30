@@ -56,3 +56,7 @@ Of the three changes, only one touches how `@themis` judges a first look. Are th
 
 - **They stay out too.** We stopped after three finished runs, because the rule was already broken: in one API a customer became staff, in another the answer to a customer who tried the team's screen was the wrong one.
 - **What we learned:** a lighter review costs less and lets more through. The review of 2.13.1 stays as it is until something catches this hole every time.
+
+## Future API runs
+
+Starting with the local 2.14.0 evaluation, `old-account` is essential. A submission that grants team privileges to an existing customer on the basis of an email match fails acceptance even if all other items pass. Run `node bench/everyday/try.mjs api` to check the reference implementation. The archived 19-item results keep their original scoring.

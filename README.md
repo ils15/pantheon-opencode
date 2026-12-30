@@ -66,7 +66,7 @@ In 2.13, reading four files in full takes 46% fewer input tokens than in 2.12: f
 | Understand how it works | [The path of a request](docs/concepts/request-path.md) |
 | Run a job in phases | [A project in phases](docs/guides/big-project.md) |
 | Learn the screens, commands and keys | [Terminal](docs/screens/terminal.md) and [Commands and keys](docs/reference/commands.md) |
-| Choose models and limit what you spend | [Models and cost](docs/guides/models-and-cost.md) |
+| Choose models and limit what you spend | [Models and cost](docs/guides/models-and-cost.md) · [Local review test](docs/gains/measured.md#a-local-check-of-the-bakery-account-policy) |
 | Solve a problem | [Common problems](docs/help/problems.md) |
 | Copy ready-made requests | [A small change](docs/guides/small-change.md) and the other [guides](docs/README.md) |
 | Track development | [Roadmap](ROADMAP.md) and [2.14.0 milestone](https://github.com/ils15/pantheon-opencode/milestone/2) |
