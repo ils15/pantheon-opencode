@@ -502,6 +502,8 @@ function inspectAuditConfigFile(filePath: string, configDir: string) {
         }
         return { action: 'replace', replacement: 'pantheon-opencode/tui' }
       }
+      // A supported npm registration is resolved by the host, not relative to configDir.
+      if (parsedRef?.kind === 'package') return null
       if (hasNpmNativePlugin || ref.startsWith('!') || !existsSync(resolve(configDir, cleanRef))) {
         return { action: 'remove' }
       }

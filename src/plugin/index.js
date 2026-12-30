@@ -13063,6 +13063,7 @@ function inspectConfigFileLegacyItems(filePath, configDir, options = {}) {
       }
       return { action: "replace", ref, replacement: "pantheon-opencode/tui" };
     }
+    if (parsedRef?.kind === "package") return null;
     if (hasNpmNativePlugin || ref.startsWith("!") || !existsSync16(resolve15(configDir, cleanRef))) {
       return { action: "remove", ref };
     }

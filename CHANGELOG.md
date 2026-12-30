@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Updates** — Preserve supported npm registrations in terminal settings when cleaning up older installs.
+- **Terminal** — Keep home actions on one line and show complete commands at narrow widths.
 - **Worktrees** — Read and write Deepwork plans under the shared mission root unless isolation is enabled.
 
 ## [v2.13.4] - 2026-12-28

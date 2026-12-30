@@ -12262,6 +12262,7 @@ function inspectAuditConfigFile(filePath, configDir) {
 					replacement: "pantheon-opencode/tui"
 				};
 			}
+			if (parsedRef?.kind === "package") return null;
 			if (hasNpmNativePlugin || ref.startsWith("!") || !existsSync(resolve(configDir, cleanRef))) return { action: "remove" };
 			return null;
 		};
