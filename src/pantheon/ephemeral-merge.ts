@@ -2379,8 +2379,18 @@ export async function mergeEphemeralBatch(
     const { base, members, branch } = snapshot
     const dir = resolvePantheonWorktreePath(root, `batch-${randomUUID()}`)
     mkdirSync(dirname(dir), { recursive: true })
-    await requireGit(root, ['worktree', 'add', '--detach', dir, base])
+    // Git can create the worktree before a post-checkout hook fails.
     worktree = dir
+    await requireGit(root, ['worktree', 'add', '--detach', dir, base])
+    // A deterministic hook can stage the same extra files in preview and apply.
+    // Check against the reviewed base before restoring any worker paths.
+    if (
+      (await requireGit(dir, ['rev-parse', 'HEAD'])) !== base ||
+      (await requireGit(dir, ['write-tree'])) !==
+        (await requireGit(root, ['rev-parse', `${base}^{tree}`])) ||
+      (await requireGit(dir, ['status', '--porcelain=v1', '-z', '--untracked-files=all']))
+    )
+      throw new Error('batch_checkout_changed')
     for (const member of members) {
       await requireGit(dir, [
         '--literal-pathspecs',
@@ -2449,6 +2459,11 @@ export async function mergeEphemeralBatch(
       throw new Error('commit_changed_tree')
     const current = await batchSnapshot(root, shared, keys, sessionID)
     if (JSON.stringify(current) !== JSON.stringify(snapshot)) throw new Error('batch_changed')
+    if (
+      (await requireGit(root, ['rev-parse', 'HEAD'])) !== base ||
+      (await requireGit(root, ['symbolic-ref', 'HEAD'])) !== branch
+    )
+      throw new Error('batch_changed')
     assertMergeLockOwned(lock)
     await requireGit(root, ['merge', '--ff-only', '--no-overwrite-ignore', commitHash])
     landed = commitHash

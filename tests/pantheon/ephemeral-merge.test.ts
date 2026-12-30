@@ -2324,6 +2324,18 @@ test('#705/#706 batch integrates four reviewed branches once, and only after com
   mkdirSync(hooks)
   writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   git(repo, ['config', 'core.hooksPath', hooks])
+  const postCheckout = join(hooks, 'post-checkout')
+  writeFileSync(postCheckout, '#!/bin/sh\necho unexpected > extra.txt\ngit add extra.txt\n', {
+    mode: 0o755,
+  })
+  const injected = await batch()
+  assert.equal(injected.ok, false)
+  assert.equal(injected.message, 'batch_checkout_changed')
+  assert.equal(existsSync(join(repo, 'extra.txt')), false)
+  writeFileSync(postCheckout, '#!/bin/sh\nexit 1\n')
+  assert.equal((await batch()).ok, false)
+  assert.doesNotMatch(git(repo, ['worktree', 'list']), /\/batch-[a-f0-9]{8}-/)
+  rmSync(postCheckout)
   const rejected = await batch()
   assert.ok(rejected.token)
   assert.equal((await batch(rejected.token)).ok, false)

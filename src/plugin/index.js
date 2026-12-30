@@ -9314,8 +9314,10 @@ async function mergeEphemeralBatch(cwd, keys, mode, confirmToken, sessionID) {
     const { base, members, branch } = snapshot2;
     const dir = resolvePantheonWorktreePath(root, `batch-${randomUUID5()}`);
     mkdirSync10(dirname10(dir), { recursive: true });
-    await requireGit(root, ["worktree", "add", "--detach", dir, base]);
     worktree = dir;
+    await requireGit(root, ["worktree", "add", "--detach", dir, base]);
+    if (await requireGit(dir, ["rev-parse", "HEAD"]) !== base || await requireGit(dir, ["write-tree"]) !== await requireGit(root, ["rev-parse", `${base}^{tree}`]) || await requireGit(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"]))
+      throw new Error("batch_checkout_changed");
     for (const member of members) {
       await requireGit(dir, [
         "--literal-pathspecs",
@@ -9375,6 +9377,8 @@ async function mergeEphemeralBatch(cwd, keys, mode, confirmToken, sessionID) {
       throw new Error("commit_changed_tree");
     const current = await batchSnapshot(root, shared, keys, sessionID);
     if (JSON.stringify(current) !== JSON.stringify(snapshot2)) throw new Error("batch_changed");
+    if (await requireGit(root, ["rev-parse", "HEAD"]) !== base || await requireGit(root, ["symbolic-ref", "HEAD"]) !== branch)
+      throw new Error("batch_changed");
     assertMergeLockOwned(lock);
     await requireGit(root, ["merge", "--ff-only", "--no-overwrite-ignore", commitHash]);
     landed = commitHash;
