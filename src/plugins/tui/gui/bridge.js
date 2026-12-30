@@ -276,6 +276,17 @@ function normalizeStep(raw) {
   if (rawTokensOut === null) step.tokensOut = null
   else withOptional(step, 'tokensOut', nonNegInt(rawTokensOut))
   withOptional(step, 'blockReason', optionalString(safeGet(raw, 'blockReason'), LIMITS.text))
+  for (const field of ['requestedRoute', 'resolvedRoute', 'observedRoute']) {
+    const route = safeGet(raw, field)
+    if (!isPlainObject(route)) continue
+    const providerID = optionalString(safeGet(route, 'providerID'), 128)
+    const id = optionalString(safeGet(route, 'id'), 256)
+    if (!providerID || !id) continue
+    const normalizedRoute = { providerID, id }
+    withOptional(normalizedRoute, 'variant', optionalString(safeGet(route, 'variant'), 128))
+    step[field] = normalizedRoute
+  }
+  withOptional(step, 'sessionID', optionalString(safeGet(raw, 'sessionID'), 256))
   withOptional(step, 'waitingOn', optionalString(safeGet(raw, 'waitingOn'), 128))
   withOptional(step, 'owner', optionalString(safeGet(raw, 'owner'), 128))
   withOptional(step, 'receiptId', optionalString(safeGet(raw, 'receiptId'), 256))

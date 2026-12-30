@@ -231,6 +231,10 @@ export interface CockpitStepEntry {
   readonly objective: string
   readonly agent: string
   readonly state: string
+  readonly requestedRoute?: CockpitModelRoute
+  readonly resolvedRoute?: CockpitModelRoute
+  readonly observedRoute?: CockpitModelRoute
+  readonly sessionID?: string
   readonly taskType?: string
   readonly mutatedCount: number
   /** Delegation dispatches the ledger performed for this step. */
@@ -252,6 +256,12 @@ export interface CockpitStepEntry {
   readonly blockedBy?: readonly string[]
   readonly blockReason?: string
   readonly updatedAt: string
+}
+
+export interface CockpitModelRoute {
+  readonly providerID: string
+  readonly id: string
+  readonly variant?: string
 }
 
 export interface CockpitInput {
@@ -922,6 +932,15 @@ function isRecordValue(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+function loadStepRoute(value: unknown): CockpitModelRoute | undefined {
+  if (!isRecordValue(value)) return undefined
+  const providerID = typeof value.providerID === 'string' ? value.providerID.trim() : ''
+  const id = typeof value.id === 'string' ? value.id.trim() : ''
+  if (!providerID || !id) return undefined
+  const variant = typeof value.variant === 'string' ? value.variant.trim() : ''
+  return { providerID, id, ...(variant ? { variant } : {}) }
+}
+
 export interface RowSelection {
   readonly index: number
   readonly key?: string | undefined
@@ -1005,51 +1024,62 @@ function parseStepLedger(ledgerPath: string): StepLedgerLoad {
   }
   const list = Object.values(parsed.steps ?? {})
   const entries = list
-    .map((s) => ({
-      stepKey: String(s.stepKey ?? ''),
-      objective: String(s.objective ?? ''),
-      agent: String(s.agent ?? 'specialist'),
-      state: String(s.state ?? 'pending'),
-      ...(typeof s.taskType === 'string' ? { taskType: s.taskType } : {}),
-      mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
-      ...(typeof s.hops === 'number' && Number.isFinite(s.hops) && s.hops >= 0
-        ? { hops: s.hops }
-        : {}),
-      ...(typeof s.tokensIn === 'number' || s.tokensIn === null ? { tokensIn: s.tokensIn } : {}),
-      ...(typeof s.tokensOut === 'number' || s.tokensOut === null
-        ? { tokensOut: s.tokensOut }
-        : {}),
-      ...(typeof s.verificationAttempts === 'number' &&
-      Number.isFinite(s.verificationAttempts) &&
-      s.verificationAttempts >= 0
-        ? { verificationAttempts: s.verificationAttempts }
-        : {}),
-      ...(typeof s.verificationFailures === 'number' &&
-      Number.isFinite(s.verificationFailures) &&
-      s.verificationFailures >= 0
-        ? { verificationFailures: s.verificationFailures }
-        : {}),
-      ...(typeof s.lastMutationAt === 'number' && Number.isFinite(s.lastMutationAt)
-        ? { lastMutationAt: s.lastMutationAt }
-        : s.lastMutationAt === null
-          ? { lastMutationAt: null }
+    .map((s) => {
+      const requestedRoute = loadStepRoute(s.requestedRoute)
+      const resolvedRoute = loadStepRoute(s.resolvedRoute)
+      const observedRoute = loadStepRoute(s.observedRoute)
+      return {
+        stepKey: String(s.stepKey ?? ''),
+        objective: String(s.objective ?? ''),
+        agent: String(s.agent ?? 'specialist'),
+        state: String(s.state ?? 'pending'),
+        ...(requestedRoute ? { requestedRoute } : {}),
+        ...(resolvedRoute ? { resolvedRoute } : {}),
+        ...(observedRoute ? { observedRoute } : {}),
+        ...(typeof s.sessionID === 'string' && s.sessionID.trim()
+          ? { sessionID: s.sessionID.trim() }
           : {}),
-      ...(typeof s.lastVerifiedAt === 'number' && Number.isFinite(s.lastVerifiedAt)
-        ? { lastVerifiedAt: s.lastVerifiedAt }
-        : s.lastVerifiedAt === null
-          ? { lastVerifiedAt: null }
+        ...(typeof s.taskType === 'string' ? { taskType: s.taskType } : {}),
+        mutatedCount: Array.isArray(s.mutatedFiles) ? s.mutatedFiles.length : 0,
+        ...(typeof s.hops === 'number' && Number.isFinite(s.hops) && s.hops >= 0
+          ? { hops: s.hops }
           : {}),
-      ...(typeof s.receiptId === 'string' ? { receiptId: s.receiptId } : {}),
-      hasBaselineTree: typeof s.baselineTree === 'string' && s.baselineTree.length === 40,
-      ...loadStepDependencyField(s, 'dependsOn'),
-      ...loadStepDependencyField(s, 'blockedBy'),
-      ...(typeof s.blockReason === 'string' && s.blockReason.trim()
-        ? { blockReason: s.blockReason.trim() }
-        : typeof s.cascadeReason === 'string' && s.cascadeReason.trim()
-          ? { blockReason: s.cascadeReason.trim() }
+        ...(typeof s.tokensIn === 'number' || s.tokensIn === null ? { tokensIn: s.tokensIn } : {}),
+        ...(typeof s.tokensOut === 'number' || s.tokensOut === null
+          ? { tokensOut: s.tokensOut }
           : {}),
-      updatedAt: String(s.updatedAt ?? ''),
-    }))
+        ...(typeof s.verificationAttempts === 'number' &&
+        Number.isFinite(s.verificationAttempts) &&
+        s.verificationAttempts >= 0
+          ? { verificationAttempts: s.verificationAttempts }
+          : {}),
+        ...(typeof s.verificationFailures === 'number' &&
+        Number.isFinite(s.verificationFailures) &&
+        s.verificationFailures >= 0
+          ? { verificationFailures: s.verificationFailures }
+          : {}),
+        ...(typeof s.lastMutationAt === 'number' && Number.isFinite(s.lastMutationAt)
+          ? { lastMutationAt: s.lastMutationAt }
+          : s.lastMutationAt === null
+            ? { lastMutationAt: null }
+            : {}),
+        ...(typeof s.lastVerifiedAt === 'number' && Number.isFinite(s.lastVerifiedAt)
+          ? { lastVerifiedAt: s.lastVerifiedAt }
+          : s.lastVerifiedAt === null
+            ? { lastVerifiedAt: null }
+            : {}),
+        ...(typeof s.receiptId === 'string' ? { receiptId: s.receiptId } : {}),
+        hasBaselineTree: typeof s.baselineTree === 'string' && s.baselineTree.length === 40,
+        ...loadStepDependencyField(s, 'dependsOn'),
+        ...loadStepDependencyField(s, 'blockedBy'),
+        ...(typeof s.blockReason === 'string' && s.blockReason.trim()
+          ? { blockReason: s.blockReason.trim() }
+          : typeof s.cascadeReason === 'string' && s.cascadeReason.trim()
+            ? { blockReason: s.cascadeReason.trim() }
+            : {}),
+        updatedAt: String(s.updatedAt ?? ''),
+      }
+    })
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   return { entries, corrupt: false }
 }

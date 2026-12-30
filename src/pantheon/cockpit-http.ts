@@ -225,6 +225,10 @@ export interface HeadlessCockpitSnapshot {
 }
 
 export interface HeadlessStep {
+  readonly requestedRoute?: StepLedgerEntry['requestedRoute']
+  readonly resolvedRoute?: StepLedgerEntry['resolvedRoute']
+  readonly observedRoute?: StepLedgerEntry['observedRoute']
+  readonly sessionID?: string
   readonly stepKey: string
   /**
    * Agent-authored free text. `?full=1` only: default mode carries
@@ -389,6 +393,12 @@ function reduceStep(entry: StepLedgerEntry, full: boolean): HeadlessStep {
   return {
     ...base,
     objective: entry.objective,
+    ...optional('sessionID', entry.sessionID),
+    ...optional('requestedRoute', entry.requestedRoute),
+    ...optional('resolvedRoute', entry.resolvedRoute),
+    ...optional('observedRoute', entry.observedRoute),
+    ...optional('tokensIn', entry.tokensIn),
+    ...optional('tokensOut', entry.tokensOut),
     ...optional('cascadeReason', entry.cascadeReason),
     ...optional('blockReason', entry.blockReason),
     mutatedFiles: [...(entry.mutatedFiles ?? [])],
@@ -668,7 +678,7 @@ export function buildHeadlessSnapshot(
       bodiesRedacted: !full,
     },
     reviewVerdicts: readReviewVerdictsSummary(workspaceDir, full),
-    deepwork: readDeepworkSummary(workspaceDir, full),
+    deepwork: readDeepworkSummary(resolveSharedPantheonRoot(workspaceDir), full),
     approvals: readApprovalsSummary(workspaceDir),
     ...(costs === undefined ? {} : { costs }),
   }

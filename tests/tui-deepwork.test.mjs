@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -291,5 +292,40 @@ test('workspace literally named deepwork resolves to its .pantheon/deepwork plan
     assert.equal(load.plans[0].state, 'ok')
   } finally {
     rmSync(base, { recursive: true, force: true })
+  }
+})
+
+test('linked worktree reads shared Deepwork state by default and local state only when isolation is enabled', () => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-deepwork-worktree-'))
+  const main = join(parent, 'repo')
+  const worktree = join(parent, 'worktree')
+  const previousIsolation = process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY
+  try {
+    mkdirSync(main, { recursive: true })
+    execFileSync('git', ['init', '-q', main])
+    execFileSync('git', ['config', 'user.email', 'test@pantheon.dev'], { cwd: main })
+    execFileSync('git', ['config', 'user.name', 'Test'], { cwd: main })
+    writeFileSync(join(main, 'README.md'), '# test\n')
+    execFileSync('git', ['add', 'README.md'], { cwd: main })
+    execFileSync('git', ['commit', '-q', '-m', 'init'], { cwd: main })
+    execFileSync('git', ['worktree', 'add', '--detach', worktree], { cwd: main })
+    writePlanDir(main, 'shared-plan', validPlan('shared-plan'), JOURNAL)
+    writePlanDir(worktree, 'stale-local-plan', validPlan('stale-local-plan'), JOURNAL)
+
+    delete process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY
+    assert.deepEqual(
+      listDeepworkPlans(worktree).plans.map((plan) => plan.slug),
+      ['shared-plan'],
+    )
+
+    process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY = '1'
+    assert.deepEqual(
+      listDeepworkPlans(worktree).plans.map((plan) => plan.slug),
+      ['stale-local-plan'],
+    )
+  } finally {
+    if (previousIsolation === undefined) delete process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY
+    else process.env.PANTHEON_ISOLATE_WORKTREE_MEMORY = previousIsolation
+    rmSync(parent, { recursive: true, force: true })
   }
 })

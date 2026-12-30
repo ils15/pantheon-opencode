@@ -1,3 +1,4 @@
+import { normalizeHostModelCatalog } from './host-model-catalog.ts'
 /**
  * V2 tool surface — the Pantheon tools that are self-sufficient on the
  * OpenCode V2 host, declared for `ctx.tool.transform`'s `draft.add`.
@@ -585,7 +586,12 @@ export function createV2ToolDefinitions(
   definitions.push(createV2SkillSearchDefinition(hostLocationDirectory))
   definitions.push(createDeepworkTool(hostLocationDirectory))
   definitions.push(
-    createStepLedgerTool(hostLocationDirectory, shadow.sessionDomain, shadow.getAgent),
+    createStepLedgerTool(
+      hostLocationDirectory,
+      shadow.sessionDomain,
+      shadow.getAgent,
+      normalizeHostModelCatalog(hostCatalog),
+    ),
   )
   definitions.push(createAgentForgeTool(hostLocationDirectory, shadow.agentForgePermission))
   definitions.push(...createNativeMemoryAndPersistenceTools(hostLocationDirectory))

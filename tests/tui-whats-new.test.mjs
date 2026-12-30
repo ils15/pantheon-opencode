@@ -578,3 +578,20 @@ test('package: CHANGELOG.md is included in npm files allowlist for WhatsNew', ()
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes('CHANGELOG.md'))
   assert.ok(readFileSync(join(root, 'CHANGELOG.md'), 'utf8').length > 0)
 })
+
+test('Portuguese highlights use the localized release summary in the actual dialog', async () => {
+  let shown
+  const ok = await open.openWhatsNew({
+    version: '2.13.4',
+    statePath: join(isolatedXdg, 'localized.json'),
+    changelogText: readFileSync(join(root, 'CHANGELOG.md'), 'utf8'),
+    force: true,
+    language: 'pt-BR',
+    show: (render) => {
+      shown = render()
+    },
+  })
+  assert.ok(ok)
+  assert.match(shown.lines.join(' '), /Revisão/)
+  assert.doesNotMatch(shown.lines.join(' '), /Review a branch/)
+})

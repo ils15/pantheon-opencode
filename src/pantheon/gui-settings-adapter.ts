@@ -43,6 +43,7 @@ import {
   updateUserDecisionRouterConfig,
   writeUserDecisionRouterConfig,
 } from '../../scripts/install/decision-router-config.mjs'
+import { portugueseReleaseItems } from '../plugins/tui/src/release-highlights-pt.ts'
 import { type EffectiveOverrides, parseOverridesFile } from './behavior-overrides.ts'
 import {
   openLocalDecisionBudgetLedger,
@@ -236,6 +237,7 @@ export interface GuiChangelogEntry {
   readonly version: string
   readonly date: string | null
   readonly highlights: readonly string[]
+  readonly highlightsPt?: readonly string[]
 }
 
 export interface GuiDoctorCheck {
@@ -838,7 +840,12 @@ function readChangelogEntries(workspaceDir: string): GuiChangelogEntry[] {
   if (current !== null && entries.length < MAX_CHANGELOG_ENTRIES) {
     entries.push(current)
   }
-  return entries
+  return entries.map((entry) => {
+    const pt = portugueseReleaseItems(entry.version)
+    return pt.length
+      ? { ...entry, highlightsPt: pt.map((item) => `${item.title} — ${item.detail}`) }
+      : entry
+  })
 }
 
 function readSemanticMemoryStatus(

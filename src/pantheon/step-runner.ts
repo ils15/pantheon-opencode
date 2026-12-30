@@ -9,10 +9,12 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { locateBrowser } from './browser-discovery.ts'
 import { getSharedBus } from './bus.ts'
 import { appendWaterfallSpan } from './cockpit-events.ts'
 import { acquireFileLease, releaseFileLease } from './file-leases.ts'
 import { anchorCheckpointTree, captureGitCheckpoint } from './git-checkpoint.ts'
+import { type NormalizedHostModel, validateRequiredModelRoute } from './host-model-catalog.ts'
 import { interruptOrAbortSession } from './host-native-actions.ts'
 import {
   createChildTraceContext,
@@ -96,6 +98,9 @@ export interface AtomicStepRunInput {
   readonly objective: string
   readonly agent: string
   readonly model?: SessionModelRef
+  /** A route that must be applied and observed before the first prompt. */
+  readonly requiredModelRoute?: boolean
+  readonly hostModelCatalog?: readonly NormalizedHostModel[]
   readonly taskType?: StepTaskType
   readonly parentSessionID?: string
   /** Directory a new sub-session must work in; the run aborts if the host refuses it. */
@@ -140,6 +145,9 @@ export interface AtomicStepRunResult {
   readonly tokensIn?: number
   /** Provider-reported `tokens.output` for the dispatch; absent when the host reported none. */
   readonly tokensOut?: number
+  readonly requestedRoute?: SessionModelRef
+  readonly resolvedRoute?: SessionModelRef
+  readonly observedRoute?: SessionModelRef
   readonly error?: string
   /** This step's span trace context (parent for nested child steps). */
   readonly traceContext?: TraceContext
@@ -694,6 +702,35 @@ export async function runAtomicStepSubSession(
     }
   }
 
+  if (input.requiredModelRoute) {
+    const route = input.model
+    if (!route)
+      return {
+        ok: false,
+        stepKey,
+        error: 'required model route is missing; set an explicit provider/model/variant',
+        traceContext,
+      }
+    const catalogError = validateRequiredModelRoute(route, input.hostModelCatalog)
+    if (catalogError)
+      return {
+        ok: false,
+        stepKey,
+        error: `required model route rejected: ${catalogError}`,
+        traceContext,
+        requestedRoute: route,
+      }
+    if (typeof sessionDomain.get !== 'function') {
+      return {
+        ok: false,
+        stepKey,
+        error: 'required model route cannot be guaranteed: session.get is unavailable',
+        traceContext,
+        requestedRoute: route,
+      }
+    }
+  }
+
   // Ensure ledger entry + Git checkpoint baseline exist cleanly before sub-session starts
   if (!readStepLedger(ledgerRoot).steps[stepKey]) {
     const ckpt = await captureGitCheckpoint(cwd, stepKey)
@@ -747,9 +784,28 @@ export async function runAtomicStepSubSession(
   let haltedReason: StepHaltReason | undefined
   let haltError: string | undefined
   let lastCostUsd: number | undefined
+  const requestedRoute = input.requiredModelRoute ? input.model : undefined
+  let resolvedRoute: SessionModelRef | undefined
+  let observedRoute: SessionModelRef | undefined
+  const persistRouteState = (sessionID?: string): void => {
+    updateStepLedger(ledgerRoot, (store) => {
+      const entry = store.steps[stepKey]
+      if (!entry) return
+      if (sessionID) entry.sessionID = sessionID
+      else delete entry.sessionID
+      delete entry.requestedRoute
+      delete entry.resolvedRoute
+      delete entry.observedRoute
+      if (requestedRoute) entry.requestedRoute = { ...requestedRoute }
+      if (resolvedRoute) entry.resolvedRoute = { ...resolvedRoute }
+      if (observedRoute) entry.observedRoute = { ...observedRoute }
+    })
+  }
   try {
+    if (input.requiredModelRoute) resolvedRoute = input.model
     if (!reusedSession) {
       const inheritedModel = await resolveInheritedParentModel(input, ledgerRoot)
+      if (!input.requiredModelRoute) resolvedRoute = inheritedModel
       // biome-ignore lint/style/noNonNullAssertion: guarded above when !reusedSession
       const created = await sessionDomain.create!({
         title: `Step ${stepKey}: ${objective.slice(0, 60)}`,
@@ -775,6 +831,31 @@ export async function runAtomicStepSubSession(
     }
 
     const activeSessionId = createdId as string
+    persistRouteState(activeSessionId)
+    if (input.requiredModelRoute) {
+      const observed = (await sessionDomain.get?.({ sessionID: activeSessionId })) as
+        | { model?: { providerID?: unknown; id?: unknown; variant?: unknown } }
+        | undefined
+      const raw = observed?.model
+      if (raw && typeof raw.providerID === 'string' && typeof raw.id === 'string') {
+        observedRoute = {
+          providerID: raw.providerID,
+          id: raw.id,
+          ...(typeof raw.variant === 'string' ? { variant: raw.variant } : {}),
+        }
+      }
+      persistRouteState(activeSessionId)
+      if (
+        !observedRoute ||
+        observedRoute.providerID !== requestedRoute?.providerID ||
+        observedRoute.id !== requestedRoute?.id ||
+        observedRoute.variant !== requestedRoute?.variant
+      ) {
+        throw new Error(
+          `required model route mismatch before prompt (requested ${requestedRoute?.providerID}/${requestedRoute?.id}${requestedRoute?.variant ? `:${requestedRoute.variant}` : ''}; observed ${observedRoute ? `${observedRoute.providerID}/${observedRoute.id}${observedRoute.variant ? `:${observedRoute.variant}` : ''}` : 'unknown'})`,
+        )
+      }
+    }
     input.onSession?.(activeSessionId)
     // The declared files become a boundary before the worker reads its first
     // word; the edit and shell guards enforce it from here on.
@@ -793,6 +874,13 @@ export async function runAtomicStepSubSession(
     telemetryHandoffAtMs = Date.now()
     telemetrySessionID = activeSessionId
     const cancelled = () => readStepLedger(ledgerRoot).steps[stepKey]?.state === 'cancelled'
+    const browser = await locateBrowser(objective)
+    const workerContext = [
+      input.extraContext,
+      browser ? `Available browser executable (path only): ${JSON.stringify(browser)}` : undefined,
+    ]
+      .filter(Boolean)
+      .join('\n')
     countStepDelegationHop(ledgerRoot, stepKey)
     for (let turn = 1; turn <= maxTurns; turn += 1) {
       if (cancelled()) {
@@ -815,7 +903,7 @@ export async function runAtomicStepSubSession(
               stepKey,
               objective,
               agent,
-              ...(input.extraContext !== undefined ? { extraContext: input.extraContext } : {}),
+              ...(workerContext ? { extraContext: workerContext } : {}),
               ...(input.reportOnly ? { reportOnly: true } : {}),
               ...(input.ownedFiles !== undefined ? { ownedFiles: input.ownedFiles } : {}),
               ...(input.forbiddenFiles !== undefined
@@ -930,6 +1018,13 @@ export async function runAtomicStepSubSession(
         ok: false,
         stepKey,
         traceContext,
+        ...(requestedRoute
+          ? {
+              requestedRoute,
+              ...(resolvedRoute ? { resolvedRoute } : {}),
+              ...(observedRoute ? { observedRoute } : {}),
+            }
+          : {}),
         sessionID: activeSessionId,
         reusedSession,
         turnsUsed,
@@ -967,6 +1062,13 @@ export async function runAtomicStepSubSession(
       ok,
       stepKey,
       traceContext,
+      ...(requestedRoute
+        ? {
+            requestedRoute,
+            ...(resolvedRoute ? { resolvedRoute } : {}),
+            ...(observedRoute ? { observedRoute } : {}),
+          }
+        : {}),
       sessionID: activeSessionId,
       reusedSession,
       turnsUsed,

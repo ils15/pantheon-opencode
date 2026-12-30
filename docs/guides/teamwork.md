@@ -61,3 +61,17 @@ Create the step with `init_step` and declare its files in `ownedFiles`. If anoth
 Use the name `pantheon/eph/<stepKey>`. Optionally pass the expected full HEAD SHA as `baseHead`. Attachment clears previous approval. Run `verify_ephemeral` before merging.
 
 For four approved branches sharing a baseline with disjoint files, start clean. For each branch run `merge_ephemeral` in `preview` then `apply` with the fresh token and `commit:false`. After the first branch, use `allowDirty:true` only if all local changes come from earlier applies. Test the combined changes and commit once. Record `record_mutation` and `record_verification` for each step and call `complete_step` before reusing its files.
+
+## Integrate a batch (in development)
+
+Start at a clean repository root. Choose 2–16 approved independent steps with disjoint files and the current HEAD as their base. Each step needs a repeatable check or a common command configured by the user in `PANTHEON_MERGE_CHECK`. Checks run in a temporary worktree where Git-ignored dependencies may be absent. Inspect the commands in the preview.
+
+```json
+{"action":"merge_ephemeral","mode":"preview","stepKeys":["scene","styles","ui","qa"]}
+```
+
+```json
+{"action":"merge_ephemeral","mode":"apply","stepKeys":["scene","styles","ui","qa"],"confirmToken":"MERGE-…"}
+```
+
+Replace `MERGE-…` with the preview token and keep the step order. The token lasts ten minutes and one attempt. A changed base or review requires a fresh preview. Failed checks leave the integration checkout untouched. After the single commit, inspect `metadataRecorded` and `completed`. If recording fails after the commit, verify the SHA and complete the steps manually without reapplying the batch.

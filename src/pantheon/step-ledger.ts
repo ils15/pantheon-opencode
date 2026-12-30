@@ -1,3 +1,4 @@
+import { type BoundedTaskInput, selectDelegationWorkflow } from './delegation-policy.ts'
 /**
  * Step-Ledger Execution Mode & Mechanical Completion Gate (`step-ledger.ts`).
  *
@@ -50,7 +51,11 @@ import { canonicalAgentName } from './agent-names.mjs'
 import { registerBoardIdentity, unregisterBoardIdentity } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
 import { isCallerAllowedToTarget } from './delegation-policy.ts'
-import { inspectExternalBranch, mergeEphemeralStep } from './ephemeral-merge.ts'
+import {
+  inspectExternalBranch,
+  mergeEphemeralBatch,
+  mergeEphemeralStep,
+} from './ephemeral-merge.ts'
 import {
   deriveEphemeralRoleSlug,
   spawnEphemeralWorker,
@@ -65,6 +70,7 @@ import {
   restoreGitCheckpoint,
   stripPantheonFromTree,
 } from './git-checkpoint.ts'
+import { type NormalizedHostModel, validateRequiredModelRoute } from './host-model-catalog.ts'
 import { cancelMission, cancelStep, recoverInterruptedSteps } from './mission-control.ts'
 import { type EvidenceSource, findObservedCommand } from './observed-commands.ts'
 import {
@@ -123,6 +129,7 @@ export interface EphemeralStepMetadata {
   mergedUnreviewed?: boolean
   /** Result of the checks that ran on the merged files; `failed` only with `allowFailedCheck`. */
   mergeCheck?: 'passed' | 'failed' | 'timed_out' | 'not_run'
+  integrationCommit?: string
   mergedSha?: string
   mergeTree?: string
   mergedAt?: string
@@ -204,6 +211,11 @@ export interface StepLedgerEntry {
    */
   tokensIn?: number | null
   tokensOut?: number | null
+  /** Model route selected for the latest delegated dispatch; absent data stays unknown. */
+  sessionID?: string
+  requestedRoute?: { providerID: string; id: string; variant?: string }
+  resolvedRoute?: { providerID: string; id: string; variant?: string }
+  observedRoute?: { providerID: string; id: string; variant?: string }
   ephemeral?: EphemeralStepMetadata
   /** The worker running this step now. Its process tells a crash from slow work. */
   worker?: { pid: number; startedAt: string; sessionID?: string }
@@ -1453,10 +1465,39 @@ async function runMissionAction(
   return { ok: true, stepKey, agent, previousAgent: from }
 }
 
+const workflowFields = {
+  touchedFilesCount: { type: 'integer', minimum: 0 },
+  estimatedDiffLines: { type: 'integer', minimum: 0 },
+  risk: { type: 'string', enum: ['low', 'medium', 'high'] },
+  hasSchemaMigration: { type: 'boolean' },
+  hasAuthOrSecurityChange: { type: 'boolean' },
+  hasBreakingApiChange: { type: 'boolean' },
+  explicitPlanRequested: { type: 'boolean' },
+  ambiguous: { type: 'boolean' },
+  requiresReview: { type: 'boolean' },
+  independentWorkstreams: { type: 'integer', minimum: 0 },
+}
+function validScope(value: unknown): value is BoundedTaskInput {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    Array.isArray(value) ||
+    !Object.hasOwn(value, 'touchedFilesCount')
+  )
+    return false
+  return Object.entries(value).every(([key, v]) => {
+    if (!Object.hasOwn(workflowFields, key)) return false
+    const spec = workflowFields[key as keyof typeof workflowFields]
+    if ('enum' in spec) return typeof v === 'string' && spec.enum.includes(v)
+    return spec.type === 'integer' ? Number.isSafeInteger(v) && v >= 0 : typeof v === 'boolean'
+  })
+}
+
 export function createStepLedgerTool(
   fallbackDir?: string,
   sessionDomain?: SubSessionDomainLike,
   getAgent?: OutsideCallerHost['getAgent'],
+  hostModelCatalog?: readonly NormalizedHostModel[],
 ): PantheonToolDef {
   const callerHost: OutsideCallerHost = {
     getSession:
@@ -1480,6 +1521,7 @@ export function createStepLedgerTool(
         action: {
           type: 'string',
           enum: [
+            'assess_workflow',
             'init_step',
             'execute_step',
             'spawn_ephemeral',
@@ -1501,12 +1543,26 @@ export function createStepLedgerTool(
             'status',
           ],
           description:
-            'Ledger operation (init_step | execute_step | spawn_ephemeral | attach_ephemeral | verify_ephemeral | record_reproduction | record_mutation | record_verification | complete_step | rollback_step | unblock_step | merge_ephemeral | scrub_checkpoints | reassign_step | cancel_step | pause_mission | resume_mission | cancel_mission | status)',
+            'Ledger operation (assess_workflow | init_step | execute_step | spawn_ephemeral | attach_ephemeral | verify_ephemeral | record_reproduction | record_mutation | record_verification | complete_step | rollback_step | unblock_step | merge_ephemeral | scrub_checkpoints | reassign_step | cancel_step | pause_mission | resume_mission | cancel_mission | status)',
         },
         stepKey: {
           type: 'string',
           description:
             'Unique atomic step id matching ^[a-zA-Z0-9._:-]{1,128}$ (no spaces or "..")',
+        },
+        scope: {
+          type: 'object',
+          description:
+            'assess_workflow only. Evaluate a fresh scope without launching a worker or granting permission.',
+          additionalProperties: false,
+          required: ['touchedFilesCount'],
+          properties: workflowFields,
+        },
+        stepKeys: {
+          type: 'array',
+          items: { type: 'string' },
+          description:
+            'merge_ephemeral batch: preview 2–16 disjoint reviewed steps on a clean base. Apply with its token to run combined checks, commit once and complete verified steps.',
         },
         objective: { type: 'string', description: 'Bounded step objective' },
         agent: { type: 'string', description: 'Assigned specialist agent' },
@@ -1552,6 +1608,18 @@ export function createStepLedgerTool(
         reuseSessionID: {
           type: 'string',
           description: 'Existing caller-owned session ID to reuse on execute_step',
+        },
+        model: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            providerID: { type: 'string' },
+            id: { type: 'string' },
+            variant: { type: 'string' },
+          },
+          required: ['providerID', 'id'],
+          description:
+            'Required provider/model/variant route for execute_step or spawn_ephemeral. The dispatch is refused if the resulting session does not expose this exact route.',
         },
         maxTurns: {
           type: 'integer',
@@ -1701,6 +1769,34 @@ export function createStepLedgerTool(
         const now = Date.now()
         const nowIso = new Date(now).toISOString()
 
+        if (action === 'assess_workflow') {
+          if (!validScope(input.scope)) return jsonResult({ ok: false, error: 'invalid_scope' })
+          const choice = selectDelegationWorkflow(input.scope)
+          const mode = !choice.skipAthenaPlanning
+            ? 'deep'
+            : choice.reviewCycle.mode === 'cycle'
+              ? 'standard'
+              : 'direct'
+          const entry =
+            mode === 'direct' && typeof input.agent === 'string'
+              ? canonicalAgentName(input.agent.replace(/^@/, ''))
+              : 'zeus'
+          const lookup = (await getAgent?.({ agentID: entry })) as
+            | { data?: { mode?: string }; mode?: string }
+            | undefined
+          const role = lookup && 'data' in lookup ? lookup.data : lookup
+          if (role?.mode !== 'primary' && role?.mode !== 'all')
+            return jsonResult({ ok: false, error: 'entry_mode_denied', entry })
+          return jsonResult({
+            ok: true,
+            mode,
+            entry,
+            reason: choice.reason,
+            review: choice.reviewCycle.mode,
+            planApproval: !choice.skipAthenaPlanning,
+            advisory: true,
+          })
+        }
         if (action === 'status') {
           const mission = readMission(resolveSharedPantheonRoot(cwd))
           const store = readStepLedger(cwd)
@@ -1774,7 +1870,56 @@ export function createStepLedgerTool(
           return jsonResult(outcome)
         }
 
+        if (action === 'merge_ephemeral' && input.stepKeys !== undefined) {
+          if (
+            !Array.isArray(input.stepKeys) ||
+            input.stepKeys.length < 2 ||
+            input.stepKeys.length > 16 ||
+            new Set(input.stepKeys).size !== input.stepKeys.length ||
+            input.stepKey !== undefined ||
+            input.allowDirty ||
+            input.allowFailedCheck ||
+            input.allowUnreviewed ||
+            input.commit === false ||
+            input.cascade ||
+            (input.mode !== undefined && input.mode !== 'preview' && input.mode !== 'apply')
+          )
+            return jsonResult({ ok: false, error: 'invalid_batch_options' })
+          return jsonResult(
+            await mergeEphemeralBatch(
+              cwd,
+              input.stepKeys.map(assertSafeStepKey),
+              input.mode === 'apply' ? 'apply' : 'preview',
+              typeof input.confirmToken === 'string' ? input.confirmToken : undefined,
+              (context as { sessionID?: string } | undefined)?.sessionID,
+            ),
+          )
+        }
+
         const key = assertSafeStepKey(input.stepKey)
+
+        let requiredRoute: { providerID: string; id: string; variant?: string } | undefined
+        if (
+          (action === 'execute_step' || action === 'spawn_ephemeral') &&
+          input.model !== undefined
+        ) {
+          const route = input.model as Record<string, unknown>
+          if (
+            !route ||
+            typeof route !== 'object' ||
+            Array.isArray(route) ||
+            Object.keys(route).some((key) => !['providerID', 'id', 'variant'].includes(key)) ||
+            [
+              route.providerID,
+              route.id,
+              ...(route.variant === undefined ? [] : [route.variant]),
+            ].some((v) => typeof v !== 'string' || !v.trim())
+          )
+            return jsonResult({ ok: false, error: 'invalid_model_route' })
+          requiredRoute = input.model as { providerID: string; id: string; variant?: string }
+          const error = validateRequiredModelRoute(requiredRoute, hostModelCatalog)
+          if (error) return jsonResult({ ok: false, error, requestedRoute: requiredRoute })
+        }
 
         if (action === 'attach_ephemeral') {
           const inspected = await inspectExternalBranch(cwd, key, input.branch, input.baseHead)
@@ -2015,6 +2160,9 @@ export function createStepLedgerTool(
           let ok = false
           try {
             const runOut = await runAtomicStepSubSession({
+              ...(requiredRoute && hostModelCatalog
+                ? { model: requiredRoute, requiredModelRoute: true, hostModelCatalog }
+                : {}),
               sessionDomain,
               cwd,
               stepKey: key,
@@ -2135,6 +2283,9 @@ export function createStepLedgerTool(
               objective,
               ...(typeof input.baseAgent === 'string' && input.baseAgent.trim()
                 ? { baseAgent: input.baseAgent.trim() }
+                : {}),
+              ...(requiredRoute && hostModelCatalog
+                ? { model: requiredRoute, hostModelCatalog }
                 : {}),
               ...(typeof input.readOnly === 'boolean' ? { readOnly: input.readOnly } : {}),
               ...(Array.isArray(input.skills)
@@ -2607,33 +2758,7 @@ export function createStepLedgerTool(
         }
 
         if (action === 'complete_step') {
-          const outcome = updateStepLedger(cwd, (ledger) => {
-            const entry = ledger.steps[key]
-            if (!entry) return { kind: 'missing' as const }
-            // A cascade-blocked dependent must never become `done` while its
-            // prerequisite is rolled_back: dependencies gate completion too.
-            const unmet = (entry.dependsOn ?? []).filter(
-              (dep) => ledger.steps[dep]?.state !== 'done',
-            )
-            if (unmet.length > 0) {
-              return { kind: 'unmet' as const, unmet, step: entry }
-            }
-            const gate = canTransitionStepToDone(entry)
-            if (!gate.allowed) return { kind: 'refused' as const, reason: gate.reason, step: entry }
-            const readyBefore = new Set(
-              readyStepKeys(Object.values(ledger.steps) as DependencyNode[]),
-            )
-            // A repeat `complete_step` is not a new outcome: recording it again
-            // would inflate the strategy sample with a duplicate success.
-            const wasDone = entry.state === 'done'
-            entry.state = 'done'
-            entry.updatedAt = nowIso
-            delete entry.blockedBy
-            delete entry.cascadeReason
-            const readyAfter = readyStepKeys(Object.values(ledger.steps) as DependencyNode[])
-            const unlocked = readyAfter.filter((dep) => dep !== key && !readyBefore.has(dep))
-            return { kind: 'done' as const, step: entry, unlocked, wasDone }
-          })
+          const outcome = updateStepLedger(cwd, (ledger) => completeLedgerStep(ledger, key, nowIso))
           if (outcome.kind === 'missing') {
             return jsonResult({ ok: false, error: `Step "${key}" is not initialized` })
           }
@@ -2650,24 +2775,12 @@ export function createStepLedgerTool(
           }
 
           const latest = readStepLedger(cwd)
-          for (const dependent of outcome.unlocked) {
-            const dependentEntry = latest.steps[dependent]
-            if (!dependentEntry) continue
-            getSharedBus().emit('step:unlocked', {
-              stepKey: dependent,
-              unlockedBy: key,
-              dependsOn: [...(dependentEntry.dependsOn ?? [])],
-              timestamp: Date.now(),
-            })
-          }
-          const strategy: StrategyRecordResult = outcome.wasDone
-            ? { ok: true, recorded: false, reason: 'already_done' }
-            : recordStepStrategyOutcome(
-                resolveMemoryStoreCwd(context, fallbackDir),
-                latest,
-                outcome.step,
-                { success: true, now },
-              )
+          const strategy = notifyStepCompleted(
+            resolveMemoryStoreCwd(context, fallbackDir),
+            latest,
+            outcome,
+            now,
+          )
           return jsonResult({
             ok: true,
             status: 'done',
@@ -2689,4 +2802,53 @@ export function createStepLedgerTool(
       }
     },
   }
+}
+
+// Shared by manual completion and the verified batch transaction. Notifications
+// are published only after the entire ledger update succeeds.
+export function completeLedgerStep(ledger: StepLedgerStore, key: string, nowIso: string) {
+  const entry = ledger.steps[key]
+  if (!entry) return { kind: 'missing' as const }
+  // A cascade-blocked dependent must never become `done` while its
+  // prerequisite is rolled_back: dependencies gate completion too.
+  const unmet = (entry.dependsOn ?? []).filter((dep) => ledger.steps[dep]?.state !== 'done')
+  if (unmet.length > 0) {
+    return { kind: 'unmet' as const, unmet, step: entry }
+  }
+  const gate = canTransitionStepToDone(entry)
+  if (!gate.allowed) return { kind: 'refused' as const, reason: gate.reason, step: entry }
+  const readyBefore = new Set(readyStepKeys(Object.values(ledger.steps) as DependencyNode[]))
+  // A repeat `complete_step` is not a new outcome: recording it again
+  // would inflate the strategy sample with a duplicate success.
+  const wasDone = entry.state === 'done'
+  entry.state = 'done'
+  entry.updatedAt = nowIso
+  delete entry.blockedBy
+  delete entry.cascadeReason
+  const readyAfter = readyStepKeys(Object.values(ledger.steps) as DependencyNode[])
+  const unlocked = readyAfter.filter((dep) => dep !== key && !readyBefore.has(dep))
+  return { kind: 'done' as const, step: entry, unlocked, wasDone }
+}
+export function notifyStepCompleted(
+  cwd: string,
+  latest: StepLedgerStore,
+  outcome: Extract<ReturnType<typeof completeLedgerStep>, { kind: 'done' }>,
+  now: number,
+) {
+  const key = outcome.step.stepKey
+  for (const dependent of outcome.unlocked) {
+    const dependentEntry = latest.steps[dependent]
+    if (!dependentEntry) continue
+    getSharedBus().emit('step:unlocked', {
+      stepKey: dependent,
+      unlockedBy: key,
+      dependsOn: [...(dependentEntry.dependsOn ?? [])],
+      timestamp: Date.now(),
+    })
+  }
+  const strategy: StrategyRecordResult = outcome.wasDone
+    ? { ok: true, recorded: false, reason: 'already_done' }
+    : recordStepStrategyOutcome(cwd, latest, outcome.step, { success: true, now })
+
+  return strategy
 }

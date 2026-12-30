@@ -290,6 +290,7 @@ export async function maybeShowWhatsNew(
     }
 
     await openWhatsNew({
+      language: resolveLanguage(tuiPrefs().layout?.language),
       version,
       statePath,
       changelogText,

@@ -1117,11 +1117,15 @@ function renderChangelogSettingsTab(ui, locale, data) {
   return entries.map((entry, idx) => {
     const version = asText(safeGet(entry, 'version'), '?')
     const date = asText(safeGet(entry, 'date'), '')
-    const highlights = stringItems(safeGet(entry, 'highlights'), 30)
+    const pt = stringItems(safeGet(entry, 'highlightsPt'), 30)
+    const highlights =
+      tr(locale, 'en', 'pt') === 'pt' && pt.length
+        ? pt
+        : stringItems(safeGet(entry, 'highlights'), 30)
     return collapsibleNode(
       ui,
       `changelog-${version}-${idx}`,
-      `v${version}${date ? ` · ${date}` : ''}`,
+      `v${version.replace(/^v/i, '')}${date ? ` · ${date}` : ''}`,
       highlights.length > 0
         ? highlights.map((item, hIdx) =>
             ui.text(`• ${item}`, {

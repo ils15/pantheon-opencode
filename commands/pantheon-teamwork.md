@@ -27,8 +27,9 @@ A team costs more than one agent. If the objective has no parts that can run apa
 ### 4. Review and merge
 - Run `verify_ephemeral` on each branch. The agent that wrote the change does not approve it.
 - Land a branch with `merge_ephemeral`: `preview`, then `apply` with its token. It refuses a branch without an approval for its current commit. Use `allowUnreviewed` only when the user asks for it.
-- For reviewed sibling branches with the same baseline and disjoint files, start from a clean checkout. Preview and apply each one with `commit:false`, adding `allowDirty:true` once only earlier branches from the same wave are present. Use a fresh preview for each branch. Run the integration checks and make one commit for the wave, so `HEAD` stays at the shared baseline through all applies.
-- After integration, record mutation and verification for each step as needed, then use `complete_step`. Close the completed steps before opening follow-ups that reuse their files.
+- For 2–16 approved independent steps with the same base, prefer `merge_ephemeral` with `stepKeys`. Start at a clean repository root. Preview the group and inspect the listed checks. Apply with the same ordered keys and the single-use token. The batch runs checks in a disposable worktree and creates one commit. Confirm `metadataRecorded` and `completed` before opening follow-ups. Never repeat apply after a commit lands.
+- For individual integration of reviewed sibling branches with the same baseline and disjoint files, start from a clean checkout. Preview and apply each one with `commit:false`, adding `allowDirty:true` once only earlier branches from the same wave are present. Use a fresh preview for each branch. Run the integration checks and make one commit for the wave, so `HEAD` stays at the shared baseline through all applies.
+- After individual integration, record mutation and verification for each step as needed, then use `complete_step`. Close the completed steps before opening follow-ups that reuse their files.
 - For a disputed or irreversible decision, ask for two or three independent opinions through `/pantheon`, then let the user decide.
 
 ### 5. Finish

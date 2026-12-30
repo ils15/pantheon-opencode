@@ -92,6 +92,9 @@ function seedWorkspace({ corruptLedger = false } = {}) {
         steps: {
           'step-a': {
             stepKey: 'step-a',
+            sessionID: 'ses_route_fixture',
+            requestedRoute: { providerID: 'demo', id: 'asked' },
+            observedRoute: { providerID: 'demo', id: 'used', variant: 'low' },
             objective: LEAKY_OBJECTIVE,
             agent: 'brontes',
             state: 'pending',
@@ -300,21 +303,21 @@ test('D01 accepts 1, 4747 and 65535 and binds exactly the given port', async () 
     await bound.close()
   }
 
-  // Port 1 is accepted by the contract but the kernel refuses it to a non-root
-  // uid (EACCES); that is still a proof it attempted port 1 and did not
-  // substitute an ephemeral one.
+  // A container may allow unprivileged binds even on port 1. The host
+  // must either bind exactly that port or report the kernel permission error.
   const one = startCockpitServer({
     workspaceDir: tmpdir(),
     env: { PANTHEON_COCKPIT: '1', PANTHEON_COCKPIT_PORT: '1' },
   })
   assert.ok(one)
   try {
-    if (typeof process.getuid === 'function' && process.getuid() !== 0) {
-      await assert.rejects(one.ready, (error) => error.code === 'EACCES')
-    } else {
-      const info = await one.ready
-      assert.equal(info.port, 1)
-    }
+    const info = await one.ready
+    assert.equal(info.port, 1)
+    const address = one.server.address()
+    assert.equal(typeof address === 'object' && address !== null ? address.port : null, 1)
+  } catch (error) {
+    assert.equal(error.code, 'EACCES')
+    assert.equal(error.port, 1)
   } finally {
     await one.close()
   }
@@ -664,6 +667,13 @@ test('N1 default mode carries no free text: secret, absolute path and command li
   // `?full=1` is the explicit opt-in and keeps every field verbatim.
   const fullResponse = await httpRequest(port, { path: '/?full=1' })
   const full = JSON.parse(fullResponse.body)
+  assert.equal(lean.steps[0].sessionID, undefined)
+  assert.equal(lean.steps[0].requestedRoute, undefined)
+  const details = full.steps.find((step) => step.stepKey === 'step-a')
+  assert.equal(details.sessionID, 'ses_route_fixture')
+  assert.equal(details.requestedRoute.id, 'asked')
+  assert.equal(details.observedRoute.id, 'used')
+  assert.equal(details.resolvedRoute, undefined)
   assert.equal(full.steps.find((step) => step.stepKey === 'step-a').objective, LEAKY_OBJECTIVE)
   assert.equal(full.steps.find((step) => step.stepKey === 'step-a').cascadeReason, LEAKY_CASCADE)
   assert.equal(full.board.threads[0].goal, LEAKY_GOAL)

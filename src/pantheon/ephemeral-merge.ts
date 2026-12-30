@@ -57,12 +57,15 @@ import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { promisify } from 'node:util'
 import { appendBoardMessage } from './board-messages.ts'
 import { getSharedBus } from './bus.ts'
+import { createExecutionReceipt } from './execution-receipt.ts'
 import { type FileLeaseRecord, leaseClaimsPath, listActiveLeases } from './file-leases.ts'
 import { captureGitCheckpoint, isGitWorkspace, restoreGitCheckpoint } from './git-checkpoint.ts'
 import { type MergeCheckResult, planMergeCheck, runMergeCheck } from './merge-check.ts'
 import {
+  completeLedgerStep,
   describeLedgerError,
   type EphemeralStepMetadata,
+  notifyStepCompleted,
   readStepLedger,
   updateStepLedger,
 } from './step-ledger.ts'
@@ -357,7 +360,7 @@ function stagedPaths(entries: readonly StatusEntry[]): string[] {
 }
 
 async function changedFiles(root: string, from: string, to: string): Promise<ReadResult<string[]>> {
-  const res = await git(root, ['diff', '--name-only', '-z', from, to])
+  const res = await git(root, ['diff', '--no-renames', '--name-only', '-z', from, to])
   if (!res.ok)
     return {
       ok: false,
@@ -1122,6 +1125,7 @@ function refuse(
  */
 export async function mergeEphemeralStep(
   input: MergeEphemeralInput,
+  inspectOnly = false,
 ): Promise<MergeEphemeralResult> {
   const mode: MergeMode =
     input.mode === 'apply' || input.mode === 'discard' || input.mode === 'preview'
@@ -1399,7 +1403,7 @@ export async function mergeEphemeralStep(
   // ---- Preview minting happens BEFORE the preview attempt ------------------
   // The token is a content binding, not an approval: a preview that cannot run
   // must still leave the caller able to `discard` the branch.
-  if (mode === 'preview') {
+  if (mode === 'preview' && !inspectOnly) {
     tokenStore().set(storeKey, {
       token: computedToken,
       fingerprint: `${stepKey}|${branch}|${baseHead}|${branchSha}|${headNow}|${digest.value}`,
@@ -2232,5 +2236,289 @@ async function discardEphemeralBranch(input: DiscardInput): Promise<MergeEphemer
     noOp: false,
     metadataRecorded: recorded.recorded,
     ...(recorded.recorded && recorded.step ? { step: recorded.step } : {}),
+  }
+}
+
+// A batch never stages into the operator's index. Build the exact reviewed
+// tree beside the repository and fast-forward only after the checks pass.
+interface BatchMember {
+  stepKey: string
+  branch: string
+  sha: string
+  files: string[]
+  command: string
+  configured: boolean
+  revision: string
+}
+
+async function requireGit(root: string, args: string[]): Promise<string> {
+  const result = await git(root, args)
+  if (!result.ok) throw new Error(firstLine(result.stderr) || 'git operation failed')
+  return result.stdout.trim()
+}
+
+async function batchSnapshot(root: string, shared: string, keys: string[], sessionID?: string) {
+  const branch = await requireGit(root, ['symbolic-ref', 'HEAD'])
+  const base = await requireGit(root, ['rev-parse', 'HEAD'])
+  const ledger = readStepLedger(shared)
+  const members: BatchMember[] = []
+  const owners = new Map<string, string>()
+  for (const stepKey of keys) {
+    const step = ledger.steps[stepKey]
+    if (
+      step?.state !== 'in_progress' ||
+      step.worker ||
+      step.ephemeral?.mergedAt ||
+      step.ephemeral?.discardedAt ||
+      step.dependsOn?.some((k) => ledger.steps[k]?.state !== 'done')
+    )
+      throw new Error(`step_unavailable: ${stepKey}`)
+    const preview = await mergeEphemeralStep(
+      { cwd: root, stepKey, mode: 'preview', ...(sessionID ? { sessionID } : {}) },
+      true,
+    )
+    if (
+      !preview.readyToApply ||
+      !preview.treeUntouched ||
+      preview.head !== base ||
+      preview.baseHead !== base ||
+      !preview.branchSha ||
+      preview.branch !== EPH_BRANCH_PREFIX + stepKey ||
+      preview.warnings?.length ||
+      step.ephemeral?.reviewedSha !== preview.branchSha ||
+      step.ephemeral.verdict !== 'APPROVE'
+    ) {
+      throw new Error(
+        JSON.stringify({
+          stepKey,
+          reason: preview.error ?? preview.blockers,
+          conflicts: preview.leaseConflicts,
+          warnings: preview.warnings,
+        }),
+      )
+    }
+    if (!(await git(root, ['merge-base', '--is-ancestor', base, preview.branchSha])).ok)
+      throw new Error('base_mismatch')
+    const diff = await git(root, [
+      'diff',
+      '--no-renames',
+      '--name-only',
+      '-z',
+      base,
+      preview.branchSha,
+    ])
+    if (!diff.ok) throw new Error('diff_failed')
+    const files = splitNul(diff.stdout)
+    for (const file of files) {
+      if (owners.has(file))
+        throw new Error(JSON.stringify({ file, stepKey, owner: owners.get(file) }))
+      owners.set(file, stepKey)
+    }
+    const plan = planMergeCheck(ledger, stepKey, base)
+    const check =
+      plan.kind === 'run'
+        ? plan.commands.find((c) => !c.stepKeys || c.stepKeys.includes(stepKey))
+        : undefined
+    if (!check) throw new Error(`verification_required: ${stepKey}`)
+    members.push({
+      stepKey,
+      branch: preview.branch,
+      sha: preview.branchSha,
+      files,
+      command: check.command,
+      configured: !check.stepKeys,
+      revision: JSON.stringify(step),
+    })
+  }
+  return { branch, base, members }
+}
+
+export async function mergeEphemeralBatch(
+  cwd: string,
+  keys: string[],
+  mode: 'preview' | 'apply',
+  confirmToken?: string,
+  sessionID?: string,
+) {
+  const root = resolve(cwd)
+  const shared = resolveSharedPantheonRoot(root)
+  const storeKey = tokenStoreKey(root, '@batch')
+  const lockPath = join(shared, '.pantheon', MERGE_LOCK_NAME)
+  let lock: MergeLockHandle | undefined
+  let worktree: string | undefined
+  let landed: string | undefined
+  try {
+    mkdirSync(dirname(lockPath), { recursive: true })
+    lock = await acquireMergeLock(lockPath)
+    const record = tokenStore().get(storeKey)
+    if (mode === 'apply') {
+      if (
+        !record ||
+        record.token !== confirmToken ||
+        record.consumed ||
+        Date.now() >= record.expiresAt
+      )
+        return { ok: false, error: 'invalid_batch_token' }
+      record.consumed = true
+    }
+    if (await requireGit(root, ['rev-parse', '--show-prefix']))
+      throw new Error('batch_requires_repository_root')
+    const snapshot = await batchSnapshot(root, shared, keys, sessionID)
+    const { base, members, branch } = snapshot
+    const dir = resolvePantheonWorktreePath(root, `batch-${randomUUID()}`)
+    mkdirSync(dirname(dir), { recursive: true })
+    await requireGit(root, ['worktree', 'add', '--detach', dir, base])
+    worktree = dir
+    for (const member of members) {
+      await requireGit(dir, [
+        '--literal-pathspecs',
+        'restore',
+        `--source=${member.sha}`,
+        '--staged',
+        '--worktree',
+        '--',
+        ...member.files,
+      ])
+    }
+    const tree = await requireGit(dir, ['write-tree'])
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([snapshot, tree, sessionID]))
+      .digest('hex')
+    if (mode === 'preview') {
+      const token = `MERGE-${randomUUID().replaceAll('-', '').slice(0, 12)}`
+      const expiresAt = Date.now() + MERGE_TOKEN_TTL_MS
+      tokenStore().set(storeKey, {
+        token,
+        fingerprint,
+        stepKey: '@batch',
+        branch,
+        expiresAt,
+        consumed: false,
+      })
+      return {
+        ok: true,
+        mode,
+        base,
+        branch,
+        tree,
+        token,
+        tokenExpiresAt: new Date(expiresAt).toISOString(),
+        members: members.map(({ stepKey, sha, files, command }) => ({
+          stepKey,
+          sha,
+          files,
+          command,
+        })),
+      }
+    }
+    if (record?.fingerprint !== fingerprint) return { ok: false, error: 'batch_changed' }
+    const commands = [
+      ...new Map(
+        members.map((m) => [
+          m.command,
+          { command: m.command, ...(m.configured ? {} : { stepKeys: [m.stepKey] }) },
+        ]),
+      ).values(),
+    ]
+    const check = await runMergeCheck({ kind: 'run', commands }, dir)
+    if (check.status !== 'passed') return { ok: false, error: 'batch_check_failed', check }
+    if (
+      (await requireGit(dir, ['write-tree'])) !== tree ||
+      !(await git(dir, ['diff', '--quiet'])).ok
+    )
+      throw new Error('check_changed_tree')
+    await requireGit(dir, ['commit', '-m', `Integrate reviewed Pantheon steps ${keys.join(', ')}`])
+    const commitHash = await requireGit(dir, ['rev-parse', 'HEAD'])
+    if (
+      (await requireGit(dir, ['rev-parse', 'HEAD^{tree}'])) !== tree ||
+      (await requireGit(dir, ['rev-list', '--parents', '-n', '1', 'HEAD'])) !==
+        `${commitHash} ${base}`
+    )
+      throw new Error('commit_changed_tree')
+    const current = await batchSnapshot(root, shared, keys, sessionID)
+    if (JSON.stringify(current) !== JSON.stringify(snapshot)) throw new Error('batch_changed')
+    assertMergeLockOwned(lock)
+    await requireGit(root, ['merge', '--ff-only', '--no-overwrite-ignore', commitHash])
+    landed = commitHash
+    if (
+      (await requireGit(root, ['rev-parse', 'HEAD'])) !== commitHash ||
+      (await requireGit(root, ['symbolic-ref', 'HEAD'])) !== branch ||
+      !(await git(root, ['diff', '--quiet', commitHash, '--'])).ok
+    )
+      throw new Error('checkout_changed')
+    assertMergeLockOwned(lock)
+    const now = Date.now()
+    const mergedAt = new Date(now).toISOString()
+    const outcomes = updateStepLedger(shared, (ledger) => {
+      return members.map((member) => {
+        const step = ledger.steps[member.stepKey]
+        if (
+          !step ||
+          JSON.stringify(step) !== member.revision ||
+          step.dependsOn?.some((k) => ledger.steps[k]?.state !== 'done')
+        )
+          throw new Error('ledger_changed')
+        step.ephemeral = {
+          ...step.ephemeral,
+          mergedAt,
+          mergedSha: member.sha,
+          mergeTree: tree,
+          mergeCheck: 'passed',
+          integrationCommit: commitHash,
+        }
+        step.mutatedFiles = [...new Set([...step.mutatedFiles, ...member.files])]
+        step.lastMutationAt = now
+        step.verificationCommand = member.command
+        step.verificationAttempts = (step.verificationAttempts ?? 0) + 1
+        step.lastVerifiedAt = now
+        step.verificationEvidence = 'observed'
+        step.verifiedBy = 'merge_ephemeral'
+        step.verificationExitCode = 0
+        step.receiptId = createExecutionReceipt({
+          taskID: member.stepKey,
+          agent: step.agent,
+          files: member.files.map((path) => ({ path, content: tree })),
+          testSlice: {
+            command: member.command,
+            exitCode: 0,
+            durationMs: check.runs?.find((run) => run.command === member.command)?.durationMs ?? 0,
+          },
+        }).receiptId
+        const outcome = completeLedgerStep(ledger, member.stepKey, mergedAt)
+        if (outcome.kind !== 'done') throw new Error('completion_refused')
+        return { outcome, member }
+      })
+    })
+    const latest = readStepLedger(shared)
+    for (const { outcome, member } of outcomes) {
+      notifyStepCompleted(shared, latest, outcome, now)
+      getSharedBus().emit('step:merge', {
+        stepKey: member.stepKey,
+        branch: member.branch,
+        baseHead: base,
+        head: base,
+        mode: 'apply',
+        mergeTree: tree,
+        mergedAt,
+        committed: true,
+        commit: commitHash,
+        timestamp: now,
+      })
+    }
+    return { ok: true, mode, commitHash, tree, completed: keys, check, metadataRecorded: true }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e)
+    if (landed)
+      return {
+        ok: true,
+        commitHash: landed,
+        metadataRecorded: false,
+        metadataError: message,
+        hint: 'The commit landed. Do not apply again. Verify the integrated files and complete the steps manually.',
+      }
+    return { ok: false, error: e instanceof MergeLockError ? e.code : 'batch_refused', message }
+  } finally {
+    if (worktree) await git(root, ['worktree', 'remove', '--force', worktree])
+    if (lock) releaseMergeLock(lock)
   }
 }

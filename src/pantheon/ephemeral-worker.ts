@@ -27,6 +27,7 @@ import { resolveDelegationTarget } from './project-agent-resolver.ts'
 import { assistantTexts, readSessionTranscript } from './session-transcript.ts'
 import { findInstalledSkill, scanInstalledSkills } from './skill-search-tool.ts'
 import { updateStepLedger } from './step-ledger.ts'
+import type { SessionModelRef } from './step-runner.ts'
 import {
   DEFAULT_WALL_CLOCK_MS,
   runAtomicStepSubSession,
@@ -150,6 +151,9 @@ export interface SpawnEphemeralWorkerInput {
   readonly role: string
   readonly objective: string
   readonly baseAgent?: string
+  /** Explicit route for this worker; when present it is mandatory and verified before prompting. */
+  readonly hostModelCatalog?: readonly import('./host-model-catalog.ts').NormalizedHostModel[]
+  readonly model?: SessionModelRef
   readonly readOnly?: boolean
   /** Installed skill IDs (see `pantheon_skill_search`); resolved to absolute SKILL.md paths. */
   readonly skills?: readonly string[]
@@ -710,6 +714,8 @@ export async function spawnEphemeralWorker(
       stepKey: input.stepKey,
       objective: input.objective,
       agent: baseAgent,
+      ...(input.model ? { model: input.model, requiredModelRoute: true } : {}),
+      ...(input.hostModelCatalog ? { hostModelCatalog: input.hostModelCatalog } : {}),
       cleanupSession: true,
       ...(worktreeDir !== undefined ? { sessionDirectory: worktreeDir } : {}),
       extraContext: contextLines.join('\n'),

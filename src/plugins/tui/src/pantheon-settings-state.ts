@@ -13,6 +13,7 @@
  * never changes before save.
  */
 
+import { portugueseReleaseItems } from './release-highlights-pt.ts'
 import { I18N, t } from './settings-i18n.ts'
 import { cellWidth, GRAPHEMES } from './sidebar-width.ts'
 import {
@@ -862,7 +863,8 @@ export function buildChangelogTab(
   languagePref?: string | undefined,
 ): SettingsTab {
   const isPt = languagePref === 'pt-BR'
-
+  const localized = isPt ? portugueseReleaseItems(version) : []
+  if (localized.length) items = localized
   const rows: SettingsRow[] = []
   if (items.length > 0) {
     items.forEach((item, index) => {
@@ -888,7 +890,7 @@ export function buildChangelogTab(
 
   return {
     id: 'changelog',
-    title: isPt ? 'Changelog' : 'Changelog',
+    title: isPt ? 'Novidades' : 'Changelog',
     groups: [
       {
         title: isPt ? `Novidades na versão v${version}` : `What's New in v${version}`,

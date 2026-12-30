@@ -15,6 +15,8 @@
  *   - never throws on its own inputs; I/O failures inside the state module
  *     are fail-open there.
  */
+
+import { portugueseReleaseItems } from './release-highlights-pt.ts'
 import {
   EMPTY_HIGHLIGHTS,
   extractHighlights,
@@ -80,6 +82,7 @@ export interface WhatsNewOpenInput {
   /** Path of the seen-version state file (see whats-new-state.ts). */
   statePath: string
   /** Shipped CHANGELOG.md content, or null when unreadable. */
+  language?: string
   changelogText: string | null
   /** Host dialog opener; `onClose` fires on host dismissal (ESC / chrome). */
   show: WhatsNewShowFn
@@ -100,7 +103,11 @@ export async function openWhatsNew(input: WhatsNewOpenInput): Promise<boolean> {
   const highlights: WhatsNewHighlights = changelogText
     ? extractHighlights(changelogText, version)
     : { ...EMPTY_HIGHLIGHTS }
-  const lines = whatsNewLines(highlights)
+  const translated =
+    input.language === 'pt-BR' && highlights.found ? portugueseReleaseItems(version) : []
+  const lines = translated.length
+    ? translated.map((item) => `• ${item.title} — ${item.detail}`)
+    : whatsNewLines(highlights)
   if (lines.length === 0) return false
 
   const pages = paginateWhatsNewLines(lines)
