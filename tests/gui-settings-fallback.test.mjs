@@ -408,9 +408,21 @@ test('init.js forwards active directory from App.Route() or Workspace.Directory(
     const localReq = createRequire(import.meta.url)
     const initPath = localReq.resolve(join(guiDir, 'init.js'))
     delete localReq.cache[initPath]
-    localReq(initPath)(ctx)
+    const setup = localReq(initPath)
+    setup(ctx)
     await flush()
+    assert.ok(
+      rpcCalls.some((args) => args[1] === 'readSettings'),
+      'initial settings use the registered RPC',
+    )
+    assert.equal(
+      httpCalls.some((c) => c.url.includes('/settings')),
+      false,
+    )
 
+    services.Server = null
+    setup(ctx)
+    await flush()
     assert.ok(
       httpCalls.some((c) => c.url.includes('directory=%2Fworkspace%2Ffrom-route')),
       'HTTP calls must include ?directory= from App.Route()',

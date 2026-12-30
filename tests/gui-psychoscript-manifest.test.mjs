@@ -719,6 +719,13 @@ test('paper host loads init.js, registers mapped contributions and renders snaps
     )
     assert.ok(pill.rows.some((row) => row.id === 'open-artifacts'))
 
+    storeValues.get('prefs').Set({ tab: 'runs', locale: 'pt', full: false })
+    const localized = contributions.AddComposerPill[0].show({ sessionId: 'ses_demo' })
+    assert.equal(localized.label, 'Pantheon · 1 esperando por você')
+    assert.equal(localized.rows[0].label, 'Abrir o subagente que espera por você')
+    assert.equal(contributions.AddTitlebarItem[0].show().title, 'Abrir painel do Pantheon')
+    storeValues.get('prefs').Set({ tab: 'runs', locale: 'auto', full: false })
+
     const diagnostics = contributions.AddDialog.find((dialog) => dialog.id === 'diagnostics')
     const diagnosticsText = collectText(diagnostics.render(view, {})).join('\n')
     assert.match(diagnosticsText, /pantheon\.cockpit\.v1/)
