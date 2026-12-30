@@ -2718,10 +2718,6 @@ export const DISPATCH_MODEL_WIDTH = 7
 export const DISPATCH_COST_WIDTH = 5
 /** Column width of the duration (`12.7s` / `1m04s` / `820ms`). */
 export const DISPATCH_DURATION_WIDTH = 5
-/** Column width of the `×<count>` cell of an agent rollup row. */
-export const DISPATCH_COUNT_WIDTH = 3
-/** Column width of an agent rollup cost (`$0.0051` still fits). */
-export const DISPATCH_GROUP_COST_WIDTH = 7
 /** Hard column budget for one row — a Dispatch line never wraps:
  *  marker(2) + agent(12) + model(7) + cost(5) + duration(5) + 3 spaces = 34.
  *  The kind suffix (`·disc`, `·disc~`) is wider evidence than the model, so a
@@ -2744,21 +2740,6 @@ export function dispatchKindSuffix(
   if (kind === null || kind === undefined) return ''
   const text = `${DISPATCH_KIND_SEPARATOR}${kind}`
   return background === true ? `${text}${DISPATCH_BACKGROUND_MARKER}` : text
-}
-
-/** Header summary: `2 rodando · $3.49`. The live count is omitted when nothing
- *  runs, and the total spend is always printed (the header only renders while
- *  the tree has children, so `$0.00` is a real answer). Pure. */
-export function dispatchHeaderSummary(
-  running: number | null | undefined,
-  cost: number | null | undefined,
-): string | null {
-  const parts: string[] = []
-  const live = numberOrNull(running) ?? 0
-  if (live > 0) parts.push(`${Math.round(live)} rodando`)
-  const formatted = formatSpendUSD(numberOrNull(cost) ?? 0)
-  if (formatted !== null) parts.push(formatted)
-  return parts.length === 0 ? null : parts.join(SPEND_LINE_SEPARATOR)
 }
 
 /** Compact duration without an internal space: `820` → `820ms`, `12_400` →
@@ -2957,41 +2938,6 @@ export function collectChildAgentUsage(views: readonly DelegationView[]): ChildA
     .sort((a, b) => b.cost - a.cost || b.count - a.count || a.agent.localeCompare(b.agent))
 }
 
-/** One agent rollup row: `<agent 12> ×<count 3>·<kind> <custo 7>`. The kind is
- *  glued to the count (the row's only label) and omitted for a mixed group; the
- *  agent column shrinks (never below the minimum) before the cost, which is
- *  what the row is for. Pure. */
-export function childAgentRowText(row: ChildAgentUsage, max = DISPATCH_MAX_WIDTH): string {
-  const suffix = dispatchKindSuffix(row?.kind, row?.background)
-  const count = `\u00D7${String(Math.max(0, Math.round(numberOrNull(row?.count) ?? 0))).padStart(
-    DISPATCH_COUNT_WIDTH,
-  )}`
-  const cost = formatDispatchCost(row?.cost).padStart(DISPATCH_GROUP_COST_WIDTH)
-  const limit = Math.max(1, max)
-  const text = (agentWidth: number, withSuffix = true): string => {
-    const kind = withSuffix ? suffix : ''
-    return `${truncateLabel(agentKey(row?.agent), agentWidth).padEnd(agentWidth)} ${count}${kind} ${cost}`
-  }
-  const full = text(DISPATCH_AGENT_WIDTH)
-  if (full.length <= limit) return full
-  for (let width = DISPATCH_AGENT_WIDTH - 1; width >= DISPATCH_MIN_AGENT_WIDTH; width -= 1) {
-    const narrowed = text(width)
-    if (narrowed.length <= limit) return narrowed
-  }
-  // Same rule as a live row: the kind yields before the row overflows.
-  if (suffix !== '') return text(DISPATCH_MIN_AGENT_WIDTH, false)
-  return text(DISPATCH_MIN_AGENT_WIDTH)
-}
-
-/** The `… +K  $<soma>` line for agents beyond the rollup cap. Null when every
- *  agent fits. Pure. */
-export function hiddenChildAgentsText(hidden: number, hiddenCost: number): string | null {
-  const count = numberOrNull(hidden) ?? 0
-  if (count <= 0) return null
-  const cost = formatSpendUSD(numberOrNull(hiddenCost) ?? 0)
-  return cost === null ? `\u2026 +${Math.round(count)}` : `\u2026 +${Math.round(count)}  ${cost}`
-}
-
 /** Summary of the finished section: `✓ 70 · $3.40 · 9 agentes`. `· $<soma>` is
  *  omitted when nothing was spent and `· 1 agente` when a single agent owns
  *  every finished child; `✓ <total>` always prints. Null when nothing finished.
@@ -3012,15 +2958,6 @@ export function completedSummaryText(
   const groups = Math.round(numberOrNull(agents) ?? 0)
   if (groups > 1) parts.push(`${groups} agentes`)
   return parts.join(SPEND_LINE_SEPARATOR)
-}
-
-/** The `· <F> falhas` suffix of the finished summary, null when nothing failed.
- *  Pure. */
-export function failedSuffixText(failures: number | null | undefined): string | null {
-  const count = numberOrNull(failures) ?? 0
-  if (count <= 0) return null
-  const rounded = Math.round(count)
-  return `${rounded} ${rounded === 1 ? 'falha' : 'falhas'}`
 }
 
 /** One rendered live row: its text, attention tone and session id. */
@@ -4473,26 +4410,24 @@ export function createSidebarModel(
     }
   })
 
-  // Root + delegation sessions, deduped and bounded. `family()` returns ids
+  // Deduplicate the full family for cost accounting. `family()` returns ids
   // (not SessionInfo), so each child is resolved through `session.get`.
   const familySessionIDs = createMemo(() => {
     revision()
     const id = activeSessionID()
     if (id === '') return []
-    const ids = [id]
+    const ids = new Set([id])
     try {
       const result = context.data.session.family?.(id)
       if (Array.isArray(result)) {
         for (const childID of result) {
-          if (!isValidSessionID(childID) || ids.includes(childID)) continue
-          ids.push(childID)
-          if (ids.length >= MODEL_USAGE_SESSION_LIMIT) break
+          if (isValidSessionID(childID)) ids.add(childID)
         }
       }
     } catch {
       /* family API unavailable — the root session still contributes */
     }
-    return ids
+    return [...ids]
   })
 
   // One `message.list` call per family session feeds the real per-model
@@ -4508,7 +4443,8 @@ export function createSidebarModel(
     const collected: any[] = []
     let todo: TodoItem[] = []
     const activities = new Map<string, ChildActivity>()
-    for (const id of familySessionIDs()) {
+    // Bound transcript reads only. The spend totals still include every child.
+    for (const id of familySessionIDs().slice(0, MODEL_USAGE_SESSION_LIMIT)) {
       let list: any[] = []
       try {
         const result = context.data.session.message?.list?.(id)

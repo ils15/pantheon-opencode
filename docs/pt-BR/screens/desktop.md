@@ -2,8 +2,11 @@
 
 No OpenCode Desktop 2.6 ou mais novo, um botão **Pantheon** abre uma janela com o que o terminal mostra em três páginas, e os ajustes.
 
-> [!NOTE]
-> A janela do Desktop foi testada em um simulador, ainda não em uma sessão completa do aplicativo de verdade. Se algo não abrir, [avise](https://github.com/ils15/pantheon-opencode/issues) e use o terminal enquanto isso.
+Ao habilitar o plugin, confira as permissões de rede e de comunicação com o servidor. Abra uma conversa e clique no ícone do Pantheon na barra de título. Na aba **Subagentes**, selecione uma linha para abrir a conversa daquele agente. Pressione **Esc** para voltar à conversa principal.
+
+![A conversa de Luna aberta pela lista de subagentes](../../assets/screens/desktop-child.pt-BR.png)
+
+*OpenCode Desktop 2.6.7 no Linux, com sessões locais de teste. A escolha de idioma do Pantheon mantém o idioma do aplicativo.*
 
 ## As seis abas
 

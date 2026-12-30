@@ -2613,13 +2613,8 @@ test('sidebar view glyphs are single-width and have an ASCII fallback', async ()
 })
 
 test('Dispatch rows carry the child cost, and the spend totals ride inside Context', async () => {
-  const {
-    createSidebarModel,
-    childAgentRowText,
-    dispatchHeaderSummary,
-    contextSpendLine,
-    resetSpendUnit,
-  } = await loadV2()
+  const { createSidebarModel, formatSubagentSpendLine, contextSpendLine, resetSpendUnit } =
+    await loadV2()
   const now = Date.now()
   const { client } = createStatsClient((input) => ({
     range: { from: input.from, to: input.to },
@@ -2679,11 +2674,8 @@ test('Dispatch rows carry the child cost, and the spend totals ride inside Conte
     assert.equal(view.runningCount, 1)
     assert.equal(view.completedCount, 2)
     assert.equal(view.agentCount, 2, 'two agents own the two finished children')
-    assert.equal(
-      dispatchHeaderSummary(view.runningCount, view.totalCost),
-      '1 rodando · $0.45',
-      'the header adds the live and the finished spend',
-    )
+    assert.equal(view.totalCost.toFixed(2), '0.45', 'total includes live and finished spend')
+    assert.equal(formatSubagentSpendLine(model.subagentSpend()), 'Subagents: $0.45')
 
     const running = view.running[0]
     assert.equal(running.id, 'ses_a')
@@ -2693,22 +2685,12 @@ test('Dispatch rows carry the child cost, and the spend totals ride inside Conte
 
     assert.equal(view.summary, '✓ 2 · $0.41 · 2 agentes')
     assert.deepEqual(
-      view.agents.map((row) => [row.agent, row.count, hasMoney(childAgentRowText(row))]),
+      view.agents.map(({ agent, count, cost }) => [agent, count, cost]),
       [
-        ['demeter', 1, true],
-        ['talos', 1, true],
+        ['demeter', 1, 0.41],
+        ['talos', 1, 0],
       ],
-      'cost descending, and every agent row carries a monetary value',
-    )
-    assert.equal(
-      childAgentRowText(view.agents[0]),
-      `${'demeter'.padEnd(12)} \u00D7${'1'.padStart(3)} ${'$0.41'.padStart(7)}`,
-      'agent 12 · ×count 3 · cost 7',
-    )
-    assert.equal(
-      childAgentRowText(view.agents[1]),
-      `${'talos'.padEnd(12)} \u00D7${'1'.padStart(3)} ${'$0.00'.padStart(7)}`,
-      'a child with no recorded cost still prints $0.00, never a blank column',
+      'groups are ordered by spend and children without a reported cost still count',
     )
 
     // Spend is a Context line, never a block of its own.
@@ -2770,11 +2752,8 @@ test('Dispatch formatting: columns, truncation, caps and the money guarantee', a
     dispatchModelText,
     formatDispatchCost,
     runningChildRowText,
-    childAgentRowText,
-    hiddenChildAgentsText,
+    buildDispatchBlock,
     completedSummaryText,
-    failedSuffixText,
-    dispatchHeaderSummary,
     dispatchTotalCost,
     DISPATCH_AGENT_WIDTH,
     DISPATCH_MIN_AGENT_WIDTH,
@@ -2897,37 +2876,20 @@ test('Dispatch formatting: columns, truncation, caps and the money guarantee', a
     'the agent column stops at its minimum width',
   )
 
-  // Rollup rows: agent 12 · ×count 3 · cost 7, cost descending at the block.
-  const groupCell = (agent, count, cash) =>
-    `${agent.padEnd(DISPATCH_AGENT_WIDTH)} \u00D7${String(count).padStart(3)} ${cash.padStart(7)}`
-  assert.equal(
-    childAgentRowText({ agent: 'prometheus', count: 3, cost: 0.21 }),
-    groupCell('prometheus', 3, '$0.21'),
+  const rollup = buildDispatchBlock([
+    ...Array.from({ length: 100 }, (_, n) => ({ ...done, id: `ses_${n}`, cost: 0 })),
+    { ...done, id: 'ses_paid', agent: 'iris', cost: 0.0051 },
+  ])
+  assert.deepEqual(
+    rollup.agents.map(({ agent, count, cost }) => [agent, count, cost]),
+    [
+      ['iris', 1, 0.0051],
+      ['apollo', 100, 0],
+    ],
+    'sub-cent spend sorts above a three-digit group with zero spend',
   )
-  assert.equal(
-    childAgentRowText({ agent: 'iris', count: 1, cost: 0.0051 }),
-    groupCell('iris', 1, '$0.0051'),
-    'the wider sub-cent cost keeps its own column',
-  )
-  assert.equal(
-    childAgentRowText({ agent: 'talos', count: 100, cost: 0 }),
-    groupCell('talos', 100, '$0.00'),
-    'a three-digit count and a zero cost still align',
-  )
-  assert.ok(
-    childAgentRowText({ agent: 'a'.repeat(20), count: 2, cost: 0.01 }).length <= DISPATCH_MAX_WIDTH,
-  )
-  assert.equal(hasMoney(childAgentRowText({ agent: '?', count: 1, cost: 0 })), true)
-  assert.equal(
-    childAgentRowText({ agent: 'a'.repeat(20), count: 2, cost: 0.01 }, 22).includes('$0.01'),
-    true,
-    'the agent shrinks before the cost on a narrow budget',
-  )
-
-  assert.equal(hiddenChildAgentsText(0, 0), null, 'nothing hidden, no line')
-  assert.equal(hiddenChildAgentsText(6, 1.02), '\u2026 +6  $1.02')
-  assert.equal(hiddenChildAgentsText(6, 0), '\u2026 +6  $0.00', 'a zero sum still prints')
-  assert.equal(hiddenChildAgentsText(1, 0.0031), '\u2026 +1  $0.0031')
+  assert.equal(rollup.agentsHidden, 0)
+  assert.equal(rollup.agentsHiddenCost, 0)
 
   assert.equal(completedSummaryText(0, 0, 0), null, 'nothing finished, no summary')
   assert.equal(completedSummaryText(70, 3.4, 9), '\u2713 70 \u00B7 $3.40 \u00B7 9 agentes')
@@ -2942,15 +2904,19 @@ test('Dispatch formatting: columns, truncation, caps and the money guarantee', a
     'a sub-cent total keeps four decimals instead of collapsing to $0.00',
   )
 
-  assert.equal(failedSuffixText(0), null, 'no failure, no suffix')
-  assert.equal(failedSuffixText(1), '1 falha', 'one failure is singular')
-  assert.equal(failedSuffixText(3), '3 falhas')
-
-  assert.equal(dispatchHeaderSummary(2, 0.47), '2 rodando \u00B7 $0.47')
-  assert.equal(dispatchHeaderSummary(0, 0.47), '$0.47', 'no live job, cost only')
-  assert.equal(dispatchHeaderSummary(0, 0), '$0.00', 'a subtree that spent nothing says so')
-  assert.equal(dispatchHeaderSummary(1, null), '1 rodando \u00B7 $0.00')
-  assert.equal(dispatchHeaderSummary(Number.NaN, Number.NaN), '$0.00')
+  const failures = buildDispatchBlock([
+    ...['apollo', 'brontes', 'iris'].map((agent) => ({
+      ...done,
+      id: `ses_${agent}`,
+      agent,
+      state: 'failed',
+    })),
+    { ...done, id: 'ses_other', agent: 'talos', cost: 0.0031 },
+  ])
+  assert.equal(failures.failures, 3)
+  assert.equal(failures.runningCount, 0)
+  assert.equal(failures.agentsHidden, 1)
+  assert.equal(failures.agentsHiddenCost, 0.0031)
 
   assert.equal(dispatchTotalCost([running, done]), 0.08, 'live + finished')
   assert.equal(dispatchTotalCost([{ ...running, cost: undefined }]), 0, 'absent costs count zero')
@@ -2958,7 +2924,7 @@ test('Dispatch formatting: columns, truncation, caps and the money guarantee', a
 })
 
 test('Dispatch block: running first (newest first), finished grouped by agent, root excluded', async () => {
-  const { createSidebarModel, childAgentRowText, failedSuffixText } = await loadV2()
+  const { createSidebarModel } = await loadV2()
   const now = Date.now()
   const host = createSidebarHost({
     children: [
@@ -3042,7 +3008,6 @@ test('Dispatch block: running first (newest first), finished grouped by agent, r
     assert.equal(view.failures, 1)
     assert.equal(view.agentCount, 2, 'two agents own the three finished children')
     assert.equal(view.summary, '\u2713 3 \u00B7 $0.65 \u00B7 2 agentes')
-    assert.equal(failedSuffixText(view.failures), '1 falha')
     assert.deepEqual(
       view.agents.map((row) => [row.agent, row.count, Number(row.cost.toFixed(2))]),
       [
@@ -3051,7 +3016,6 @@ test('Dispatch block: running first (newest first), finished grouped by agent, r
       ],
       'finished children are aggregated per agent, never one row per session',
     )
-    for (const row of view.agents) assert.equal(hasMoney(childAgentRowText(row)), true)
     assert.equal(
       model.dispatch().totalCost.toFixed(2),
       '0.95',
@@ -3458,12 +3422,10 @@ test('subagent correlation: metadata.sessionID first, content fallback, streamin
 test('Dispatch rows carry the kind glued to the label, and a group only when it is uniform', async () => {
   const {
     runningChildRowText,
-    childAgentRowText,
     collectChildAgentUsage,
     dispatchKindSuffix,
     DISPATCH_AGENT_WIDTH,
     DISPATCH_MAX_WIDTH,
-    DISPATCH_MIN_AGENT_WIDTH,
   } = await loadV2()
 
   const running = {
@@ -3554,27 +3516,15 @@ test('Dispatch rows carry the kind glued to the label, and a group only when it 
     [{ agent: 'aphrodite', count: 2, kind: 'plan', background: false }],
     'a group where every session agrees keeps the kind',
   )
-  assert.equal(
-    childAgentRowText(uniform[0]),
-    `${'aphrodite'.padEnd(DISPATCH_AGENT_WIDTH)} \u00D7${'2'.padStart(3)}\u00B7plan ${'$0.08'.padStart(7)}`,
-    'agent 12 · ×count 3·kind · cost 7',
-  )
+  assert.equal(uniform[0].cost, 0.08)
 
   const mixed = collectChildAgentUsage([
     finished('iris', 'revw', false),
     finished('iris', 'eph', false),
   ])
   assert.equal(mixed[0].kind, null, 'a mixed group has no single purpose')
-  assert.equal(
-    childAgentRowText(mixed[0]).includes('\u00B7'),
-    false,
-    'the mixed group row omits the kind entirely',
-  )
-  assert.equal(
-    childAgentRowText(mixed[0]),
-    `${'iris'.padEnd(DISPATCH_AGENT_WIDTH)} \u00D7${'2'.padStart(3)} ${'$0.08'.padStart(7)}`,
-    'the pre-kind rollup row is unchanged',
-  )
+  assert.equal(mixed[0].count, 2)
+  assert.equal(mixed[0].cost, 0.08)
 
   const uncorrelated = collectChildAgentUsage([finished('brontes', null, false)])
   assert.equal(uncorrelated[0].kind, null, 'no classification, nothing to show')
@@ -3589,65 +3539,21 @@ test('Dispatch rows carry the kind glued to the label, and a group only when it 
     'a group that is entirely background keeps the marker',
   )
   assert.equal(
-    childAgentRowText(backgroundGroup[0]).includes('\u00B7disc~'),
-    true,
-    'the group marker is `·disc~`',
-  )
-  assert.equal(
     collectChildAgentUsage([finished('apollo', 'disc', true), finished('apollo', 'disc', false)])[0]
       .background,
     false,
     'a half-background group claims no marker',
   )
 
-  // The rollup row stays inside the budget for every kind/flag combination.
-  for (const kind of kinds) {
-    for (const background of [true, false]) {
-      for (const count of [1, 8, 100]) {
-        for (const cash of [0, 0.0031, 12.5]) {
-          for (const agent of ['iris', 'a'.repeat(24)]) {
-            const row = childAgentRowText({ agent, count, cost: cash, kind, background })
-            assert.ok(
-              row.length <= DISPATCH_MAX_WIDTH,
-              `rollup row fits 34 columns (${row.length}): ${JSON.stringify(row)}`,
-            )
-            assert.ok(row.includes('$') || row.includes('\u2014'))
-          }
-        }
-      }
-    }
-  }
-  // A narrow budget still shrinks the agent before the kind or the cost; only a
-  // budget too tight even for the minimum column makes the kind yield.
-  const narrow = childAgentRowText(
-    { agent: 'prometheus', count: 8, cost: 0.4, kind: 'plan', background: false },
-    24,
-  )
-  assert.ok(narrow.length <= 24, `a narrowed rollup fits 24 columns (got ${narrow.length})`)
-  assert.ok(narrow.includes('$0.40'), 'the cost survives every narrowing')
-  assert.equal(
-    narrow.includes('\u00B7plan'),
-    false,
-    'the kind yields instead of overflowing the budget',
-  )
-  assert.equal(
-    childAgentRowText(
-      { agent: 'prometheus', count: 8, cost: 0.4, kind: 'plan', background: false },
-      26,
-    ).includes('\u00B7plan'),
-    true,
-    'a budget one character wider keeps the kind',
-  )
-  assert.equal(
-    narrow.slice(0, DISPATCH_MIN_AGENT_WIDTH).includes('\u00B7'),
-    false,
-    'the kind never eats the agent column',
-  )
+  const narrow = runningChildRowText({ ...running, kind: 'plan' }, 13_400, 0, 24)
+  assert.ok(narrow.length <= 24)
+  assert.match(narrow, /\$0\.04/)
+  assert.ok(!narrow.includes('·plan'), 'the kind yields before the cost in a narrow live row')
   assert.equal(dispatchKindSuffix('plan'), '\u00B7plan')
 })
 
 test('Dispatch kind: the model correlates the parent transcript with its children', async () => {
-  const { createSidebarModel, childAgentRowText, DISPATCH_MAX_WIDTH } = await loadV2()
+  const { createSidebarModel, DISPATCH_MAX_WIDTH } = await loadV2()
   const now = Date.now()
   const host = createSidebarHost({
     children: [
@@ -3783,19 +3689,16 @@ test('Dispatch kind: the model correlates the parent transcript with its childre
     )
     assert.ok(live.text.length <= DISPATCH_MAX_WIDTH)
 
-    const rows = view.agents.map((row) => ({ ...row, text: childAgentRowText(row) }))
-    const byAgent = Object.fromEntries(rows.map((row) => [row.agent, row]))
+    const byAgent = Object.fromEntries(view.agents.map((row) => [row.agent, row]))
     assert.equal(
       byAgent.demeter.kind,
       'plan',
       'two [plan] children of one agent aggregate under a single kind',
     )
-    assert.match(byAgent.demeter.text, /\u00D7\s*2\u00B7plan\s+\$0\.30$/)
+    assert.equal(byAgent.demeter.count, 2)
+    assert.equal(byAgent.demeter.cost.toFixed(2), '0.30')
     assert.equal(byAgent.iris.kind, null, 'review + hotfix never collapse into one label')
-    assert.equal(byAgent.iris.text.includes('\u00B7'), false)
     assert.equal(byAgent.brontes.kind, null, 'a child without a correlatable call is unclassified')
-    assert.equal(byAgent.brontes.text.includes('\u00B7'), false)
-    for (const row of rows) assert.ok(row.text.length <= DISPATCH_MAX_WIDTH)
   } finally {
     dispose()
   }
@@ -3948,21 +3851,11 @@ test('sidebar block list drives the spacers, and absent blocks leave no gap', as
   }
 })
 
-/* ─── Eleventh iteration: one aggregated `◈ Dispatch` block ─────────────
- * The duplicated `◇ agentes` block and the `⌗ Skills` block are gone. Dispatch
- * now carries two sections of its own: one row per live child (newest first,
- * three plus `… +N rodando`) and one row per *agent* for the finished ones
- * (`✓ <total> · $<soma> · <M> agentes`, then up to three `×<n>  $<soma>` rows
- * plus `… +K  $soma`, and `· <F> falhas` when anything failed). Every row is a
- * single preformatted line, so no column can be squeezed out by the layout —
- * the regression that made the old `agentes` rows print a bare name. */
-
-test('sidebar model: Dispatch with 71 children never renders a row without money', async () => {
+test('sidebar model: Dispatch preserves live and hidden spend across 71 children', async () => {
   const {
     createSidebarModel,
-    childAgentRowText,
     runningChildRowText,
-    hiddenChildAgentsText,
+    formatSubagentSpendLine,
     completedSummaryText,
     DISPATCH_MAX_WIDTH,
     DISPATCH_MAX_LINES,
@@ -4006,8 +3899,15 @@ test('sidebar model: Dispatch with 71 children never renders a row without money
   const host = createSidebarHost({
     children,
     statuses,
-    family: ['ses_root', ...children.slice(1).map(([id]) => id)],
+    family: ['ses_root', ...children.slice(1).map(([id]) => id), 'ses_000'],
+    costs: children.map(([id, child]) => [id, child.cost ?? 0]),
   })
+  const transcripts = new Set()
+  const list = host.context.data.session.message.list
+  host.context.data.session.message.list = (id) => {
+    transcripts.add(id)
+    return list(id)
+  }
 
   let model
   const dispose = createRoot((disposeRoot) => {
@@ -4038,23 +3938,13 @@ test('sidebar model: Dispatch with 71 children never renders a row without money
     assert.equal(view.summary, '\u2713 70 \u00B7 $3.50 \u00B7 9 agentes')
     assert.equal(view.totalCost.toFixed(2), '3.59', 'live + finished, root excluded')
 
-    // THE regression this iteration guards: no rendered line of the block may
-    // lose its monetary value (the old per-session/multi-column row could).
-    const lines = [
-      ...view.running.map((row) => row.text),
-      view.summary,
-      ...view.agents.map((row) => childAgentRowText(row)),
-      hiddenChildAgentsText(view.agentsHidden, view.agentsHiddenCost),
-    ].filter((line) => typeof line === 'string' && line !== '')
-    assert.equal(lines.length, 6)
-    for (const line of lines) {
-      assert.match(line, /\$|\u2014/, `every rendered line carries money: ${JSON.stringify(line)}`)
-    }
-    for (const row of view.agents) {
-      assert.match(childAgentRowText(row), /\$\d/, 'an agent row always prints a cost')
-      assert.match(childAgentRowText(row), /\u00D7\s*\d/, 'and its session count')
-    }
-    for (const line of lines) {
+    const finishedCost = view.agents.reduce((sum, row) => sum + row.cost, view.agentsHiddenCost)
+    assert.equal(finishedCost.toFixed(2), '3.50', 'the cap never drops the hidden spend')
+    assert.equal(formatSubagentSpendLine(model.subagentSpend()), 'Subagents: $3.59')
+    assert.equal(model.cost().toFixed(2), '3.59', 'every session is counted exactly once')
+    assert.equal(transcripts.size, 8, 'the transcript budget is independent of accounting')
+    for (const line of [...view.running.map((row) => row.text), view.summary]) {
+      assert.ok(hasMoney(line))
       assert.ok(line.length <= DISPATCH_MAX_WIDTH, `line inside ${DISPATCH_MAX_WIDTH}: ${line}`)
     }
 
@@ -4135,7 +4025,7 @@ test('Dispatch: a failing family hides the block instead of inventing a child', 
 })
 
 test('Dispatch: a child with no agent lands in the ? bucket', async () => {
-  const { createSidebarModel, childAgentRowText } = await loadV2()
+  const { createSidebarModel } = await loadV2()
   const now = Date.now()
   const host = createSidebarHost({
     children: [
@@ -4166,7 +4056,7 @@ test('Dispatch: a child with no agent lands in the ? bucket', async () => {
       ['?'],
       'an agent-less child is bucketed as ?, never as undefined',
     )
-    assert.equal(childAgentRowText(view.agents[0]).includes('$0.10'), true)
+    assert.equal(view.agents[0].cost, 0.1)
   } finally {
     dispose()
   }
@@ -4928,19 +4818,13 @@ test('session switch drops the observed states, so the new session never toasts 
   }
 })
 
-test('Dispatch: native spinner per live row, header summary, frame freeze', async () => {
-  const { createSidebarModel, spinnerFrame, dispatchHeaderSummary, DISPATCH_MAX_WIDTH } =
-    await loadV2()
+test('Dispatch: native spinner per live row, total spend, frame freeze', async () => {
+  const { createSidebarModel, spinnerFrame, DISPATCH_MAX_WIDTH } = await loadV2()
 
   // The spinner is the host's Braille set: ten frames, one cell each.
   const frames = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((frame) => spinnerFrame(frame))
   assert.deepEqual(frames.slice(0, 10), ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'])
   assert.equal(frames[10], '⠋', 'the spinner wraps')
-
-  // The header omits the live count when nothing runs and always prints spend.
-  assert.equal(dispatchHeaderSummary(2, 0.47), '2 rodando · $0.47')
-  assert.equal(dispatchHeaderSummary(0, 0.47), '$0.47')
-  assert.equal(dispatchHeaderSummary(0, 0), '$0.00')
 
   // Model side: the frame advances while a child runs, freezes when it ends.
   const now = Date.now()
@@ -4981,7 +4865,8 @@ test('Dispatch: native spinner per live row, header summary, frame freeze', asyn
     await sleep(3 * 80 + 40)
     assert.ok(model.frame() > 0, 'the spinner ticks while a dispatch runs')
     const view = model.dispatch()
-    assert.equal(dispatchHeaderSummary(view.runningCount, view.totalCost), '1 rodando · $0.47')
+    assert.equal(view.runningCount, 1)
+    assert.equal(view.totalCost.toFixed(2), '0.47')
     assert.equal(view.running.length, 1, 'only the live child gets a row')
     assert.equal(view.running[0].text.slice(0, 2), `${spinnerFrame(model.frame())} `)
     assert.equal(view.running[0].text.length <= DISPATCH_MAX_WIDTH, true)

@@ -1089,8 +1089,14 @@ module.exports = plugin.defineWindow((ctx) => {
 
   schedule(refresh)
   schedule(loadArtifacts)
-  schedule(checkRpcRegistration)
-  schedule(loadServerSettings)
+  // readSettings selects HTTP until the RPC probe has settled.
+  schedule(async () => {
+    try {
+      await checkRpcRegistration()
+    } finally {
+      await loadServerSettings()
+    }
+  })
   poll()
 
   ctx.AddPanel({
@@ -1112,7 +1118,7 @@ module.exports = plugin.defineWindow((ctx) => {
     id: 'pantheon.cockpit',
     show: () => ({
       label: 'Pantheon',
-      title: 'Open Pantheon Cockpit',
+      title: cockpitView.tr(effectiveLocale(), 'Open Pantheon Cockpit', 'Abrir painel do Pantheon'),
       // Without an icon the host draws a download arrow, which reads as a pending update.
       icon: 'window-analytics',
       busy: snapshotState.status === 'loading',
@@ -1124,29 +1130,32 @@ module.exports = plugin.defineWindow((ctx) => {
     id: 'pantheon.status',
     order: 10,
     show: () => {
+      const locale = effectiveLocale()
+      const tr = (en, pt) => cockpitView.tr(locale, en, pt)
+      const amount = (count, singular, plural) => `${count} ${count === 1 ? singular : plural}`
       const snapshot = snapshotState.snapshot
       const waiting = workers().filter(isWaiting)
       const waitingRow = {
         id: 'open-waiting',
-        label: 'Open the subagent waiting for you',
+        label: tr('Open the subagent waiting for you', 'Abrir o subagente que espera por você'),
         detail: waiting[0]?.title || waiting[0]?.agent || '',
         run: () => openWaiting(),
       }
       if (waiting.length > 0) {
         return {
-          label: `Pantheon · ${waiting.length} waiting for you`,
+          label: `Pantheon · ${waiting.length} ${tr('waiting for you', 'esperando por você')}`,
           tone: 'warning',
           title: 'Pantheon Cockpit',
           rows: [
             waitingRow,
             {
               id: 'open-artifacts',
-              label: 'Open Pantheon documents',
+              label: tr('Open Pantheon documents', 'Abrir documentos do Pantheon'),
               run: () => openCockpit('artifacts'),
             },
             {
               id: 'open-cockpit',
-              label: 'Open Pantheon Cockpit',
+              label: tr('Open Pantheon Cockpit', 'Abrir painel do Pantheon'),
               run: () => openCockpit('runs'),
             },
           ],
@@ -1156,22 +1165,24 @@ module.exports = plugin.defineWindow((ctx) => {
         return {
           label:
             snapshotState.status === 'error'
-              ? 'Pantheon · offline'
+              ? tr('Pantheon · offline', 'Pantheon · desconectado')
               : snapshotState.status === 'loading'
-                ? 'Pantheon · loading'
-                : 'Pantheon · idle',
+                ? tr('Pantheon · loading', 'Pantheon · carregando')
+                : tr('Pantheon · idle', 'Pantheon · parado'),
           tone: snapshotState.status === 'error' ? 'danger' : undefined,
           title: 'Pantheon Cockpit',
           rows: [
             {
               id: 'open-cockpit',
-              label: 'Open Pantheon Cockpit',
-              detail: snapshotState.error ? 'endpoint unavailable' : 'headless cockpit',
+              label: tr('Open Pantheon Cockpit', 'Abrir painel do Pantheon'),
+              detail: snapshotState.error
+                ? tr('endpoint unavailable', 'conexão indisponível')
+                : tr('headless cockpit', 'painel remoto'),
               run: () => openCockpit(),
             },
             {
               id: 'refresh',
-              label: 'Refresh snapshot',
+              label: tr('Refresh snapshot', 'Atualizar dados'),
               detail: bridge.info().baseUrl,
               run: () => {
                 schedule(refresh)
@@ -1179,8 +1190,8 @@ module.exports = plugin.defineWindow((ctx) => {
             },
             {
               id: 'open-settings',
-              label: 'Open Pantheon Settings',
-              detail: 'preferences',
+              label: tr('Open Pantheon Settings', 'Abrir ajustes do Pantheon'),
+              detail: tr('preferences', 'preferências'),
               run: () => openSettings(),
             },
           ],
@@ -1192,15 +1203,20 @@ module.exports = plugin.defineWindow((ctx) => {
       const messages = Array.isArray(snapshot.board?.messages) ? snapshot.board.messages.length : 0
       const artifacts = artifactsState.items.length
       const running = counts.inProgress > 0
+      const stepsLabel = tr(
+        amount(counts.total, 'step', 'steps'),
+        amount(counts.total, 'etapa', 'etapas'),
+      )
+      const readyLabel = tr(`${ready} ready`, amount(ready, 'pronta', 'prontas'))
       const corrupt = snapshot.stepsCorrupt === true
       return {
         label: corrupt
-          ? 'Pantheon · step ledger unreadable'
+          ? tr('Pantheon · step ledger unreadable', 'Pantheon · erro ao ler etapas')
           : snapshotState.status === 'error'
-            ? 'Pantheon · outdated'
+            ? tr('Pantheon · outdated', 'Pantheon · desatualizado')
             : running
-              ? `Pantheon · ${counts.inProgress} active`
-              : `Pantheon · ${counts.total} steps · ${ready} ready`,
+              ? `Pantheon · ${tr(`${counts.inProgress} active`, amount(counts.inProgress, 'ativa', 'ativas'))}`
+              : `Pantheon · ${stepsLabel} · ${readyLabel}`,
         // Success only when every recorded step is done: no steps is not a success.
         tone: corrupt
           ? 'danger'
@@ -1215,26 +1231,29 @@ module.exports = plugin.defineWindow((ctx) => {
         rows: [
           {
             id: 'open-cockpit',
-            label: 'Open Pantheon Cockpit',
-            detail: `${counts.total} steps`,
+            label: tr('Open Pantheon Cockpit', 'Abrir painel do Pantheon'),
+            detail: stepsLabel,
             run: () => openCockpit('team'),
           },
           {
             id: 'open-board',
-            label: 'Open Pantheon messages',
+            label: tr('Open Pantheon messages', 'Abrir mensagens do Pantheon'),
             detail: `${messages} msgs`,
             run: () => openCockpit('board'),
           },
           {
             id: 'open-artifacts',
-            label: 'Open Pantheon documents',
-            detail: `${artifacts} files`,
+            label: tr('Open Pantheon documents', 'Abrir documentos do Pantheon'),
+            detail: tr(
+              amount(artifacts, 'file', 'files'),
+              amount(artifacts, 'arquivo', 'arquivos'),
+            ),
             run: () => openCockpit('artifacts'),
           },
           {
             id: 'open-settings',
-            label: 'Open Pantheon Settings',
-            detail: 'preferences',
+            label: tr('Open Pantheon Settings', 'Abrir ajustes do Pantheon'),
+            detail: tr('preferences', 'preferências'),
             run: () => openSettings(),
           },
         ],

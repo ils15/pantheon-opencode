@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Sidebar** — Include all reported child session costs even when the transcript limit is reached.
+- **Desktop** — Wait for the RPC probe before loading settings and follow the selected language in the composer menu.
 - **Updates** — Preserve supported npm registrations in terminal settings when cleaning up older installs.
 - **Terminal** — Keep home actions on one line and show complete commands at narrow widths.
 - **Worktrees** — Read and write Deepwork plans under the shared mission root unless isolation is enabled.

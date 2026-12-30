@@ -816,10 +816,6 @@ export declare const DISPATCH_MODEL_WIDTH = 7;
 export declare const DISPATCH_COST_WIDTH = 5;
 /** Column width of the duration (`12.7s` / `1m04s` / `820ms`). */
 export declare const DISPATCH_DURATION_WIDTH = 5;
-/** Column width of the `×<count>` cell of an agent rollup row. */
-export declare const DISPATCH_COUNT_WIDTH = 3;
-/** Column width of an agent rollup cost (`$0.0051` still fits). */
-export declare const DISPATCH_GROUP_COST_WIDTH = 7;
 /** Hard column budget for one row — a Dispatch line never wraps:
  *  marker(2) + agent(12) + model(7) + cost(5) + duration(5) + 3 spaces = 34.
  *  The kind suffix (`·disc`, `·disc~`) is wider evidence than the model, so a
@@ -830,10 +826,6 @@ export declare const DISPATCH_MAX_WIDTH = 34;
  *  and empty when the child could not be classified (the row then reads exactly
  *  as before). Pure. */
 export declare function dispatchKindSuffix(kind: DispatchKind | null | undefined, background?: boolean): string;
-/** Header summary: `2 rodando · $3.49`. The live count is omitted when nothing
- *  runs, and the total spend is always printed (the header only renders while
- *  the tree has children, so `$0.00` is a real answer). Pure. */
-export declare function dispatchHeaderSummary(running: number | null | undefined, cost: number | null | undefined): string | null;
 /** Compact duration without an internal space: `820` → `820ms`, `12_400` →
  *  `12.4s`, `64_000` → `1m04s`, `3_780_000` → `1h03m`, `172_800_000` → `2d`.
  *  An absent or negative value renders an em dash, never `NaN`s. Pure. */
@@ -879,22 +871,11 @@ export type ChildAgentUsage = {
  *  whole group agrees, so an aggregate row never claims a purpose it cannot
  *  prove. Ordered by cost, then count, then name. Pure. */
 export declare function collectChildAgentUsage(views: readonly DelegationView[]): ChildAgentUsage[];
-/** One agent rollup row: `<agent 12> ×<count 3>·<kind> <custo 7>`. The kind is
- *  glued to the count (the row's only label) and omitted for a mixed group; the
- *  agent column shrinks (never below the minimum) before the cost, which is
- *  what the row is for. Pure. */
-export declare function childAgentRowText(row: ChildAgentUsage, max?: number): string;
-/** The `… +K  $<soma>` line for agents beyond the rollup cap. Null when every
- *  agent fits. Pure. */
-export declare function hiddenChildAgentsText(hidden: number, hiddenCost: number): string | null;
 /** Summary of the finished section: `✓ 70 · $3.40 · 9 agentes`. `· $<soma>` is
  *  omitted when nothing was spent and `· 1 agente` when a single agent owns
  *  every finished child; `✓ <total>` always prints. Null when nothing finished.
  *  Pure. */
 export declare function completedSummaryText(completed: number | null | undefined, cost: number | null | undefined, agents: number | null | undefined): string | null;
-/** The `· <F> falhas` suffix of the finished summary, null when nothing failed.
- *  Pure. */
-export declare function failedSuffixText(failures: number | null | undefined): string | null;
 /** One rendered live row: its text, attention tone and session id. */
 export type DispatchRunningLine = {
   id: string;

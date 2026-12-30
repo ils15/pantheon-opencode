@@ -61,6 +61,8 @@ The number comes from the database OpenCode keeps on your computer. If the provi
 
 In the dashboard, the cost of the current conversation shows on the first page.
 
+The sidebar adds up the reported costs of child sessions, including agents outside the visible list. The model breakdown reads transcripts from up to eight sessions per refresh.
+
 ## See how much of your limit is left
 
 The sidebar and the first page of the dashboard show, for each provider you are signed in to, how much of its limit you used and when it starts again. Past 80% the number changes color. [Which providers it reads](../tui-quota-providers.md).

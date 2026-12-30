@@ -33,7 +33,7 @@ The walkthrough, with a sample project, is in [Your first task](docs/start/first
 - **A big job becomes a plan you approve.** `/pantheon-deepwork` splits it into steps, saves the progress and continues in another session.
 - **The reviewer cannot edit.** `@themis` reads the change and runs the tests, but OpenCode refuses any edit it tries.
 - **Parallel work without collisions.** Up to four agents at once, and never two owners for the same file.
-- **You see what is going on.** The dashboard shows each agent, its task, time and cost, in the terminal and in Desktop.
+- **You see what is going on.** The dashboard shows each agent, its task, time and cost, in the terminal and in [Desktop](docs/screens/desktop.md).
 
 In development, [Team Work](docs/guides/teamwork.md) can check approved branches together and integrate them in one commit.
 
