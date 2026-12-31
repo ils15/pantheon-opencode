@@ -37,7 +37,7 @@ For an `execute_step` or `spawn_ephemeral` call that must use a specific provide
 }
 ```
 
-This explicit call route takes precedence over the project agent override, the selected plugin preset, and the parent or restored session route. Pantheon creates or reuses the session, checks the model, agent, session ID, and parent binding reported by the host, and sends no prompt unless they match the request. If the catalog is unavailable or the host cannot report any required field, the step stops with an error. Calls without `model` keep normal OpenCode inheritance and project configuration behavior.
+This explicit call route takes precedence over the project agent override, the selected plugin preset, and the parent or restored session route. Pantheon creates or reuses the session, then checks the model, agent, session ID, parent binding, and canonical working directory reported by the host before sending a prompt. An omitted variant accepts the host's `default` variant. Explicit variants, including `default`, must pass the catalog check and match the host's reported variant exactly. If the catalog is unavailable or the host cannot report any required field, the step stops with an error. Calls without `model` keep normal OpenCode inheritance and project configuration behavior.
 
 ## Where a better model pays off
 

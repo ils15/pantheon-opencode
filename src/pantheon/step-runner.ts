@@ -8,7 +8,8 @@
  */
 
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { realpath } from 'node:fs/promises'
+import { isAbsolute, join } from 'node:path'
 import { locateBrowser } from './browser-discovery.ts'
 import { getSharedBus } from './bus.ts'
 import { appendWaterfallSpan } from './cockpit-events.ts'
@@ -839,6 +840,7 @@ export async function runAtomicStepSubSession(
             id?: unknown
             agent?: unknown
             parentID?: unknown
+            location?: { directory?: unknown }
             model?: { providerID?: unknown; id?: unknown; variant?: unknown }
           }
         | undefined
@@ -854,7 +856,9 @@ export async function runAtomicStepSubSession(
         !observedRoute ||
         observedRoute.providerID !== requestedRoute?.providerID ||
         observedRoute.id !== requestedRoute?.id ||
-        observedRoute.variant !== requestedRoute?.variant
+        (requestedRoute?.variant === undefined && observedRoute.variant === 'default'
+          ? undefined
+          : observedRoute.variant) !== requestedRoute?.variant
       ) {
         persistRouteState()
         throw new Error(
@@ -881,6 +885,34 @@ export async function runAtomicStepSubSession(
         persistRouteState()
         throw new Error(
           `required model route session identity mismatch before prompt (requested parent ${expectedParent ?? 'none'}; observed ${typeof observed?.parentID === 'string' ? observed.parentID : 'none/unknown'})`,
+        )
+      }
+      const expectedDirectory = input.sessionDirectory ?? cwd
+      let canonicalExpectedDirectory: string | undefined
+      let canonicalObservedDirectory: string | undefined
+      if (
+        typeof observed?.location?.directory === 'string' &&
+        isAbsolute(observed.location.directory)
+      ) {
+        try {
+          canonicalObservedDirectory = await realpath(observed.location.directory)
+        } catch {
+          /* Unknown or unavailable locations fail closed below. */
+        }
+      }
+      try {
+        canonicalExpectedDirectory = await realpath(expectedDirectory)
+      } catch {
+        /* An unresolvable requested directory cannot be verified. */
+      }
+      if (
+        canonicalExpectedDirectory === undefined ||
+        canonicalObservedDirectory === undefined ||
+        canonicalObservedDirectory !== canonicalExpectedDirectory
+      ) {
+        persistRouteState()
+        throw new Error(
+          `required model route session identity mismatch before prompt (directory mismatch; requested ${canonicalExpectedDirectory ?? 'unknown'}; observed ${canonicalObservedDirectory ?? 'unknown'})`,
         )
       }
       sessionIdentityVerified = true
