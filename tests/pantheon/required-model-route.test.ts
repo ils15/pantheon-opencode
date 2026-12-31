@@ -50,6 +50,47 @@ test('required route fails closed before create or prompt when the effective ses
   assert.equal(transportCalls, 0)
 })
 
+test('required route verifies a newly created session before prompting the requested agent', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const cwd = mkdtempSync(join(tmpdir(), 'route-success-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const model = { providerID: 'acme', id: 'coder', variant: 'high' }
+  let promptedAgent: string | undefined
+  let promptCount = 0
+  const result = await runAtomicStepSubSession({
+    sessionDomain: {
+      create: async () => ({ id: 'child' }),
+      get: async () => ({
+        id: 'child',
+        agent: 'brontes',
+        model,
+      }),
+      prompt: async (input) => {
+        promptCount++
+        promptedAgent = input.agents?.[0]?.name
+      },
+    },
+    cwd,
+    ledgerRoot: cwd,
+    stepKey: 'required-route-success',
+    objective: 'dispatch to the selected agent',
+    agent: 'brontes',
+    hostModelCatalog: [{ providerID: 'acme', id: 'coder', variants: ['high'] }],
+    requiredModelRoute: true,
+    model,
+    cleanupSession: false,
+  })
+
+  assert.equal(result.sessionID, 'child')
+  assert.equal(promptCount, 1)
+  assert.equal(promptedAgent, 'brontes')
+  assert.equal(result.requestedRoute?.id, 'coder')
+  assert.equal(result.resolvedRoute?.id, 'coder')
+  assert.equal(result.observedRoute?.variant, 'high')
+})
+
 test('execute_step honors its explicit route and refuses unavailable catalogs or stale reused sessions before prompt', async (t) => {
   const { mkdtempSync, rmSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')
@@ -66,7 +107,11 @@ test('execute_step honors its explicit route and refuses unavailable catalogs or
       creates++
       return { id: 'new' }
     },
-    get: async () => ({ model: { providerID: 'acme', id: 'old' } }),
+    get: async () => ({
+      id: 'restored',
+      agent: 'brontes',
+      model: { providerID: 'acme', id: 'old' },
+    }),
     prompt: async () => {
       prompts++
     },
@@ -90,4 +135,82 @@ test('execute_step honors its explicit route and refuses unavailable catalogs or
   const step = readStepLedger(cwd).steps.stale
   assert.deepEqual(step?.requestedRoute, model)
   assert.equal(step?.observedRoute?.id, 'old')
+})
+
+test('required route rejects reused sessions with the wrong agent or parent without binding or cleaning them up', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createStepLedgerTool, readStepLedger } = await import('../../src/pantheon/step-ledger.ts')
+  const cwd = mkdtempSync(join(tmpdir(), 'route-identity-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  let prompts = 0
+  let removes = 0
+  const sessions = {
+    get: async () => ({
+      id: 'restored',
+      agent: 'aphrodite',
+      parentID: 'other-parent',
+      model: { providerID: 'acme', id: 'child', variant: 'high' },
+    }),
+    prompt: async () => {
+      prompts++
+    },
+    remove: async () => {
+      removes++
+    },
+  }
+  const tool = createStepLedgerTool(cwd, sessions, undefined, [
+    { providerID: 'acme', id: 'child', variants: ['high'] },
+  ])
+  await tool.execute(
+    { action: 'init_step', stepKey: 'wrong-identity', agent: 'brontes', objective: 'test' },
+    { directory: cwd },
+  )
+  const result = await runAtomicStepSubSession({
+    sessionDomain: sessions,
+    cwd,
+    ledgerRoot: cwd,
+    stepKey: 'wrong-identity',
+    agent: 'brontes',
+    objective: 'test',
+    reuseSessionID: 'restored',
+    parentSessionID: 'expected-parent',
+    requiredModelRoute: true,
+    model: { providerID: 'acme', id: 'child', variant: 'high' },
+    hostModelCatalog: [{ providerID: 'acme', id: 'child', variants: ['high'] }],
+  })
+  assert.equal(result.ok, false)
+  assert.match(result.error ?? '', /identity mismatch.*agent brontes/)
+  assert.equal(result.sessionID, undefined)
+  assert.equal(result.requestedRoute?.id, 'child')
+  assert.equal(result.observedRoute?.id, 'child')
+  assert.equal(prompts, 0)
+  assert.equal(removes, 0)
+  assert.equal(readStepLedger(cwd).steps['wrong-identity']?.sessionID, undefined)
+  const parentMismatch = await runAtomicStepSubSession({
+    sessionDomain: {
+      ...sessions,
+      get: async () => ({
+        id: 'restored',
+        agent: 'brontes',
+        parentID: 'other-parent',
+        model: { providerID: 'acme', id: 'child', variant: 'high' },
+      }),
+    },
+    cwd,
+    ledgerRoot: cwd,
+    stepKey: 'wrong-parent',
+    agent: 'brontes',
+    objective: 'test',
+    reuseSessionID: 'restored',
+    parentSessionID: 'expected-parent',
+    requiredModelRoute: true,
+    model: { providerID: 'acme', id: 'child', variant: 'high' },
+    hostModelCatalog: [{ providerID: 'acme', id: 'child', variants: ['high'] }],
+  })
+  assert.match(parentMismatch.error ?? '', /requested parent expected-parent/)
+  assert.equal(parentMismatch.sessionID, undefined)
+  assert.equal(prompts, 0)
+  assert.equal(removes, 0)
 })
