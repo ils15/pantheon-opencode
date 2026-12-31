@@ -4,6 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
+  copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -189,12 +190,14 @@ function collectLockfileEvidence(inventory, entries, packageRoot) {
     })
 }
 
-function installProductionDependencies(root) {
-  // The root package-lock.json is source evidence only: npm-packlist omits it
-  // from the root of an npm package, so root ci must validate the source tree.
-  execFileSync('npm', CI_ARGS, { cwd: root, stdio: 'inherit' })
+function installProductionDependencies(sourceRoot, packageRoot) {
+  // npm omits the root lockfile from the tarball. Validate that lock against
+  // the extracted payload without replacing the source checkout's dependencies.
+  const installedLock = join(packageRoot, 'package-lock.json')
+  if (!existsSync(installedLock)) copyFileSync(join(sourceRoot, 'package-lock.json'), installedLock)
+  execFileSync('npm', CI_ARGS, { cwd: packageRoot, stdio: 'inherit' })
   execFileSync('npm', CI_ARGS, {
-    cwd: join(root, 'src', 'plugins', 'tui'),
+    cwd: join(packageRoot, 'src', 'plugins', 'tui'),
     stdio: 'inherit',
   })
 }
@@ -216,7 +219,7 @@ export function createPackageEvidence(root, { outputDir, targetSha } = {}) {
     const entries = validateArchiveEntries(tarball)
     const packageRoot = extractSafely(tarball, workDir)
     validatePayload(packageRoot, inventory)
-    installProductionDependencies(root)
+    installProductionDependencies(root, packageRoot)
     const digest = sha256(tarball)
     if (!/^[0-9a-f]{64}$/.test(digest)) fail('tarball SHA-256 is not lowercase 64-hex')
     const metadata = {
