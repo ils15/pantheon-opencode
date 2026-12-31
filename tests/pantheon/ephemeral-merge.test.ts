@@ -49,6 +49,7 @@ import {
   releaseFileLease,
 } from '../../src/pantheon/file-leases.ts'
 import { captureGitCheckpoint } from '../../src/pantheon/git-checkpoint.ts'
+import { createGuiRpcHandlers } from '../../src/pantheon/gui-rpc-bridge.ts'
 import {
   createStepLedgerTool,
   readStepLedger,
@@ -2629,9 +2630,9 @@ test('#706 recovers a landed batch after the applying process crashes', async (t
     const resumedHead = git(repo, ['rev-parse', 'HEAD'])
     assert.equal(resumedHead, initialHead)
 
-    const first = await resume()
-    assert.equal(first.batchRecovery?.state, 'completed', JSON.stringify(first))
-    assert.deepEqual(first.batchRecovery.completed.sort(), [...keys].sort())
+    const gui = createGuiRpcHandlers({ workspaceDir: repo })
+    const first = await gui.controlMission({ command: 'resume' })
+    assert.equal(first.ok, true, JSON.stringify(first))
     assert.equal(git(repo, ['rev-parse', 'HEAD']), initialHead, 'recovery does not rewrite Git')
     assert.equal(readStepLedger(repo).pendingBatch, undefined)
     for (const stepKey of keys) {

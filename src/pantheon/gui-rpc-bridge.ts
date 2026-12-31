@@ -86,6 +86,7 @@ import {
   isBoardMessageTag,
 } from './board-messages.ts'
 import { buildHeadlessSnapshot, COCKPIT_SCHEMA } from './cockpit-http.ts'
+import { recoverPendingEphemeralBatch } from './ephemeral-merge.ts'
 import {
   applyGuiSettingsPatch,
   type GuiSettingsSnapshot,
@@ -978,8 +979,15 @@ function createControlMissionHandler(deps: GuiRpcHandlerDependencies): GuiRpcHan
     const root = resolveSharedPantheonRoot(deps.workspaceDir)
     try {
       if (command.ok && command.value === 'pause') pauseMission(root, 'user')
-      else if (command.ok && command.value === 'resume') resumeMission(root, 'user')
-      else if (command.ok && command.value === 'stop') {
+      else if (command.ok && command.value === 'resume') {
+        // Resolve a durable batch checkpoint before allowing workers to start.
+        // Recovery is scoped to this GUI's workspace and owns all ledger writes.
+        const recovery = await recoverPendingEphemeralBatch(deps.workspaceDir)
+        if (recovery.state === 'manual_recovery') {
+          return errorEnvelope(409, 'pending_batch_manual_recovery')
+        }
+        resumeMission(root, 'user')
+      } else if (command.ok && command.value === 'stop') {
         requestMissionCancel(root, 'user', sessionID)
         // Mission control picks it up within a second; answer with the result.
         const deadline = Date.now() + STOP_WAIT_MS

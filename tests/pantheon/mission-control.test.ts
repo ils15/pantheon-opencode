@@ -268,6 +268,19 @@ test('the desktop window pauses, resumes and stops through the server', async (t
   assert.equal(buildHeadlessSnapshot(dir).mission.stopping, false)
 })
 
+test('the desktop resume button keeps the mission paused when batch recovery needs manual repair', async (t) => {
+  const dir = repo(t)
+  pauseMission(dir, 'user')
+  updateStepLedger(dir, (ledger) => {
+    ;(ledger as { pendingBatch?: unknown }).pendingBatch = { malformed: true }
+  })
+  const { controlMission } = createGuiRpcHandlers({ workspaceDir: dir })
+  const result = await controlMission({ command: 'resume' })
+  assert.equal(result.ok, false)
+  assert.equal(result.error, 'pending_batch_manual_recovery')
+  assert.equal(readMission(dir).paused?.by, 'user')
+})
+
 test('a board message carries the name the host gives, not the one the writer claims', async (t) => {
   const dir = repo(t)
   const board = createBoardTool(dir)

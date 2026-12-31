@@ -25833,8 +25833,13 @@ function createControlMissionHandler(deps) {
     const root = resolveSharedPantheonRoot(deps.workspaceDir);
     try {
       if (command.ok && command.value === "pause") pauseMission(root, "user");
-      else if (command.ok && command.value === "resume") resumeMission(root, "user");
-      else if (command.ok && command.value === "stop") {
+      else if (command.ok && command.value === "resume") {
+        const recovery = await recoverPendingEphemeralBatch(deps.workspaceDir);
+        if (recovery.state === "manual_recovery") {
+          return errorEnvelope(409, "pending_batch_manual_recovery");
+        }
+        resumeMission(root, "user");
+      } else if (command.ok && command.value === "stop") {
         requestMissionCancel(root, "user", sessionID);
         const deadline = Date.now() + STOP_WAIT_MS;
         while (readMission(root).cancel?.doneAt === void 0 && Date.now() < deadline) {

@@ -23,7 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **Delegation** — Keep Pantheon fallback and restoration from switching models while a required model route is active.
-- **Team Work** — Reconcile a reviewed batch on mission resume if the fast-forward landed before the ledger write.
+- **Team Work** — Reconcile a reviewed batch on mission resume if the fast-forward landed before the ledger write. The Desktop resume control uses the same ledger recovery.
 - **Delegation** — Check a strict model route’s session ID, agent, and parent binding before any prompt; reject unobservable or mismatched reused sessions without claiming or removing them.
 - **Delegation** — Verify the required session's canonical directory and accept OpenCode's `default` variant only when the request omits a variant.
 - **Sidebar** — Include all reported child session costs even when the transcript limit is reached.
