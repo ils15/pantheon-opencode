@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- **Delegation** — Check a strict model route’s session ID, agent, and parent binding before any prompt; reject unobservable or mismatched reused sessions without claiming or removing them.
 - **Sidebar** — Include all reported child session costs even when the transcript limit is reached.
 - **Desktop** — Wait for the RPC probe before loading settings and follow the selected language in the composer menu.
 - **Updates** — Preserve supported npm registrations in terminal settings when cleaning up older installs.

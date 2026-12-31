@@ -35,6 +35,22 @@ Os nomes acima são exemplos. `opencode models` lista os de verdade.
 
 São sugestões, não medições.
 
+## Exija uma rota exata para uma etapa delegada
+
+Em uma chamada `execute_step` ou `spawn_ephemeral` que precise usar um provedor e modelo específicos, informe `model` explicitamente:
+
+```json
+{
+  "action": "execute_step",
+  "stepKey": "implement-api",
+  "agent": "brontes",
+  "objective": "Implementar a alteração da API",
+  "model": { "providerID": "provider-a", "id": "large", "variant": "high" }
+}
+```
+
+Essa rota explícita tem prioridade sobre a configuração de modelo do agente, o preset selecionado e a rota da sessão pai ou restaurada. O Pantheon cria ou reutiliza a sessão e confere o modelo, o agente, o ID da sessão e o vínculo com a sessão pai informados pelo host antes de enviar qualquer prompt. Se o catálogo estiver indisponível ou o host não informar algum campo necessário, a etapa para com erro. Chamadas sem `model` mantêm a herança normal do OpenCode e a configuração do projeto.
+
 ## Veja quanto gastou
 
 ```text

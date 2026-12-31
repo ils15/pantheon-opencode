@@ -10983,6 +10983,8 @@ async function runAtomicStepSubSession(input) {
   const maxCostUsd = typeof input.maxCostUsd === "number" && Number.isFinite(input.maxCostUsd) && input.maxCostUsd >= 0 ? input.maxCostUsd : void 0;
   const startedAt = Date.now();
   let createdId = reuseId;
+  let sessionIdentityVerified = !input.requiredModelRoute;
+  let leaseAcquired = false;
   let turnsUsed = 0;
   let dispatchAttempted = false;
   let tokensPersisted = false;
@@ -11032,7 +11034,6 @@ async function runAtomicStepSubSession(input) {
       }
     }
     const activeSessionId = createdId;
-    persistRouteState(activeSessionId);
     if (input.requiredModelRoute) {
       const observed2 = await sessionDomain.get?.({ sessionID: activeSessionId });
       const raw = observed2?.model;
@@ -11043,13 +11044,34 @@ async function runAtomicStepSubSession(input) {
           ...typeof raw.variant === "string" ? { variant: raw.variant } : {}
         };
       }
-      persistRouteState(activeSessionId);
       if (!observedRoute || observedRoute.providerID !== requestedRoute?.providerID || observedRoute.id !== requestedRoute?.id || observedRoute.variant !== requestedRoute?.variant) {
+        persistRouteState();
         throw new Error(
           `required model route mismatch before prompt (requested ${requestedRoute?.providerID}/${requestedRoute?.id}${requestedRoute?.variant ? `:${requestedRoute.variant}` : ""}; observed ${observedRoute ? `${observedRoute.providerID}/${observedRoute.id}${observedRoute.variant ? `:${observedRoute.variant}` : ""}` : "unknown"})`
         );
       }
+      if (typeof observed2?.id !== "string" || observed2.id !== activeSessionId) {
+        persistRouteState();
+        throw new Error(
+          `required model route session identity mismatch before prompt (requested session ${activeSessionId}; observed ${typeof observed2?.id === "string" ? observed2.id : "unknown"})`
+        );
+      }
+      if (typeof observed2?.agent !== "string" || observed2.agent !== agent) {
+        persistRouteState();
+        throw new Error(
+          `required model route session identity mismatch before prompt (requested agent ${agent}; observed ${typeof observed2?.agent === "string" ? observed2.agent : "unknown"})`
+        );
+      }
+      const expectedParent = input.parentSessionID;
+      if (expectedParent === void 0 && observed2?.parentID !== void 0 || expectedParent !== void 0 && observed2?.parentID !== expectedParent) {
+        persistRouteState();
+        throw new Error(
+          `required model route session identity mismatch before prompt (requested parent ${expectedParent ?? "none"}; observed ${typeof observed2?.parentID === "string" ? observed2.parentID : "none/unknown"})`
+        );
+      }
+      sessionIdentityVerified = true;
     }
+    persistRouteState(activeSessionId);
     input.onSession?.(activeSessionId);
     if ((input.ownedFiles?.length ?? 0) > 0 || (input.forbiddenFiles?.length ?? 0) > 0) {
       acquireFileLease(activeSessionId, {
@@ -11058,6 +11080,7 @@ async function runAtomicStepSubSession(input) {
         forbiddenFiles: input.forbiddenFiles ?? [],
         rootDir: input.sessionDirectory ?? cwd
       });
+      leaseAcquired = true;
     }
     dispatchAttempted = true;
     telemetryDispatched = true;
@@ -11245,14 +11268,19 @@ async function runAtomicStepSubSession(input) {
       ok: false,
       stepKey,
       traceContext,
-      ...createdId !== void 0 ? { sessionID: createdId } : {},
+      ...createdId !== void 0 && sessionIdentityVerified ? { sessionID: createdId } : {},
       reusedSession,
+      ...requestedRoute ? {
+        requestedRoute,
+        ...resolvedRoute ? { resolvedRoute } : {},
+        ...observedRoute ? { observedRoute } : {}
+      } : {},
       ...turnsUsed > 0 ? { turnsUsed } : {},
       ...cancelled ? { haltedReason: "cancelled" } : {},
       error: cancelled ? CANCELLED_ERROR : err instanceof Error ? err.message : String(err)
     };
   } finally {
-    if (createdId) releaseFileLease(createdId);
+    if (createdId && leaseAcquired) releaseFileLease(createdId);
     if (!reusedSession && createdId && input.cleanupSession !== false && typeof sessionDomain.remove === "function") {
       try {
         await sessionDomain.remove({ sessionID: createdId });

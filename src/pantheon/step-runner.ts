@@ -772,6 +772,8 @@ export async function runAtomicStepSubSession(
 
   const startedAt = Date.now()
   let createdId: string | undefined = reuseId
+  let sessionIdentityVerified = !input.requiredModelRoute
+  let leaseAcquired = false
   let turnsUsed = 0
   // Set as the hop is counted, i.e. exactly when this run stops being a
   // validation attempt and becomes a real dispatch. `createdId` alone is not
@@ -823,18 +825,22 @@ export async function runAtomicStepSubSession(
           traceContext,
         }
       }
-      // `create` ignores `location` when `parentID` is set, so a child always
-      // starts in its parent's directory. Moving it is what isolates it.
+      // `create` ignores `location` when `parentID` is set, so a child starts
+      // in its parent's directory. Validate the effective identity after move.
       if (input.sessionDirectory && typeof sessionDomain.move === 'function') {
         await sessionDomain.move({ sessionID: createdId, directory: input.sessionDirectory })
       }
     }
 
     const activeSessionId = createdId as string
-    persistRouteState(activeSessionId)
     if (input.requiredModelRoute) {
       const observed = (await sessionDomain.get?.({ sessionID: activeSessionId })) as
-        | { model?: { providerID?: unknown; id?: unknown; variant?: unknown } }
+        | {
+            id?: unknown
+            agent?: unknown
+            parentID?: unknown
+            model?: { providerID?: unknown; id?: unknown; variant?: unknown }
+          }
         | undefined
       const raw = observed?.model
       if (raw && typeof raw.providerID === 'string' && typeof raw.id === 'string') {
@@ -844,18 +850,42 @@ export async function runAtomicStepSubSession(
           ...(typeof raw.variant === 'string' ? { variant: raw.variant } : {}),
         }
       }
-      persistRouteState(activeSessionId)
       if (
         !observedRoute ||
         observedRoute.providerID !== requestedRoute?.providerID ||
         observedRoute.id !== requestedRoute?.id ||
         observedRoute.variant !== requestedRoute?.variant
       ) {
+        persistRouteState()
         throw new Error(
           `required model route mismatch before prompt (requested ${requestedRoute?.providerID}/${requestedRoute?.id}${requestedRoute?.variant ? `:${requestedRoute.variant}` : ''}; observed ${observedRoute ? `${observedRoute.providerID}/${observedRoute.id}${observedRoute.variant ? `:${observedRoute.variant}` : ''}` : 'unknown'})`,
         )
       }
+      if (typeof observed?.id !== 'string' || observed.id !== activeSessionId) {
+        persistRouteState()
+        throw new Error(
+          `required model route session identity mismatch before prompt (requested session ${activeSessionId}; observed ${typeof observed?.id === 'string' ? observed.id : 'unknown'})`,
+        )
+      }
+      if (typeof observed?.agent !== 'string' || observed.agent !== agent) {
+        persistRouteState()
+        throw new Error(
+          `required model route session identity mismatch before prompt (requested agent ${agent}; observed ${typeof observed?.agent === 'string' ? observed.agent : 'unknown'})`,
+        )
+      }
+      const expectedParent = input.parentSessionID
+      if (
+        (expectedParent === undefined && observed?.parentID !== undefined) ||
+        (expectedParent !== undefined && observed?.parentID !== expectedParent)
+      ) {
+        persistRouteState()
+        throw new Error(
+          `required model route session identity mismatch before prompt (requested parent ${expectedParent ?? 'none'}; observed ${typeof observed?.parentID === 'string' ? observed.parentID : 'none/unknown'})`,
+        )
+      }
+      sessionIdentityVerified = true
     }
+    persistRouteState(activeSessionId)
     input.onSession?.(activeSessionId)
     // The declared files become a boundary before the worker reads its first
     // word; the edit and shell guards enforce it from here on.
@@ -866,6 +896,7 @@ export async function runAtomicStepSubSession(
         forbiddenFiles: input.forbiddenFiles ?? [],
         rootDir: input.sessionDirectory ?? cwd,
       })
+      leaseAcquired = true
     }
     // One hop per dispatch, the initial one included; extra turns in this same
     // sub-session are not new delegations.
@@ -1107,14 +1138,21 @@ export async function runAtomicStepSubSession(
       ok: false,
       stepKey,
       traceContext,
-      ...(createdId !== undefined ? { sessionID: createdId } : {}),
+      ...(createdId !== undefined && sessionIdentityVerified ? { sessionID: createdId } : {}),
       reusedSession,
+      ...(requestedRoute
+        ? {
+            requestedRoute,
+            ...(resolvedRoute ? { resolvedRoute } : {}),
+            ...(observedRoute ? { observedRoute } : {}),
+          }
+        : {}),
       ...(turnsUsed > 0 ? { turnsUsed } : {}),
       ...(cancelled ? { haltedReason: 'cancelled' as const } : {}),
       error: cancelled ? CANCELLED_ERROR : err instanceof Error ? err.message : String(err),
     }
   } finally {
-    if (createdId) releaseFileLease(createdId)
+    if (createdId && leaseAcquired) releaseFileLease(createdId)
     if (
       !reusedSession &&
       createdId &&
