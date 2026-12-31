@@ -213,6 +213,15 @@ test('rpcCall unwraps OpenCode v2.6.7 { output: { ok, status, json } } double en
           },
         }
       }
+      if (method === 'controlMission') {
+        return {
+          ok: true,
+          status: 200,
+          json: {
+            output: { ok: false, status: 409, error: 'pending_batch_manual_recovery' },
+          },
+        }
+      }
       if (method === 'applySettings') {
         if (input?.gates?.['bad-gate'] === false) {
           return {
@@ -304,6 +313,11 @@ test('rpcCall unwraps OpenCode v2.6.7 { output: { ok, status, json } } double en
   assert.equal(innerFail.status, 400)
   assert.equal(innerFail.code, 'rpc_failed')
   assert.match(innerFail.message, /HTTP 400: unknown_gate/)
+
+  const manualResume = await bridge.controlMission('resume')
+  assert.equal(manualResume.ok, false)
+  assert.equal(manualResume.code, 'pending_batch_manual_recovery')
+  assert.equal(manualResume.status, 409)
 
   // Inner 403 maps to forbidden.
   const forbidden = await bridge.postBoardMessage({ body: 'hi' })

@@ -891,7 +891,7 @@ function createBridge(services) {
               : 'request failed'
         return {
           ok: false,
-          code: status === 403 ? 'forbidden' : 'rpc_failed',
+          code: missionRecoveryCode(method, status, rawError),
           status,
           source: 'rpc',
           message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} failed (${reason}).`,
@@ -924,7 +924,7 @@ function createBridge(services) {
                 : 'request failed'
           return {
             ok: false,
-            code: innerStatus === 403 ? 'forbidden' : 'rpc_failed',
+            code: missionRecoveryCode(method, innerStatus, innerError),
             status: innerStatus,
             source: 'rpc',
             message: `Pantheon server RPC ${BRIDGE_RPC_ID}.${method} failed (${reason}).`,
@@ -1214,6 +1214,12 @@ function createBridge(services) {
     const gate = rpcGateError()
     if (gate) return gate
     return rpcCall('runAction', { action, input: payload })
+  }
+
+  function missionRecoveryCode(method, status, error) {
+    if (method === 'controlMission' && status === 409 && error === 'pending_batch_manual_recovery')
+      return 'pending_batch_manual_recovery'
+    return status === 403 ? 'forbidden' : 'rpc_failed'
   }
 
   async function controlMission(command, sessionID) {
