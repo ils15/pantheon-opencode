@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -80,6 +81,52 @@ it('two project stores isolate decisions and checkpoints; repeated event and che
       } finally {
         db.close()
       }
+    }
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+})
+
+it('fresh Node processes recover native memory and checkpoints in the matching project root', () => {
+  const base = mkdtempSync(join(tmpdir(), 'pantheon-memory-restart-'))
+  const alpha = join(base, 'alpha-ledger')
+  const beta = join(base, 'beta-forge')
+  const toolsModule = new URL('../../src/pantheon/native-memory-tools.ts', import.meta.url).href
+  const child = `
+    import assert from 'node:assert/strict'
+    import { createNativeMemoryAndPersistenceTools } from ${JSON.stringify(toolsModule)}
+    const [phase, alpha, beta] = process.argv.slice(1)
+    const toolsFor = (dir) => new Map(createNativeMemoryAndPersistenceTools(dir).map((tool) => [tool.name, tool]))
+    const call = async (tools, name, input, dir) => {
+      const tool = tools.get(name)
+      assert.ok(tool, name + ' must be registered')
+      return JSON.parse((await tool.execute(input, { directory: dir, sessionID: 'restart-fixture' })).output)
+    }
+    for (const [dir, value, checkpoint] of [[alpha, 'alpha decision', 'alpha checkpoint'], [beta, 'beta decision', 'beta checkpoint']]) {
+      const tools = toolsFor(dir)
+      if (phase === 'seed') {
+        assert.equal((await call(tools, 'memory_store', { namespace: 'project', key: 'decision', value, event_id: 'same-event' }, dir)).status, 'stored')
+        assert.equal((await call(tools, 'context_save', { namespace: 'project', session_id: 'resume', content: checkpoint }, dir)).status, 'saved')
+      } else {
+        const recalled = await call(tools, 'memory_recall', { namespace: 'project', key: 'decision' }, dir)
+        assert.equal(recalled.value, value)
+        assert.equal((await call(tools, 'memory_store', { namespace: 'project', key: 'decision', value: 'replayed value', event_id: 'same-event' }, dir)).status, 'replayed')
+        const saved = await call(tools, 'context_get', { namespace: 'project', session_id: 'resume' }, dir)
+        assert.equal(saved.content, checkpoint)
+      }
+    }
+  `
+  try {
+    for (const phase of ['seed', 'verify']) {
+      execFileSync(
+        process.execPath,
+        ['--import', 'tsx', '--input-type=module', '-e', child, phase, alpha, beta],
+        {
+          cwd: new URL('../../', import.meta.url),
+          stdio: 'pipe',
+          timeout: 10_000,
+        },
+      )
     }
   } finally {
     rmSync(base, { recursive: true, force: true })
