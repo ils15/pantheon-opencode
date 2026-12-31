@@ -55,6 +55,7 @@ import {
   inspectExternalBranch,
   mergeEphemeralBatch,
   mergeEphemeralStep,
+  recoverPendingEphemeralBatch,
 } from './ephemeral-merge.ts'
 import {
   deriveEphemeralRoleSlug,
@@ -264,6 +265,29 @@ export function summarizeStepOrchestration(
 export interface StepLedgerStore {
   version: 1
   steps: Record<string, StepLedgerEntry>
+  pendingBatch?: PendingBatchCheckpoint
+}
+
+/** Durable evidence needed to finish a batch after its fast-forward lands. */
+export interface PendingBatchCheckpoint {
+  workspaceRoot: string
+  destinationBranch: string
+  base: string
+  commit: string
+  tree: string
+  members: Array<{
+    stepKey: string
+    branch: string
+    sha: string
+    files: string[]
+    command: string
+    revision: string
+    durationMs: number
+  }>
+  observedCheck: {
+    status: 'passed'
+    commands: Array<{ command: string; exitCode: 0; durationMs: number }>
+  }
 }
 
 const OPEN_STEPS_SHOWN = 40
@@ -394,7 +418,11 @@ function readLedgerFileAtPath(
   for (const step of Object.values(steps)) {
     if (typeof step?.agent === 'string') step.agent = canonicalAgentName(step.agent)
   }
-  return { version: 1, steps }
+  return {
+    version: 1,
+    steps,
+    ...(candidate.pendingBatch ? { pendingBatch: candidate.pendingBatch } : {}),
+  }
 }
 
 export function readStepLedger(
@@ -1420,9 +1448,17 @@ async function runMissionAction(
     return { ok: true, paused, running: listActiveWorkers().length }
   }
   if (action === 'resume_mission') {
+    const batchRecovery = await recoverPendingEphemeralBatch(cwd)
+    if (batchRecovery.state === 'manual_recovery') {
+      return {
+        ok: false,
+        error: 'pending_batch_manual_recovery',
+        batchRecovery,
+      }
+    }
     const interrupted = recoverInterruptedSteps(root)
     resumeMission(root, 'zeus')
-    return { ok: true, interrupted, ready: launchableSteps(cwd) }
+    return { ok: true, batchRecovery, interrupted, ready: launchableSteps(cwd) }
   }
   if (action === 'cancel_mission') {
     return { ok: true, ...(await cancelMission(root, sessionDomain, 'zeus')) }

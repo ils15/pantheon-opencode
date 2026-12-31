@@ -2432,3 +2432,196 @@ test('#705/#706 batch integrates four reviewed branches once, and only after com
     offUnlocked()
   }
 })
+
+test('#706 recovers a landed batch after the applying process crashes', async (t) => {
+  const parent = mkdtempSync(join(tmpdir(), 'pantheon-batch-recovery-'))
+  const repo = initRepo(parent)
+  const priorCheck = process.env.PANTHEON_MERGE_CHECK
+  t.after(() => {
+    if (priorCheck === undefined) delete process.env.PANTHEON_MERGE_CHECK
+    else process.env.PANTHEON_MERGE_CHECK = priorCheck
+    rmSync(parent, { recursive: true, force: true })
+  })
+  const keys = ['one', 'two', 'three', 'four']
+  const tool = createStepLedgerTool(repo)
+  const call = async (action: string, extra: Record<string, unknown> = {}) =>
+    JSON.parse(String((await tool.execute({ action, ...extra }, { directory: repo })).output))
+  const base = git(repo, ['rev-parse', 'HEAD'])
+  for (const stepKey of keys) {
+    const branch = `pantheon/eph/${stepKey}`
+    assert.ok((await call('init_step', { stepKey, objective: stepKey, ownedFiles: [stepKey] })).ok)
+    git(repo, ['checkout', '-qb', branch])
+    writeFiles(repo, {
+      [stepKey]: stepKey,
+      ...(stepKey === 'four'
+        ? {
+            'wave.test.mjs': `import {readFileSync} from 'node:fs'; for(const k of ${JSON.stringify(keys)}) if(readFileSync(k,'utf8')!==k) throw Error(k)`,
+          }
+        : {}),
+    })
+    commitAll(repo, stepKey)
+    git(repo, ['checkout', '-q', 'main'])
+    assert.ok((await call('attach_ephemeral', { stepKey, branch })).ok)
+    approveBranch(repo, stepKey)
+  }
+  assert.ok(
+    (await call('init_step', { stepKey: 'next', objective: 'unlocked by batch', dependsOn: keys }))
+      .ok,
+  )
+  process.env.PANTHEON_MERGE_CHECK = 'node --test wave.test.mjs'
+  const hooks = join(parent, 'crash-hooks')
+  mkdirSync(hooks)
+  writeFileSync(
+    join(hooks, 'post-merge'),
+    '#!/bin/sh\nkill -9 "$PANTHEON_TEST_BATCH_CRASH_PID"\nexit 0\n',
+    {
+      mode: 0o755,
+    },
+  )
+  git(repo, ['config', 'core.hooksPath', hooks])
+  const stepLedgerUrl = new URL('../../src/pantheon/step-ledger.ts', import.meta.url).href
+  const childScript = `
+    const { createStepLedgerTool } = await import(${JSON.stringify(stepLedgerUrl)});
+    process.env.PANTHEON_MERGE_CHECK = 'node --test wave.test.mjs';
+    process.env.PANTHEON_TEST_BATCH_CRASH_PID = String(process.pid);
+    const tool = createStepLedgerTool(${JSON.stringify(repo)});
+    const call = async (action, extra = {}) => JSON.parse(String((await tool.execute({ action, ...extra }, { directory: ${JSON.stringify(repo)} })).output));
+    const preview = await call('merge_ephemeral', { stepKeys: ${JSON.stringify(keys)} });
+    if (!preview.token) { console.error(JSON.stringify(preview)); process.exit(31); }
+    await call('merge_ephemeral', { stepKeys: ${JSON.stringify(keys)}, mode: 'apply', confirmToken: preview.token });
+    process.exit(32);
+  `
+  const child = spawn(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '-e', childScript],
+    {
+      cwd: process.cwd(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: Object.fromEntries(
+        Object.entries(process.env).filter(([key]) => key !== 'PANTHEON_TEST_BATCH_CRASH_PID'),
+      ),
+    },
+  )
+  let childOutput = ''
+  child.stdout?.on('data', (chunk: Buffer) => (childOutput += chunk.toString()))
+  child.stderr?.on('data', (chunk: Buffer) => (childOutput += chunk.toString()))
+  let childTimedOut = false
+  const childTimeout = setTimeout(() => {
+    childTimedOut = true
+    child.kill('SIGKILL')
+  }, 20_000)
+  const exited = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+    (resolveExit) => {
+      child.once('exit', (code, signal) => resolveExit({ code, signal }))
+    },
+  )
+  clearTimeout(childTimeout)
+  assert.equal(
+    childTimedOut,
+    false,
+    'the dedicated applier process must reach the post-merge hook promptly',
+  )
+  assert.equal(exited.signal, 'SIGKILL', `${JSON.stringify(exited)} ${childOutput}`)
+  assert.notEqual(
+    git(repo, ['rev-parse', 'HEAD']),
+    base,
+    'post-merge hook killed the applier after fast-forward',
+  )
+  const ledgerAtCrash = readStepLedger(repo)
+  const pending = ledgerAtCrash.pendingBatch
+  assert.ok(pending, 'checkpoint was persisted before the fast-forward')
+  assert.equal(pending.base, base)
+  assert.equal(pending.commit, git(repo, ['rev-parse', 'HEAD']))
+  assert.equal(pending.destinationBranch, 'refs/heads/main')
+
+  const mergeEvents: StepMergeEventPayload[] = []
+  const unlockEvents: string[] = []
+  const offMerge = getSharedBus().on('step:merge', (event) => mergeEvents.push(event))
+  const offUnlock = getSharedBus().on('step:unlocked', (event) => unlockEvents.push(event.stepKey))
+  try {
+    const resumedTool = createStepLedgerTool(repo)
+    const resume = async () =>
+      JSON.parse(
+        String(
+          (await resumedTool.execute({ action: 'resume_mission' }, { directory: repo })).output,
+        ),
+      )
+    const initialHead = git(repo, ['rev-parse', 'HEAD'])
+    updateStepLedger(repo, (ledger) => {
+      ledger.pendingBatch = {
+        ...pending,
+        observedCheck: { status: 'passed', commands: [null as never] },
+      }
+    })
+    const malformedLedger = readStepLedger(repo)
+    const malformed = await resume()
+    assert.equal(malformed.error, 'pending_batch_manual_recovery')
+    assert.deepEqual(
+      readStepLedger(repo),
+      malformedLedger,
+      'malformed evidence is preserved for inspection',
+    )
+    updateStepLedger(repo, (ledger) => {
+      ledger.pendingBatch = pending
+    })
+    const ledgerBeforeDivergedResume = readStepLedger(repo)
+    git(repo, ['checkout', '--detach', 'HEAD'])
+    const detached = await resume()
+    assert.equal(detached.ok, false)
+    assert.equal(detached.batchRecovery?.state, 'manual_recovery')
+    assert.deepEqual(readStepLedger(repo), ledgerBeforeDivergedResume)
+    git(repo, ['checkout', '-q', 'main'])
+    git(repo, ['checkout', '-qb', 'recovery-diverged'])
+    const diverged = await resume()
+    assert.equal(diverged.ok, false)
+    assert.equal(diverged.error, 'pending_batch_manual_recovery')
+    assert.equal(diverged.batchRecovery?.state, 'manual_recovery')
+    assert.ok(readStepLedger(repo).pendingBatch, 'diverged recovery preserves its checkpoint')
+    assert.deepEqual(
+      readStepLedger(repo),
+      ledgerBeforeDivergedResume,
+      'manual recovery does not mutate step state',
+    )
+    git(repo, ['checkout', '-q', 'main'])
+
+    git(repo, ['reset', '--hard', base])
+    const notLanded = await resume()
+    assert.equal(notLanded.batchRecovery?.state, 'not_landed')
+    assert.equal(readStepLedger(repo).pendingBatch, undefined)
+    assert.equal(git(repo, ['rev-parse', 'HEAD']), base)
+    updateStepLedger(repo, (ledger) => {
+      ledger.pendingBatch = pending
+    })
+    git(repo, ['merge', '--ff-only', pending.commit])
+    const resumedHead = git(repo, ['rev-parse', 'HEAD'])
+    assert.equal(resumedHead, initialHead)
+
+    const first = await resume()
+    assert.equal(first.batchRecovery?.state, 'completed', JSON.stringify(first))
+    assert.deepEqual(first.batchRecovery.completed.sort(), [...keys].sort())
+    assert.equal(git(repo, ['rev-parse', 'HEAD']), initialHead, 'recovery does not rewrite Git')
+    assert.equal(readStepLedger(repo).pendingBatch, undefined)
+    for (const stepKey of keys) {
+      const step = readStepLedger(repo).steps[stepKey]
+      assert.equal(step.state, 'done')
+      assert.equal(step.ephemeral?.integrationCommit, initialHead)
+      assert.ok(step.receiptId)
+    }
+    assert.equal(mergeEvents.length, 4)
+    assert.deepEqual(mergeEvents.map((event) => event.stepKey).sort(), [...keys].sort())
+    assert.equal(unlockEvents.length, 1)
+    assert.deepEqual(unlockEvents, ['next'])
+    assert.equal((await call('status', { stepKey: 'next' })).ready, true)
+    const afterFirstResume = readStepLedger(repo)
+
+    const second = await resume()
+    assert.equal(second.batchRecovery?.state, 'none')
+    assert.equal(git(repo, ['rev-parse', 'HEAD']), initialHead)
+    assert.deepEqual(readStepLedger(repo), afterFirstResume)
+    assert.equal(mergeEvents.length, 4, 'second resume emits no duplicate merge events')
+    assert.equal(unlockEvents.length, 1, 'second resume emits no duplicate unlock events')
+  } finally {
+    offMerge()
+    offUnlock()
+  }
+})

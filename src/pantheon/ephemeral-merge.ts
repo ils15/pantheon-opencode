@@ -66,6 +66,7 @@ import {
   describeLedgerError,
   type EphemeralStepMetadata,
   notifyStepCompleted,
+  type PendingBatchCheckpoint,
   readStepLedger,
   updateStepLedger,
 } from './step-ledger.ts'
@@ -2345,6 +2346,245 @@ async function batchSnapshot(root: string, shared: string, keys: string[], sessi
   return { branch, base, members }
 }
 
+function samePendingBatch(
+  current: PendingBatchCheckpoint | undefined,
+  expected: PendingBatchCheckpoint,
+): boolean {
+  return Boolean(current && JSON.stringify(current) === JSON.stringify(expected))
+}
+
+function isPendingBatchCheckpoint(value: unknown): value is PendingBatchCheckpoint {
+  if (!value || typeof value !== 'object') return false
+  const candidate = value as Partial<PendingBatchCheckpoint>
+  return (
+    typeof candidate.workspaceRoot === 'string' &&
+    candidate.workspaceRoot.length > 0 &&
+    typeof candidate.destinationBranch === 'string' &&
+    candidate.destinationBranch.startsWith('refs/heads/') &&
+    typeof candidate.base === 'string' &&
+    /^[0-9a-f]{40,64}$/.test(candidate.base) &&
+    typeof candidate.commit === 'string' &&
+    /^[0-9a-f]{40,64}$/.test(candidate.commit) &&
+    typeof candidate.tree === 'string' &&
+    /^[0-9a-f]{40,64}$/.test(candidate.tree) &&
+    Array.isArray(candidate.members) &&
+    candidate.members.length > 0 &&
+    Array.from(candidate.members).every(
+      (member) =>
+        Boolean(member) &&
+        typeof member.stepKey === 'string' &&
+        member.stepKey.length > 0 &&
+        typeof member.branch === 'string' &&
+        typeof member.sha === 'string' &&
+        /^[0-9a-f]{40,64}$/.test(member.sha) &&
+        Array.isArray(member.files) &&
+        member.files.every((file) => typeof file === 'string') &&
+        typeof member.command === 'string' &&
+        typeof member.revision === 'string' &&
+        typeof member.durationMs === 'number' &&
+        Number.isFinite(member.durationMs),
+    ) &&
+    candidate.observedCheck?.status === 'passed' &&
+    Array.isArray(candidate.observedCheck.commands) &&
+    candidate.observedCheck.commands.length > 0 &&
+    Array.from(candidate.observedCheck.commands).every(
+      (run) =>
+        Boolean(run) &&
+        typeof run.command === 'string' &&
+        run.exitCode === 0 &&
+        typeof run.durationMs === 'number' &&
+        Number.isFinite(run.durationMs),
+    )
+  )
+}
+
+function completePendingBatch(shared: string, expected: PendingBatchCheckpoint) {
+  const now = Date.now()
+  const mergedAt = new Date(now).toISOString()
+  const outcomes = updateStepLedger(shared, (ledger) => {
+    if (!samePendingBatch(ledger.pendingBatch, expected)) throw new Error('pending_batch_changed')
+    const completed = expected.members.map((member) => {
+      const step = ledger.steps[member.stepKey]
+      if (
+        !step ||
+        JSON.stringify(step) !== member.revision ||
+        step.dependsOn?.some((key) => ledger.steps[key]?.state !== 'done')
+      )
+        throw new Error(`pending_batch_steps_changed: ${member.stepKey}`)
+      step.ephemeral = {
+        ...step.ephemeral,
+        mergedAt,
+        mergedSha: member.sha,
+        mergeTree: expected.tree,
+        mergeCheck: 'passed',
+        integrationCommit: expected.commit,
+      }
+      step.mutatedFiles = [...new Set([...step.mutatedFiles, ...member.files])]
+      step.lastMutationAt = now
+      step.verificationCommand = member.command
+      step.verificationAttempts = (step.verificationAttempts ?? 0) + 1
+      step.lastVerifiedAt = now
+      step.verificationEvidence = 'observed'
+      step.verifiedBy = 'merge_ephemeral'
+      step.verificationExitCode = 0
+      step.receiptId = createExecutionReceipt({
+        taskID: member.stepKey,
+        agent: step.agent,
+        files: member.files.map((path) => ({ path, content: expected.tree })),
+        testSlice: {
+          command: member.command,
+          exitCode: 0,
+          durationMs: member.durationMs,
+        },
+      }).receiptId
+      const outcome = completeLedgerStep(ledger, member.stepKey, mergedAt)
+      if (outcome.kind !== 'done') throw new Error('completion_refused')
+      return { outcome, member }
+    })
+    delete ledger.pendingBatch
+    return completed
+  })
+  const latest = readStepLedger(shared)
+  for (const { outcome, member } of outcomes) {
+    notifyStepCompleted(shared, latest, outcome, now)
+    getSharedBus().emit('step:merge', {
+      stepKey: member.stepKey,
+      branch: member.branch,
+      baseHead: expected.base,
+      head: expected.base,
+      mode: 'apply',
+      mergeTree: expected.tree,
+      mergedAt,
+      committed: true,
+      commit: expected.commit,
+      timestamp: now,
+    })
+  }
+  return outcomes.map(({ member }) => member.stepKey)
+}
+
+function clearManuallyCompletedBatch(shared: string, pending: PendingBatchCheckpoint): boolean {
+  const current = readStepLedger(shared)
+  if (!pending.members.every((member) => current.steps[member.stepKey]?.state === 'done'))
+    return false
+  updateStepLedger(shared, (ledger) => {
+    if (
+      samePendingBatch(ledger.pendingBatch, pending) &&
+      pending.members.every((member) => ledger.steps[member.stepKey]?.state === 'done')
+    )
+      delete ledger.pendingBatch
+  })
+  return !readStepLedger(shared).pendingBatch
+}
+
+/** Reconcile a durable batch checkpoint while holding the checkout merge lock. */
+export async function recoverPendingEphemeralBatch(cwd: string) {
+  let root = resolve(cwd)
+  try {
+    root = await requireGit(root, ['rev-parse', '--show-toplevel'])
+  } catch {
+    return { recovered: false, state: 'none' as const }
+  }
+  const shared = resolveSharedPantheonRoot(root)
+  const lockPath = join(shared, '.pantheon', MERGE_LOCK_NAME)
+  mkdirSync(dirname(lockPath), { recursive: true })
+  const lock = await acquireMergeLock(lockPath)
+  try {
+    const rawPending: unknown = readStepLedger(shared).pendingBatch
+    if (!rawPending) return { recovered: false, state: 'none' as const }
+    if (!isPendingBatchCheckpoint(rawPending)) {
+      return {
+        recovered: false,
+        state: 'manual_recovery' as const,
+        hint: 'The pending batch checkpoint is malformed; inspect the ledger and Git state before changing files.',
+      }
+    }
+    const pending = rawPending
+    const workspaceRoot = await requireGit(root, ['rev-parse', '--show-toplevel'])
+    const branchResult = await git(root, ['symbolic-ref', 'HEAD'])
+    const branch = branchResult.ok ? branchResult.stdout.trim() : '<detached HEAD>'
+    const head = await requireGit(root, ['rev-parse', 'HEAD'])
+    assertMergeLockOwned(lock)
+    if (
+      branchResult.ok &&
+      workspaceRoot === pending.workspaceRoot &&
+      branch === pending.destinationBranch &&
+      head === pending.base
+    ) {
+      updateStepLedger(shared, (ledger) => {
+        if (!samePendingBatch(ledger.pendingBatch, pending))
+          throw new Error('pending_batch_changed')
+        delete ledger.pendingBatch
+      })
+      return { recovered: false, state: 'not_landed' as const, hint: 'Run a fresh batch preview.' }
+    }
+    if (
+      workspaceRoot !== pending.workspaceRoot ||
+      !branchResult.ok ||
+      branch !== pending.destinationBranch ||
+      head !== pending.commit
+    ) {
+      if (clearManuallyCompletedBatch(shared, pending)) {
+        return { recovered: false, state: 'manually_completed' as const }
+      }
+      return {
+        recovered: false,
+        state: 'manual_recovery' as const,
+        hint:
+          workspaceRoot !== pending.workspaceRoot
+            ? `This checkout is ${workspaceRoot}; return to the recorded batch destination ${pending.workspaceRoot} and run resume_mission there. The pending integration commit is ${pending.commit}.`
+            : `Batch destination diverged (branch ${branch}, HEAD ${head}); inspect ${pending.commit} and the pending ledger checkpoint before changing files.`,
+      }
+    }
+    const parents = await requireGit(root, ['rev-list', '--parents', '-n', '1', pending.commit])
+    const tree = await requireGit(root, ['rev-parse', `${pending.commit}^{tree}`])
+    const status = await requireGit(root, [
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '--untracked-files=all',
+    ])
+    assertMergeLockOwned(lock)
+    if (
+      parents !== `${pending.commit} ${pending.base}` ||
+      tree !== pending.tree ||
+      status.length > 0 ||
+      pending.observedCheck.status !== 'passed' ||
+      pending.observedCheck.commands.some((command) => command.exitCode !== 0) ||
+      pending.members.some(
+        (member) => !pending.observedCheck.commands.some((run) => run.command === member.command),
+      )
+    ) {
+      return {
+        recovered: false,
+        state: 'manual_recovery' as const,
+        hint: `Batch commit ${pending.commit} does not match its recorded parent, tree, clean checkout, or passing combined check; inspect the pending checkpoint before changing files.`,
+      }
+    }
+    const ledger = readStepLedger(shared)
+    if (
+      pending.members.some(
+        (member) =>
+          !ledger.steps[member.stepKey] ||
+          JSON.stringify(ledger.steps[member.stepKey]) !== member.revision,
+      )
+    ) {
+      if (clearManuallyCompletedBatch(shared, pending)) {
+        return { recovered: false, state: 'manually_completed' as const }
+      }
+      return {
+        recovered: false,
+        state: 'manual_recovery' as const,
+        hint: 'One or more batch steps changed after the checkpoint; inspect the ledger before completing them.',
+      }
+    }
+    const completed = completePendingBatch(shared, pending)
+    return { recovered: true, state: 'completed' as const, completed, commit: pending.commit }
+  } finally {
+    releaseMergeLock(lock)
+  }
+}
+
 export async function mergeEphemeralBatch(
   cwd: string,
   keys: string[],
@@ -2362,6 +2602,14 @@ export async function mergeEphemeralBatch(
   try {
     mkdirSync(dirname(lockPath), { recursive: true })
     lock = await acquireMergeLock(lockPath)
+    const pendingBatch = readStepLedger(shared).pendingBatch
+    if (pendingBatch)
+      return {
+        ok: false,
+        error: 'pending_batch_recovery_required',
+        commit: pendingBatch.commit,
+        hint: 'Run resume_mission to reconcile the pending batch before previewing or applying another batch.',
+      }
     const record = tokenStore().get(storeKey)
     if (mode === 'apply') {
       if (
@@ -2444,6 +2692,14 @@ export async function mergeEphemeralBatch(
     ]
     const check = await runMergeCheck({ kind: 'run', commands }, dir)
     if (check.status !== 'passed') return { ok: false, error: 'batch_check_failed', check }
+    const observedRuns = commands.map(({ command }) => {
+      const run = check.runs?.find((candidate) => candidate.command === command)
+      return run && run.exitCode === 0
+        ? { command, exitCode: 0 as const, durationMs: run.durationMs }
+        : null
+    })
+    if (observedRuns.some((run) => run === null))
+      return { ok: false, error: 'batch_check_incomplete', check }
     if (
       (await requireGit(dir, ['write-tree'])) !== tree ||
       !(await git(dir, ['diff', '--quiet'])).ok
@@ -2457,6 +2713,26 @@ export async function mergeEphemeralBatch(
         `${commitHash} ${base}`
     )
       throw new Error('commit_changed_tree')
+    const checkpoint: PendingBatchCheckpoint = {
+      workspaceRoot: await requireGit(root, ['rev-parse', '--show-toplevel']),
+      destinationBranch: branch,
+      base,
+      commit: commitHash,
+      tree,
+      members: members.map((member) => ({
+        stepKey: member.stepKey,
+        branch: member.branch,
+        sha: member.sha,
+        files: member.files,
+        command: member.command,
+        revision: member.revision,
+        durationMs: check.runs?.find((run) => run.command === member.command)?.durationMs ?? 0,
+      })),
+      observedCheck: {
+        status: 'passed',
+        commands: observedRuns.filter((run): run is NonNullable<typeof run> => run !== null),
+      },
+    }
     const current = await batchSnapshot(root, shared, keys, sessionID)
     if (JSON.stringify(current) !== JSON.stringify(snapshot)) throw new Error('batch_changed')
     if (
@@ -2465,6 +2741,14 @@ export async function mergeEphemeralBatch(
     )
       throw new Error('batch_changed')
     assertMergeLockOwned(lock)
+    updateStepLedger(shared, (ledger) => {
+      if (ledger.pendingBatch) throw new Error('pending_batch_recovery_required')
+      for (const member of checkpoint.members) {
+        if (JSON.stringify(ledger.steps[member.stepKey]) !== member.revision)
+          throw new Error('batch_changed')
+      }
+      ledger.pendingBatch = checkpoint
+    })
     await requireGit(root, ['merge', '--ff-only', '--no-overwrite-ignore', commitHash])
     landed = commitHash
     if (
@@ -2474,65 +2758,8 @@ export async function mergeEphemeralBatch(
     )
       throw new Error('checkout_changed')
     assertMergeLockOwned(lock)
-    const now = Date.now()
-    const mergedAt = new Date(now).toISOString()
-    const outcomes = updateStepLedger(shared, (ledger) => {
-      return members.map((member) => {
-        const step = ledger.steps[member.stepKey]
-        if (
-          !step ||
-          JSON.stringify(step) !== member.revision ||
-          step.dependsOn?.some((k) => ledger.steps[k]?.state !== 'done')
-        )
-          throw new Error('ledger_changed')
-        step.ephemeral = {
-          ...step.ephemeral,
-          mergedAt,
-          mergedSha: member.sha,
-          mergeTree: tree,
-          mergeCheck: 'passed',
-          integrationCommit: commitHash,
-        }
-        step.mutatedFiles = [...new Set([...step.mutatedFiles, ...member.files])]
-        step.lastMutationAt = now
-        step.verificationCommand = member.command
-        step.verificationAttempts = (step.verificationAttempts ?? 0) + 1
-        step.lastVerifiedAt = now
-        step.verificationEvidence = 'observed'
-        step.verifiedBy = 'merge_ephemeral'
-        step.verificationExitCode = 0
-        step.receiptId = createExecutionReceipt({
-          taskID: member.stepKey,
-          agent: step.agent,
-          files: member.files.map((path) => ({ path, content: tree })),
-          testSlice: {
-            command: member.command,
-            exitCode: 0,
-            durationMs: check.runs?.find((run) => run.command === member.command)?.durationMs ?? 0,
-          },
-        }).receiptId
-        const outcome = completeLedgerStep(ledger, member.stepKey, mergedAt)
-        if (outcome.kind !== 'done') throw new Error('completion_refused')
-        return { outcome, member }
-      })
-    })
-    const latest = readStepLedger(shared)
-    for (const { outcome, member } of outcomes) {
-      notifyStepCompleted(shared, latest, outcome, now)
-      getSharedBus().emit('step:merge', {
-        stepKey: member.stepKey,
-        branch: member.branch,
-        baseHead: base,
-        head: base,
-        mode: 'apply',
-        mergeTree: tree,
-        mergedAt,
-        committed: true,
-        commit: commitHash,
-        timestamp: now,
-      })
-    }
-    return { ok: true, mode, commitHash, tree, completed: keys, check, metadataRecorded: true }
+    const completed = completePendingBatch(shared, checkpoint)
+    return { ok: true, mode, commitHash, tree, completed, check, metadataRecorded: true }
   } catch (e) {
     const message = e instanceof Error ? e.message : String(e)
     if (landed)
@@ -2541,7 +2768,7 @@ export async function mergeEphemeralBatch(
         commitHash: landed,
         metadataRecorded: false,
         metadataError: message,
-        hint: 'The commit landed. Do not apply again. Verify the integrated files and complete the steps manually.',
+        hint: 'The commit landed but its step metadata was not recorded. Run resume_mission to reconcile the durable batch checkpoint before completing anything manually.',
       }
     return { ok: false, error: e instanceof MergeLockError ? e.code : 'batch_refused', message }
   } finally {
