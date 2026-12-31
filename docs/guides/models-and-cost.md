@@ -97,6 +97,8 @@ If the provider goes down or your quota ends, Pantheon can go on with another mo
 
 `*` is for the agents without a list of their own. The change shows in the conversation, and after 30 minutes Pantheon goes back to the first model.
 
+Steps with an explicitly required model reserve their session from model verification through dispatch. Automatic fallback and restore wait until that step finishes, so its requested route stays in effect for the whole dispatch.
+
 ## Spend less
 
 - Ask `@zeus` and let it choose. It works alone unless another agent adds something.

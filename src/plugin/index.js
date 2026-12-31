@@ -10761,6 +10761,45 @@ async function interruptOrAbortSession(domain, sessionID) {
   };
 }
 
+// src/pantheon/required-route-reservation.ts
+var requiredRouteSessionReservations = /* @__PURE__ */ new Map();
+function reserveRequiredRouteSession(sessionID) {
+  requiredRouteSessionReservations.set(
+    sessionID,
+    (requiredRouteSessionReservations.get(sessionID) ?? 0) + 1
+  );
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const count = requiredRouteSessionReservations.get(sessionID) ?? 0;
+    if (count <= 1) requiredRouteSessionReservations.delete(sessionID);
+    else requiredRouteSessionReservations.set(sessionID, count - 1);
+  };
+}
+function isRequiredRouteSessionReserved(sessionID) {
+  return (requiredRouteSessionReservations.get(sessionID) ?? 0) > 0;
+}
+var switching = /* @__PURE__ */ new Map();
+async function waitForPendingModelSwitches(sessionID) {
+  const pending2 = switching.get(sessionID);
+  if (pending2?.size) await Promise.allSettled(pending2);
+}
+async function switchUnreservedModel(sessionID, switchModel) {
+  if (isRequiredRouteSessionReserved(sessionID)) return false;
+  const pending2 = switching.get(sessionID) ?? /* @__PURE__ */ new Set();
+  const operation = Promise.resolve().then(switchModel);
+  pending2.add(operation);
+  switching.set(sessionID, pending2);
+  try {
+    await operation;
+    return true;
+  } finally {
+    pending2.delete(operation);
+    if (pending2.size === 0) switching.delete(sessionID);
+  }
+}
+
 // src/pantheon/step-runner.ts
 var CANCELLED_ERROR = "The user cancelled this step. Do not start it again unless they ask.";
 var DEFAULT_WALL_CLOCK_MS = 3e5;
@@ -11139,6 +11178,7 @@ async function runAtomicStepSubSession(input) {
   let createdId = reuseId;
   let sessionIdentityVerified = !input.requiredModelRoute;
   let leaseAcquired = false;
+  let releaseRequiredRouteSession;
   let turnsUsed = 0;
   let dispatchAttempted = false;
   let tokensPersisted = false;
@@ -11171,7 +11211,7 @@ async function runAtomicStepSubSession(input) {
         title: `Step ${stepKey}: ${objective.slice(0, 60)}`,
         agent,
         ...input.parentSessionID ? { parentID: input.parentSessionID } : {},
-        ...inheritedModel ? { model: inheritedModel } : {}
+        ...resolvedRoute ? { model: resolvedRoute } : {}
       });
       createdId = typeof created?.id === "string" ? created.id : void 0;
       if (!createdId) {
@@ -11189,6 +11229,8 @@ async function runAtomicStepSubSession(input) {
     }
     const activeSessionId = createdId;
     if (input.requiredModelRoute) {
+      releaseRequiredRouteSession = reserveRequiredRouteSession(activeSessionId);
+      await waitForPendingModelSwitches(activeSessionId);
       const observed2 = await sessionDomain.get?.({ sessionID: activeSessionId });
       const raw = observed2?.model;
       if (raw && typeof raw.providerID === "string" && typeof raw.id === "string") {
@@ -11453,6 +11495,7 @@ async function runAtomicStepSubSession(input) {
       error: cancelled ? CANCELLED_ERROR : err instanceof Error ? err.message : String(err)
     };
   } finally {
+    releaseRequiredRouteSession?.();
     if (createdId && leaseAcquired) releaseFileLease(createdId);
     if (!reusedSession && createdId && input.cleanupSession !== false && typeof sessionDomain.remove === "function") {
       try {
@@ -29852,6 +29895,7 @@ function createModelFailover(options) {
   return {
     /** `retry` hook. Leaves the host's decision alone unless it switched the model. */
     async onRetry(event) {
+      if (isRequiredRouteSessionReserved(event.sessionID)) return;
       const reserves = reservesOf(event.agent);
       if (reserves.length === 0) return;
       const kind = failureKind(event.error);
@@ -29869,8 +29913,13 @@ function createModelFailover(options) {
       );
       const next = untried.find((model) => !isResting(keyOf(model)) && !isResting(model.providerID)) ?? untried[0];
       if (!next) return;
+      if (isRequiredRouteSessionReserved(event.sessionID)) return;
       try {
-        await options.switchModel({ sessionID: event.sessionID, model: next });
+        if (!await switchUnreservedModel(
+          event.sessionID,
+          () => options.switchModel({ sessionID: event.sessionID, model: next })
+        ))
+          return;
       } catch {
         descent.tried.add(keyOf(next));
         return;
@@ -29895,16 +29944,22 @@ function createModelFailover(options) {
     },
     /** After a turn that worked: go back to the first model once it has rested. */
     async onSuccess(sessionID) {
+      if (isRequiredRouteSessionReserved(sessionID)) return;
       const descent = descents.get(sessionID);
       if (!descent) return;
       descent.tried.clear();
       if (now() - descent.switchedAt < REST_MS) return;
       if (isResting(keyOf(descent.original)) || isResting(descent.original.providerID)) return;
-      descents.delete(sessionID);
       try {
         const current = await options.currentModel?.(sessionID);
+        if (isRequiredRouteSessionReserved(sessionID) || descents.get(sessionID) !== descent) return;
+        descents.delete(sessionID);
         if (!current || !same(current, descent.current)) return;
-        await options.switchModel({ sessionID, model: descent.original });
+        if (!await switchUnreservedModel(
+          sessionID,
+          () => options.switchModel({ sessionID, model: descent.original })
+        ))
+          return;
       } catch {
         return;
       }

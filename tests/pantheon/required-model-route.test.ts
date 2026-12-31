@@ -4,7 +4,8 @@ import {
   normalizeHostModelCatalog,
   validateRequiredModelRoute,
 } from '../../src/pantheon/host-model-catalog.ts'
-import { runAtomicStepSubSession } from '../../src/pantheon/step-runner.ts'
+import { isRequiredRouteSessionReserved } from '../../src/pantheon/required-route-reservation.ts'
+import { runAtomicStepSubSession, type SessionModelRef } from '../../src/pantheon/step-runner.ts'
 
 test('required route validates provider, model, and host variant without maintaining a second catalog', () => {
   const catalog = normalizeHostModelCatalog([
@@ -59,17 +60,27 @@ test('required route verifies a newly created session before prompting the reque
   const model = { providerID: 'acme', id: 'coder', variant: 'high' }
   let promptedAgent: string | undefined
   let promptCount = 0
+  let reservedAtObservation = false
+  let reservedAtDispatch = false
+  let modelAtCreate: SessionModelRef | undefined
   const result = await runAtomicStepSubSession({
     sessionDomain: {
-      create: async () => ({ id: 'child' }),
-      get: async () => ({
-        id: 'child',
-        agent: 'brontes',
-        location: { directory: cwd },
-        model,
-      }),
+      create: async (input) => {
+        modelAtCreate = input.model
+        return { id: 'child' }
+      },
+      get: async () => {
+        reservedAtObservation = isRequiredRouteSessionReserved('child')
+        return {
+          id: 'child',
+          agent: 'brontes',
+          location: { directory: cwd },
+          model,
+        }
+      },
       prompt: async (input) => {
         promptCount++
+        reservedAtDispatch = isRequiredRouteSessionReserved('child')
         promptedAgent = input.agents?.[0]?.name
       },
     },
@@ -87,6 +98,10 @@ test('required route verifies a newly created session before prompting the reque
   assert.equal(result.sessionID, 'child')
   assert.equal(promptCount, 1)
   assert.equal(promptedAgent, 'brontes')
+  assert.equal(reservedAtObservation, true)
+  assert.equal(reservedAtDispatch, true)
+  assert.equal(isRequiredRouteSessionReserved('child'), false)
+  assert.deepEqual(modelAtCreate, model)
   assert.equal(result.requestedRoute?.id, 'coder')
   assert.equal(result.resolvedRoute?.id, 'coder')
   assert.equal(result.observedRoute?.variant, 'high')
