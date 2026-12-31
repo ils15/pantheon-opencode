@@ -66,7 +66,7 @@ In 2.13, reading four files in full takes 46% fewer input tokens than in 2.12: f
 | Understand how it works | [The path of a request](docs/concepts/request-path.md) |
 | Run a job in phases | [A project in phases](docs/guides/big-project.md) |
 | Learn the screens, commands and keys | [Terminal](docs/screens/terminal.md) and [Commands and keys](docs/reference/commands.md) |
-| Choose models and limit what you spend | [Models and cost](docs/guides/models-and-cost.md) · [Local review test](docs/gains/measured.md#a-local-check-of-the-bakery-account-policy) |
+| Choose models, require an exact delegation route, and limit what you spend | [Models and cost](docs/guides/models-and-cost.md) · [Local review test](docs/gains/measured.md#a-local-check-of-the-bakery-account-policy) |
 | Use Hermes Agent, Claude Code or Codex | [Delegate and check the response](docs/guides/other-agents.md) |
 | Solve a problem | [Common problems](docs/help/problems.md) |
 | Copy ready-made requests | [A small change](docs/guides/small-change.md) and the other [guides](docs/README.md) |
