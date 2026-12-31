@@ -19557,6 +19557,16 @@ function jsonResult3(payload) {
 }
 function evaluateLaunchGate(entry, store) {
   if (!entry) return { ok: true };
+  const pendingMembers = store.pendingBatch?.members;
+  if (Array.isArray(pendingMembers) && pendingMembers.some(
+    (member) => member && typeof member.stepKey === "string" && member.stepKey === entry.stepKey
+  )) {
+    return {
+      ok: false,
+      error: "pending_batch_recovery_required",
+      hint: "Run resume_mission to recover the pending batch before launching this step."
+    };
+  }
   if (entry.state === "done") {
     return {
       ok: false,
