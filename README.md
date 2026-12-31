@@ -35,7 +35,7 @@ The walkthrough, with a sample project, is in [Your first task](docs/start/first
 - **Parallel work without collisions.** Up to four agents at once, and never two owners for the same file.
 - **You see what is going on.** The dashboard shows each agent, its task, time and cost, in the terminal and in [Desktop](docs/screens/desktop.md).
 
-In development, [Team Work](docs/guides/teamwork.md) can check approved branches together and integrate them in one commit.
+In development, [Team Work](docs/guides/teamwork.md) can check approved branches together and integrate them in one commit. The ledger can finish recording the batch if the process stops after the commit lands.
 
 Already have a branch from another agent? [Register it for review](docs/guides/teamwork.md) with `attach_ephemeral`.
 
