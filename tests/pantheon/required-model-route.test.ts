@@ -65,6 +65,7 @@ test('required route verifies a newly created session before prompting the reque
       get: async () => ({
         id: 'child',
         agent: 'brontes',
+        location: { directory: cwd },
         model,
       }),
       prompt: async (input) => {
@@ -89,6 +90,181 @@ test('required route verifies a newly created session before prompting the reque
   assert.equal(result.requestedRoute?.id, 'coder')
   assert.equal(result.resolvedRoute?.id, 'coder')
   assert.equal(result.observedRoute?.variant, 'high')
+})
+
+test('required route accepts OpenCode default variant and preserves the reported value', async (t) => {
+  const { mkdirSync, mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const cwd = mkdtempSync(join(tmpdir(), 'route-default-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const sessionDirectory = join(cwd, 'worker')
+  mkdirSync(sessionDirectory)
+  let prompts = 0
+  let currentDirectory = cwd
+  const result = await runAtomicStepSubSession({
+    sessionDomain: {
+      create: async () => ({ id: 'child' }),
+      move: async ({ directory }) => {
+        currentDirectory = directory
+      },
+      get: async () => ({
+        id: 'child',
+        agent: 'brontes',
+        location: { directory: currentDirectory },
+        model: { providerID: 'acme', id: 'coder', variant: 'default' },
+      }),
+      prompt: async () => {
+        prompts++
+      },
+    },
+    cwd,
+    ledgerRoot: cwd,
+    stepKey: 'required-route-default',
+    objective: 'use the host default variant',
+    agent: 'brontes',
+    sessionDirectory,
+    hostModelCatalog: [{ providerID: 'acme', id: 'coder' }],
+    requiredModelRoute: true,
+    model: { providerID: 'acme', id: 'coder' },
+    cleanupSession: false,
+  })
+
+  assert.equal(result.sessionID, 'child')
+  assert.equal(currentDirectory, sessionDirectory)
+  assert.equal(prompts, 1)
+  assert.equal(result.observedRoute?.variant, 'default')
+})
+
+test('required route rejects wrong or missing reported location before prompting', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const cwd = mkdtempSync(join(tmpdir(), 'route-location-'))
+  const otherDirectory = mkdtempSync(join(tmpdir(), 'route-other-'))
+  t.after(() => {
+    rmSync(cwd, { recursive: true, force: true })
+    rmSync(otherDirectory, { recursive: true, force: true })
+  })
+  let prompts = 0
+  for (const [stepKey, location] of [
+    ['wrong-location', { directory: otherDirectory }],
+    ['relative-location', { directory: '.' }],
+    ['missing-location', undefined],
+  ] as const) {
+    const result = await runAtomicStepSubSession({
+      sessionDomain: {
+        get: async () => ({
+          id: 'restored',
+          agent: 'brontes',
+          parentID: 'expected-parent',
+          ...(location ? { location } : {}),
+          model: { providerID: 'acme', id: 'coder', variant: 'high' },
+        }),
+        prompt: async () => {
+          prompts++
+        },
+      },
+      cwd,
+      ledgerRoot: cwd,
+      stepKey,
+      objective: 'must stay in the expected directory',
+      agent: 'brontes',
+      reuseSessionID: 'restored',
+      parentSessionID: 'expected-parent',
+      sessionDirectory: cwd,
+      hostModelCatalog: [{ providerID: 'acme', id: 'coder', variants: ['high'] }],
+      requiredModelRoute: true,
+      model: { providerID: 'acme', id: 'coder', variant: 'high' },
+    })
+    assert.equal(result.ok, false)
+    assert.match(result.error ?? '', /directory mismatch/)
+    assert.equal(result.sessionID, undefined)
+  }
+  assert.equal(prompts, 0)
+})
+
+test('required route still rejects default when a named variant was requested', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const cwd = mkdtempSync(join(tmpdir(), 'route-named-variant-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  let prompts = 0
+  const result = await runAtomicStepSubSession({
+    sessionDomain: {
+      get: async () => ({
+        id: 'restored',
+        agent: 'brontes',
+        location: { directory: cwd },
+        model: { providerID: 'acme', id: 'coder', variant: 'default' },
+      }),
+      prompt: async () => {
+        prompts++
+      },
+    },
+    cwd,
+    ledgerRoot: cwd,
+    stepKey: 'required-route-named-variant',
+    objective: 'keep the named variant',
+    agent: 'brontes',
+    reuseSessionID: 'restored',
+    hostModelCatalog: [{ providerID: 'acme', id: 'coder', variants: ['high'] }],
+    requiredModelRoute: true,
+    model: { providerID: 'acme', id: 'coder', variant: 'high' },
+  })
+
+  assert.equal(result.ok, false)
+  assert.match(result.error ?? '', /route mismatch/)
+  assert.equal(result.observedRoute?.variant, 'default')
+  assert.equal(prompts, 0)
+})
+
+test('explicit default variant requires catalog support and an exact observed value', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const cwd = mkdtempSync(join(tmpdir(), 'route-explicit-default-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const model = { providerID: 'acme', id: 'coder', variant: 'default' }
+  let prompts = 0
+  const invoke = (catalogVariants: string[], observedVariant?: string) =>
+    runAtomicStepSubSession({
+      sessionDomain: {
+        get: async () => ({
+          id: 'restored',
+          agent: 'brontes',
+          location: { directory: cwd },
+          model: {
+            providerID: 'acme',
+            id: 'coder',
+            ...(observedVariant ? { variant: observedVariant } : {}),
+          },
+        }),
+        prompt: async () => {
+          prompts++
+        },
+      },
+      cwd,
+      ledgerRoot: cwd,
+      stepKey: `explicit-default-${catalogVariants.length}-${observedVariant ?? 'omitted'}`,
+      objective: 'require the explicit default variant',
+      agent: 'brontes',
+      reuseSessionID: 'restored',
+      hostModelCatalog: [{ providerID: 'acme', id: 'coder', variants: catalogVariants }],
+      requiredModelRoute: true,
+      model,
+    })
+
+  const unavailable = await invoke(['high'], 'default')
+  assert.equal(unavailable.ok, false)
+  assert.match(unavailable.error ?? '', /variant default is unavailable/)
+  const omitted = await invoke(['default'], undefined)
+  assert.equal(omitted.ok, false)
+  assert.match(omitted.error ?? '', /route mismatch/)
+  const matched = await invoke(['default'], 'default')
+  assert.equal(matched.observedRoute?.variant, 'default')
+  assert.equal(prompts, 1)
 })
 
 test('execute_step honors its explicit route and refuses unavailable catalogs or stale reused sessions before prompt', async (t) => {

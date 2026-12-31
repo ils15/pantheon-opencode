@@ -3886,7 +3886,7 @@ function createBriefContext() {
 import { createHash as createHash11, timingSafeEqual } from "node:crypto";
 import { existsSync as existsSync22, readdirSync as readdirSync7, readFileSync as readFileSync22 } from "node:fs";
 import { createServer } from "node:http";
-import { basename as basename7, isAbsolute as isAbsolute12, join as join25, resolve as resolve20 } from "node:path";
+import { basename as basename7, isAbsolute as isAbsolute13, join as join25, resolve as resolve20 } from "node:path";
 
 // src/pantheon/gui-settings-adapter.ts
 import {
@@ -9460,7 +9460,7 @@ async function mergeEphemeralBatch(cwd, keys, mode, confirmToken, sessionID) {
 // src/pantheon/ephemeral-worker.ts
 import { execFile as execFile4 } from "node:child_process";
 import { existsSync as existsSync14, readFileSync as readFileSync14 } from "node:fs";
-import { isAbsolute as isAbsolute9, join as join17, resolve as resolve13 } from "node:path";
+import { isAbsolute as isAbsolute10, join as join17, resolve as resolve13 } from "node:path";
 import { promisify as promisify4 } from "node:util";
 
 // src/pantheon/model-agents.ts
@@ -10325,7 +10325,8 @@ function createV2SkillSearchDefinition(defaultDir) {
 
 // src/pantheon/step-runner.ts
 import { existsSync as existsSync13, readFileSync as readFileSync13 } from "node:fs";
-import { join as join16 } from "node:path";
+import { realpath } from "node:fs/promises";
+import { isAbsolute as isAbsolute9, join as join16 } from "node:path";
 
 // src/pantheon/browser-discovery.ts
 import { constants as constants2 } from "node:fs";
@@ -11044,7 +11045,7 @@ async function runAtomicStepSubSession(input) {
           ...typeof raw.variant === "string" ? { variant: raw.variant } : {}
         };
       }
-      if (!observedRoute || observedRoute.providerID !== requestedRoute?.providerID || observedRoute.id !== requestedRoute?.id || observedRoute.variant !== requestedRoute?.variant) {
+      if (!observedRoute || observedRoute.providerID !== requestedRoute?.providerID || observedRoute.id !== requestedRoute?.id || (requestedRoute?.variant === void 0 && observedRoute.variant === "default" ? void 0 : observedRoute.variant) !== requestedRoute?.variant) {
         persistRouteState();
         throw new Error(
           `required model route mismatch before prompt (requested ${requestedRoute?.providerID}/${requestedRoute?.id}${requestedRoute?.variant ? `:${requestedRoute.variant}` : ""}; observed ${observedRoute ? `${observedRoute.providerID}/${observedRoute.id}${observedRoute.variant ? `:${observedRoute.variant}` : ""}` : "unknown"})`
@@ -11067,6 +11068,25 @@ async function runAtomicStepSubSession(input) {
         persistRouteState();
         throw new Error(
           `required model route session identity mismatch before prompt (requested parent ${expectedParent ?? "none"}; observed ${typeof observed2?.parentID === "string" ? observed2.parentID : "none/unknown"})`
+        );
+      }
+      const expectedDirectory = input.sessionDirectory ?? cwd;
+      let canonicalExpectedDirectory;
+      let canonicalObservedDirectory;
+      if (typeof observed2?.location?.directory === "string" && isAbsolute9(observed2.location.directory)) {
+        try {
+          canonicalObservedDirectory = await realpath(observed2.location.directory);
+        } catch {
+        }
+      }
+      try {
+        canonicalExpectedDirectory = await realpath(expectedDirectory);
+      } catch {
+      }
+      if (canonicalExpectedDirectory === void 0 || canonicalObservedDirectory === void 0 || canonicalObservedDirectory !== canonicalExpectedDirectory) {
+        persistRouteState();
+        throw new Error(
+          `required model route session identity mismatch before prompt (directory mismatch; requested ${canonicalExpectedDirectory ?? "unknown"}; observed ${canonicalObservedDirectory ?? "unknown"})`
         );
       }
       sessionIdentityVerified = true;
@@ -11525,7 +11545,7 @@ function resolveSkillLines(sharedRoot, skills) {
       unknown.push(id);
       continue;
     }
-    const abs = isAbsolute9(rec.path) ? rec.path : resolve13(sharedRoot, rec.path);
+    const abs = isAbsolute10(rec.path) ? rec.path : resolve13(sharedRoot, rec.path);
     lines.push(`- Skill: ${rec.id} (Path: ${abs})`);
   }
   return { lines, unknown };
@@ -12397,12 +12417,12 @@ import {
   statSync as statSync8,
   writeFileSync as writeFileSync8
 } from "node:fs";
-import { basename as basename4, dirname as dirname12, isAbsolute as isAbsolute11, join as join19, relative as relative6, resolve as resolve15 } from "node:path";
+import { basename as basename4, dirname as dirname12, isAbsolute as isAbsolute12, join as join19, relative as relative6, resolve as resolve15 } from "node:path";
 import { DatabaseSync as DatabaseSync3 } from "node:sqlite";
 
 // src/pantheon/install-guard.mjs
 import { existsSync as existsSync15, readFileSync as readFileSync15 } from "node:fs";
-import { dirname as dirname11, isAbsolute as isAbsolute10, join as join18, resolve as resolve14 } from "node:path";
+import { dirname as dirname11, isAbsolute as isAbsolute11, join as join18, resolve as resolve14 } from "node:path";
 import { fileURLToPath as fileURLToPath3 } from "node:url";
 var MIN_SUPPORTED_PANTHEON_VERSION = "2.3.0";
 var MIN_SUPPORTED_HOST_VERSION = "2.0.0";
@@ -12462,7 +12482,7 @@ function hasV2TuiExport(root, manifest) {
       exportsField["./tui"]
     );
     for (const target of collectExportTargets(declared)) {
-      const resolved = isAbsolute10(target) ? target : resolve14(root, target);
+      const resolved = isAbsolute11(target) ? target : resolve14(root, target);
       if (existsSync15(resolved)) return true;
     }
   }
@@ -12900,10 +12920,10 @@ function classifyPantheonMcpEntry(name, entry, configDir) {
   const isPython = isPythonScript || isPythonBin || isVenvPath;
   const cwd = typeof entry.cwd === "string" && entry.cwd.trim() !== "" ? resolve15(configDir, entry.cwd) : configDir;
   const exe = parts[0];
-  const hasMissingExe = typeof exe === "string" && (exe.includes("/") || exe.includes("\\")) && !existsSync16(isAbsolute11(exe) ? exe : resolve15(cwd, exe));
+  const hasMissingExe = typeof exe === "string" && (exe.includes("/") || exe.includes("\\")) && !existsSync16(isAbsolute12(exe) ? exe : resolve15(cwd, exe));
   const hasMissingScript = parts.slice(1).some((p) => {
     if (!/\.(?:py|mjs|js|ts)$/i.test(p) || p.startsWith("-")) return false;
-    return !existsSync16(isAbsolute11(p) ? p : resolve15(cwd, p));
+    return !existsSync16(isAbsolute12(p) ? p : resolve15(cwd, p));
   });
   const isLocal = entry.type === "local" || entry.type === "stdio" || entry.type === void 0;
   const isBrokenLocal = isLocal && (hasMissingExe || hasMissingScript);
@@ -12981,7 +13001,7 @@ function classifyLegacyPluginEntry(entry, configDir, { singularKey, hasExplicitN
   }
   const isPathLike = norm.startsWith("/") || norm.startsWith(".") || norm.includes("/");
   if (isPathLike) {
-    const targetPath = isAbsolute11(ref) ? ref : resolve15(configDir, ref);
+    const targetPath = isAbsolute12(ref) ? ref : resolve15(configDir, ref);
     if (!existsSync16(targetPath)) return { action: "remove", ref };
     if (norm.includes("/_npx/")) {
       if (hasExplicitNpmNativePlugin || unpinnedBasesPresent.has("pantheon-opencode") || unpinnedBasesPresent.has("pantheon-opencode/plugin") || plannedReplacements.has("pantheon-opencode")) {
@@ -14434,7 +14454,7 @@ function backupAndRemovePath(target, backupScopeRoot, deleted, dryRun = false, r
     mkdirSync11(backupDir, { recursive: true, mode: 448 });
     chmodSync3(backupDir, 448);
     const inScope = relative6(resolve15(backupScopeRoot), tagged);
-    const outside = inScope === "" || inScope.startsWith("..") || isAbsolute11(inScope);
+    const outside = inScope === "" || inScope.startsWith("..") || isAbsolute12(inScope);
     const backupPath = join19(backupDir, outside ? basename4(target) : inScope);
     mkdirSync11(dirname12(backupPath), { recursive: true, mode: 448 });
     renameSync6(target, backupPath);
@@ -21370,7 +21390,7 @@ function removeWorkspaceRegistration(workspaces, key, regId) {
 function resolveRequestWorkspace(url, workspaces) {
   if (url.searchParams.has("directory")) {
     const raw = (url.searchParams.get("directory") ?? "").trim();
-    if (raw.length === 0 || !isAbsolute12(raw)) {
+    if (raw.length === 0 || !isAbsolute13(raw)) {
       return { ok: false, status: 403, error: "workspace_not_registered" };
     }
     const matched = workspaces.get(normalizeWorkspaceKey(raw));
@@ -24299,7 +24319,7 @@ ${RULE}
 var import_paths = __toESM(require_paths(), 1);
 import { constants as constants3, existsSync as existsSync27, realpathSync as realpathSync14 } from "node:fs";
 import { open } from "node:fs/promises";
-import { isAbsolute as isAbsolute13, join as join29, relative as relative10, resolve as resolve25, sep as sep13 } from "node:path";
+import { isAbsolute as isAbsolute14, join as join29, relative as relative10, resolve as resolve25, sep as sep13 } from "node:path";
 import { DatabaseSync as DatabaseSync6 } from "node:sqlite";
 
 // src/plugins/tui/src/enable-automatic-updates.ts
@@ -25321,7 +25341,7 @@ function isAllowedArtifactFilePath(normalized) {
 }
 function resolvedWorkspaceRelativePath(workspaceReal, resolved) {
   const rel = relative10(workspaceReal, resolved);
-  if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep13}`) || isAbsolute13(rel)) {
+  if (rel.length === 0 || rel === ".." || rel.startsWith(`..${sep13}`) || isAbsolute14(rel)) {
     return void 0;
   }
   return rel.split(sep13).join("/");
@@ -31753,7 +31773,7 @@ function createV2ShellHooks(options = {}) {
 
 // src/pantheon/shell-role-guard.ts
 import { tmpdir as tmpdir5 } from "node:os";
-import { isAbsolute as isAbsolute14, relative as relative11, resolve as resolve29, sep as sep14 } from "node:path";
+import { isAbsolute as isAbsolute15, relative as relative11, resolve as resolve29, sep as sep14 } from "node:path";
 
 // src/pantheon/shell-write-guard.ts
 import { tmpdir as tmpdir4 } from "node:os";
@@ -32283,7 +32303,7 @@ function reviewCommandDenial(command) {
 function insideTemp(path4) {
   return [tmpdir5(), "/tmp", "/var/tmp"].some((dir) => {
     const rel = relative11(dir, path4);
-    return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep14}`) && !isAbsolute14(rel);
+    return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep14}`) && !isAbsolute15(rel);
   });
 }
 function startingDirectory(baseDir, workdir, command) {
@@ -37216,8 +37236,8 @@ ${JSON.stringify(todoPayload, null, 2)}
 }
 
 // src/pantheon/hashline/tool.ts
-import { chmod, readFile as readFile6, realpath, rename as rename2, rm, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
-import { isAbsolute as isAbsolute15, resolve as resolve34, sep as sep17 } from "node:path";
+import { chmod, readFile as readFile6, realpath as realpath2, rename as rename2, rm, stat as stat3, writeFile as writeFile2 } from "node:fs/promises";
+import { isAbsolute as isAbsolute16, resolve as resolve34, sep as sep17 } from "node:path";
 import { z as z4 } from "zod";
 var hashlineEditOpArgs = {
   op: z4.enum(["replace", "append", "prepend", "delete"]),
@@ -37231,7 +37251,7 @@ var hashlineEditArgs = {
   edits: z4.array(z4.object(hashlineEditOpArgs)).min(1)
 };
 function resolveFile(file, ctx, fallbackDir) {
-  if (isAbsolute15(file)) return { ok: true, file: resolve34(file) };
+  if (isAbsolute16(file)) return { ok: true, file: resolve34(file) };
   const base = resolve34(resolveToolCwd(ctx, fallbackDir));
   const resolved = resolve34(base, file);
   if (resolved !== base && !resolved.startsWith(base + sep17)) {
@@ -37303,9 +37323,9 @@ function createHashlineEditTool(fallbackDir, editPermission) {
       let target;
       let mode;
       try {
-        target = await realpath(file);
-        if (!isAbsolute15(args.file)) {
-          const base = await realpath(resolveToolCwd(ctx, fallbackDir));
+        target = await realpath2(file);
+        if (!isAbsolute16(args.file)) {
+          const base = await realpath2(resolveToolCwd(ctx, fallbackDir));
           if (!target.startsWith(base.endsWith(sep17) ? base : base + sep17)) {
             return `hashline_edit: file "${args.file}" links outside the worktree (to "${target}") \u2014 path containment denied`;
           }
