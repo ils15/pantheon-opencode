@@ -2239,6 +2239,7 @@ test('#705/#706 batch integrates four reviewed branches once, and only after com
   const repo = initRepo(parent)
   const env = process.env.PANTHEON_MERGE_CHECK
   t.after(() => {
+    releaseFileLease('ses-unrelated-active')
     if (env === undefined) delete process.env.PANTHEON_MERGE_CHECK
     else process.env.PANTHEON_MERGE_CHECK = env
     rmSync(parent, { recursive: true, force: true })
@@ -2346,29 +2347,88 @@ test('#705/#706 batch integrates four reviewed branches once, and only after com
   assert.ok(
     (await call('init_step', { stepKey: 'next', objective: 'waiting', dependsOn: keys })).ok,
   )
-  const ready = await batch()
-  const applied = await batch(ready.token)
-  assert.ok(applied.ok, JSON.stringify(applied))
-  assert.equal(existsSync(join(repo, 'src/a.ts')), false)
-  assert.equal(existsSync(join(repo, 'src/b.ts')), false)
-  assert.equal(existsSync(join(repo, 'src/new name.ts')), true)
-  assert.equal((await call('status', { stepKey: 'next' })).ready, true)
-  assert.equal(git(repo, ['rev-parse', 'HEAD^']), base)
-  assert.equal((await batch(ready.token)).ok, false)
-  for (const key of keys) {
-    const step = readStepLedger(repo).steps[key]
-    assert.equal(step?.state, 'done')
-    assert.equal(step?.verificationEvidence, 'observed')
-    assert.equal(step?.ephemeral?.mergeCheck, 'passed')
-  }
   assert.ok(
     (
       await call('init_step', {
-        stepKey: 'finish',
-        objective: 'finish',
-        ownedFiles: ['scene'],
-        dependsOn: keys,
+        stepKey: 'unrelated-active',
+        objective: 'keep unrelated work active',
+        ownedFiles: ['protected.ts'],
       })
     ).ok,
   )
+  acquireFileLease('ses-unrelated-active', {
+    role: 'worker',
+    rootDir: repo,
+    ownedFiles: ['protected.ts'],
+  })
+  const ready = await batch()
+  const mergeEvents: StepMergeEventPayload[] = []
+  const unlockedEvents: Array<{ stepKey: string }> = []
+  const offMerge = getSharedBus().on('step:merge', (event) => mergeEvents.push(event))
+  const offUnlocked = getSharedBus().on('step:unlocked', (event) => unlockedEvents.push(event))
+  let applied: Awaited<ReturnType<typeof batch>>
+  try {
+    applied = await batch(ready.token)
+    assert.ok(applied.ok, JSON.stringify(applied))
+    assert.equal(mergeEvents.length, 4, 'apply emits one merge event per completed step')
+    assert.deepEqual(mergeEvents.map((event) => event.stepKey).sort(), [...keys].sort())
+    assert.equal(unlockedEvents.length, 1, 'apply unlocks the dependent step once')
+    assert.deepEqual(
+      unlockedEvents.map((event) => event.stepKey),
+      ['next'],
+    )
+    assert.equal(existsSync(join(repo, 'src/a.ts')), false)
+    assert.equal(existsSync(join(repo, 'src/b.ts')), false)
+    assert.equal(existsSync(join(repo, 'src/new name.ts')), true)
+    assert.equal((await call('status', { stepKey: 'next' })).ready, true)
+    assert.equal(git(repo, ['rev-parse', 'HEAD^']), base)
+    for (const key of keys) {
+      const step = readStepLedger(repo).steps[key]
+      assert.equal(step?.state, 'done')
+      assert.equal(step?.verificationEvidence, 'observed')
+      assert.equal(step?.ephemeral?.mergeCheck, 'passed')
+      assert.ok(step?.receiptId, `${key} has a completion receipt`)
+    }
+    assert.ok(
+      (
+        await call('init_step', {
+          stepKey: 'finish',
+          objective: 'finish',
+          ownedFiles: ['scene'],
+          dependsOn: keys,
+        })
+      ).ok,
+    )
+
+    const ledgerAfterApply = readStepLedger(repo)
+    const replayTool = createStepLedgerTool(repo)
+    const replayCall = async (action: string, extra: Record<string, unknown>) =>
+      JSON.parse(
+        String((await replayTool.execute({ action, ...extra }, { directory: repo })).output),
+      )
+    const replay = await replayCall('merge_ephemeral', {
+      stepKeys: keys,
+      mode: 'apply',
+      confirmToken: ready.token,
+    })
+    assert.equal(replay.ok, false, JSON.stringify(replay))
+    assert.equal(mergeEvents.length, 4, 'replay must not emit duplicate merge events')
+    assert.equal(unlockedEvents.length, 1, 'replay must not emit duplicate unlock events')
+    const ledgerAfterReplay = readStepLedger(repo)
+    assert.deepEqual(
+      ledgerAfterReplay,
+      ledgerAfterApply,
+      'replay leaves the entire ledger unchanged',
+    )
+    assert.equal(ledgerAfterReplay.steps['unrelated-active']?.state, 'in_progress')
+    assert.equal(
+      getFileLease('ses-unrelated-active')?.ownedFiles[0],
+      'protected.ts',
+      'the unrelated active file lease must remain owned by its step',
+    )
+    assert.equal(git(repo, ['rev-parse', 'HEAD']), applied.commitHash)
+  } finally {
+    offMerge()
+    offUnlocked()
+  }
 })
