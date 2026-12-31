@@ -766,7 +766,7 @@ type LaunchGate =
   | { readonly ok: false; readonly error: 'dependencies_unmet'; readonly unmet: string[] }
   | {
       readonly ok: false
-      readonly error: 'step_already_done' | 'step_cancelled'
+      readonly error: 'step_already_done' | 'step_cancelled' | 'pending_batch_recovery_required'
       readonly hint: string
     }
 
@@ -783,6 +783,19 @@ function evaluateLaunchGate(
   store: StepLedgerStore,
 ): LaunchGate {
   if (!entry) return { ok: true }
+  const pendingMembers = store.pendingBatch?.members
+  if (
+    Array.isArray(pendingMembers) &&
+    pendingMembers.some(
+      (member) => member && typeof member.stepKey === 'string' && member.stepKey === entry.stepKey,
+    )
+  ) {
+    return {
+      ok: false,
+      error: 'pending_batch_recovery_required',
+      hint: 'Run resume_mission to recover the pending batch before launching this step.',
+    }
+  }
   // The runner reads `done` as success after one turn, so relaunching would
   // report the previous receipt as if the new objective had been carried out.
   if (entry.state === 'done') {

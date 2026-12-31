@@ -2564,6 +2564,39 @@ test('#706 recovers a landed batch after the applying process crashes', async (t
     updateStepLedger(repo, (ledger) => {
       ledger.pendingBatch = pending
     })
+    const ledgerBeforeLaunch = readStepLedger(repo)
+    const launchCalls: string[] = []
+    const launchTool = createStepLedgerTool(repo, {
+      create: async () => {
+        launchCalls.push('create')
+        return { id: 'ses_must_not_launch' }
+      },
+      prompt: async () => {
+        launchCalls.push('prompt')
+        return { ok: true }
+      },
+    })
+    for (const action of ['execute_step', 'spawn_ephemeral']) {
+      const refused = JSON.parse(
+        String(
+          (
+            await launchTool.execute(
+              {
+                action,
+                stepKey: pending.members[0].stepKey,
+                objective: 'must wait',
+                agent: 'brontes',
+              },
+              { directory: repo },
+            )
+          ).output,
+        ),
+      )
+      assert.equal(refused.error, 'pending_batch_recovery_required')
+      assert.match(refused.hint, /resume_mission/)
+    }
+    assert.deepEqual(launchCalls, [], 'pending batch members cannot create or prompt sessions')
+    assert.deepEqual(readStepLedger(repo), ledgerBeforeLaunch)
     const ledgerBeforeDivergedResume = readStepLedger(repo)
     git(repo, ['checkout', '--detach', 'HEAD'])
     const detached = await resume()
