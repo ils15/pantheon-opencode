@@ -15,6 +15,7 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  realpathSync,
   renameSync,
   statSync,
   unlinkSync,
@@ -51,9 +52,19 @@ export interface MissionCancel {
   readonly stopped?: number
 }
 
+export interface MissionResumeRequest {
+  readonly id: string
+  readonly issuedAt: string
+  readonly pausedAt: string
+  readonly workspaceDir: string
+  readonly status: 'pending' | 'resumed' | 'manual_recovery' | 'failed' | 'superseded' | 'invalid'
+  readonly detail?: string
+}
+
 export interface Mission {
   readonly paused?: MissionPause
   readonly cancel?: MissionCancel
+  readonly resumeRequest?: MissionResumeRequest
   readonly journal: readonly MissionEvent[]
 }
 
@@ -83,11 +94,15 @@ export function readMission(root: string): Mission {
   if (!isRecord(raw)) return { journal: [] }
   const pausedAt = isRecord(raw.paused) ? text(raw.paused.at) : undefined
   const cancelId = isRecord(raw.cancel) ? text(raw.cancel.id) : undefined
+  const rawResume = isRecord(raw.resumeRequest) ? raw.resumeRequest : undefined
   const paused = raw.paused as Record<string, unknown>
   const cancel = raw.cancel as Record<string, unknown>
   const reason = pausedAt ? text(paused.reason) : undefined
   const sessionID = cancelId ? text(cancel.sessionID) : undefined
   const doneAt = cancelId ? text(cancel.doneAt) : undefined
+  const resumeId = rawResume ? text(rawResume.id) : undefined
+  const resumeStatus = rawResume?.status
+  const resumeDetail = rawResume ? text(rawResume.detail) : undefined
   return {
     ...(pausedAt
       ? { paused: { at: pausedAt, by: actor(paused.by), ...(reason ? { reason } : {}) } }
@@ -101,6 +116,29 @@ export function readMission(root: string): Mission {
             ...(sessionID ? { sessionID } : {}),
             ...(doneAt ? { doneAt } : {}),
             ...(typeof cancel.stopped === 'number' ? { stopped: cancel.stopped } : {}),
+          },
+        }
+      : {}),
+    ...(resumeId &&
+    typeof rawResume?.issuedAt === 'string' &&
+    typeof rawResume.pausedAt === 'string' &&
+    typeof rawResume.workspaceDir === 'string'
+      ? {
+          resumeRequest: {
+            id: resumeId,
+            issuedAt: rawResume.issuedAt,
+            pausedAt: rawResume.pausedAt,
+            workspaceDir: rawResume.workspaceDir,
+            status:
+              resumeStatus === 'resumed' ||
+              resumeStatus === 'manual_recovery' ||
+              resumeStatus === 'failed' ||
+              resumeStatus === 'superseded'
+                ? resumeStatus
+                : resumeStatus === 'pending'
+                  ? 'pending'
+                  : 'invalid',
+            ...(resumeDetail ? { detail: resumeDetail } : {}),
           },
         }
       : {}),
@@ -197,6 +235,54 @@ export function resumeMission(root: string, by: MissionActor): Mission {
     const { paused: _paused, ...rest } = mission
     return { ...rest, journal: [...mission.journal, missionEvent('resumed', by)] }
   })
+}
+
+/** Resume only the pause observed by the caller, preserving any newer pause or active cancel. */
+export function resumeMissionIfPausedAt(
+  root: string,
+  by: MissionActor,
+  expectedPausedAt: string,
+): boolean {
+  let resumed = false
+  updateMission(root, (mission) => {
+    if (mission.paused?.at !== expectedPausedAt || (mission.cancel && !mission.cancel.doneAt))
+      return undefined
+    const { paused: _paused, ...rest } = mission
+    resumed = true
+    return { ...rest, journal: [...mission.journal, missionEvent('resumed', by)] }
+  })
+  return resumed
+}
+
+/** Queue an exact-pause resume for the server watcher to reconcile. */
+export function requestMissionResume(
+  root: string,
+  workspaceDir: string,
+): MissionResumeRequest | undefined {
+  let canonicalWorkspace: string
+  try {
+    canonicalWorkspace = realpathSync(workspaceDir)
+  } catch {
+    return undefined
+  }
+  let request: MissionResumeRequest | undefined
+  updateMission(root, (mission) => {
+    if (
+      !mission.paused ||
+      (mission.cancel && !mission.cancel.doneAt) ||
+      mission.resumeRequest?.status === 'pending'
+    )
+      return undefined
+    request = {
+      id: randomUUID(),
+      issuedAt: new Date().toISOString(),
+      pausedAt: mission.paused.at,
+      workspaceDir: canonicalWorkspace,
+      status: 'pending',
+    }
+    return { ...mission, resumeRequest: request }
+  })
+  return request
 }
 
 /** Ask the server to stop every worker and close the open steps. Also lifts a pause. */

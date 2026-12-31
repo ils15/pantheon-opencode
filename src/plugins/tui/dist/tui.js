@@ -5577,11 +5577,15 @@ function readMission(root) {
 	if (!isRecord$2(raw)) return { journal: [] };
 	const pausedAt = isRecord$2(raw.paused) ? text(raw.paused.at) : void 0;
 	const cancelId = isRecord$2(raw.cancel) ? text(raw.cancel.id) : void 0;
+	const rawResume = isRecord$2(raw.resumeRequest) ? raw.resumeRequest : void 0;
 	const paused = raw.paused;
 	const cancel = raw.cancel;
 	const reason = pausedAt ? text(paused.reason) : void 0;
 	const sessionID = cancelId ? text(cancel.sessionID) : void 0;
 	const doneAt = cancelId ? text(cancel.doneAt) : void 0;
+	const resumeId = rawResume ? text(rawResume.id) : void 0;
+	const resumeStatus = rawResume?.status;
+	const resumeDetail = rawResume ? text(rawResume.detail) : void 0;
 	return {
 		...pausedAt ? { paused: {
 			at: pausedAt,
@@ -5595,6 +5599,14 @@ function readMission(root) {
 			...sessionID ? { sessionID } : {},
 			...doneAt ? { doneAt } : {},
 			...typeof cancel.stopped === "number" ? { stopped: cancel.stopped } : {}
+		} } : {},
+		...resumeId && typeof rawResume?.issuedAt === "string" && typeof rawResume.pausedAt === "string" && typeof rawResume.workspaceDir === "string" ? { resumeRequest: {
+			id: resumeId,
+			issuedAt: rawResume.issuedAt,
+			pausedAt: rawResume.pausedAt,
+			workspaceDir: rawResume.workspaceDir,
+			status: resumeStatus === "resumed" || resumeStatus === "manual_recovery" || resumeStatus === "failed" || resumeStatus === "superseded" ? resumeStatus : resumeStatus === "pending" ? "pending" : "invalid",
+			...resumeDetail ? { detail: resumeDetail } : {}
 		} } : {},
 		journal: Array.isArray(raw.journal) ? raw.journal.filter((entry) => isRecord$2(entry) && typeof entry.at === "string" && typeof entry.action === "string") : []
 	};
@@ -5673,15 +5685,30 @@ function pauseMission(root, by, reason) {
 		};
 	});
 }
-function resumeMission(root, by) {
-	return updateMission(root, (mission) => {
-		if (!mission.paused) return void 0;
-		const { paused: _paused, ...rest } = mission;
+/** Queue an exact-pause resume for the server watcher to reconcile. */
+function requestMissionResume(root, workspaceDir) {
+	let canonicalWorkspace;
+	try {
+		canonicalWorkspace = realpathSync(workspaceDir);
+	} catch {
+		return;
+	}
+	let request;
+	updateMission(root, (mission) => {
+		if (!mission.paused || mission.cancel && !mission.cancel.doneAt || mission.resumeRequest?.status === "pending") return void 0;
+		request = {
+			id: randomUUID(),
+			issuedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			pausedAt: mission.paused.at,
+			workspaceDir: canonicalWorkspace,
+			status: "pending"
+		};
 		return {
-			...rest,
-			journal: [...mission.journal, missionEvent("resumed", by)]
+			...mission,
+			resumeRequest: request
 		};
 	});
+	return request;
 }
 /** Ask the server to stop every worker and close the open steps. Also lifts a pause. */
 function requestMissionCancel(root, by, sessionID) {
@@ -9816,6 +9843,25 @@ function CockpitView(props) {
 			text: stopQuestion(missionCounts(), isPt()),
 			color: ui.error()
 		};
+		const resumeRequest = snapshot().mission?.resumeRequest;
+		if (resumeRequest && resumeRequest.status !== "resumed") {
+			if (resumeRequest.status === "superseded" || resumeRequest.status === "invalid") return {
+				text: isPt() ? "Retomada ignorada; a missão continua pausada." : "Resume request was ignored; the mission remains paused.",
+				color: ui.error()
+			};
+			if (resumeRequest.status === "manual_recovery") return {
+				text: resumeRequest.detail ?? (isPt() ? "Recuperação manual necessária; a missão continua pausada." : "Manual recovery required; the mission remains paused."),
+				color: ui.error()
+			};
+			if (resumeRequest.status === "failed") return {
+				text: isPt() ? "Falha na recuperação; a missão continua pausada." : "Recovery failed; the mission remains paused.",
+				color: ui.error()
+			};
+			return {
+				text: isPt() ? "Reconciliando lote pendente…" : "Reconciling pending batch…",
+				color: ui.warning()
+			};
+		}
 		const text = missionNotice(snapshot().mission, missionCounts(), Date.now(), isPt());
 		return text ? {
 			text,
@@ -9986,7 +10032,13 @@ function CockpitView(props) {
 			refresh: () => setTick((t) => t + 1),
 			togglePause: () => {
 				const root = missionRoot(props.workspaceDir);
-				changeMission(() => snapshot().mission?.paused ? resumeMission(root, "user") : hasLiveMission(missionCounts()) && pauseMission(root, "user"));
+				if (snapshot().mission?.paused) {
+					if (!requestMissionResume(root, props.workspaceDir)) setExportNote("mission_failed");
+					setAlertNotice(null);
+					setTick((t) => t + 1);
+					return;
+				}
+				changeMission(() => hasLiveMission(missionCounts()) && pauseMission(root, "user"));
 			},
 			stopAll: () => {
 				if (!hasLiveMission(missionCounts())) return;

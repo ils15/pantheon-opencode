@@ -21,7 +21,10 @@ import {
   pauseMission,
   readMission,
   requestMissionCancel,
+  requestMissionResume,
   resumeMission,
+  resumeMissionIfPausedAt,
+  updateMission,
 } from '../../src/plugins/tui/src/mission-state.ts'
 
 function repo(t: TestContext): string {
@@ -279,6 +282,125 @@ test('the desktop resume button keeps the mission paused when batch recovery nee
   assert.equal(result.ok, false)
   assert.equal(result.error, 'pending_batch_manual_recovery')
   assert.equal(readMission(dir).paused?.by, 'user')
+})
+
+test('the TUI resume request waits for server recovery and keeps a manual-repair mission paused', async (t) => {
+  const dir = repo(t)
+  pauseMission(dir, 'user')
+  updateStepLedger(dir, (ledger) => {
+    ;(ledger as { pendingBatch?: unknown }).pendingBatch = { malformed: true }
+  })
+  const stop = wireMissionControl(dir, undefined, 10)
+  t.after(stop)
+  const request = requestMissionResume(dir, dir)
+  assert.ok(request)
+  const deadline = Date.now() + 2_000
+  while (readMission(dir).resumeRequest?.status === 'pending' && Date.now() < deadline) {
+    await new Promise((wake) => setTimeout(wake, 10))
+  }
+  assert.equal(readMission(dir).resumeRequest?.id, request.id)
+  assert.equal(readMission(dir).resumeRequest?.status, 'manual_recovery')
+  assert.equal(readMission(dir).paused?.at, request.pausedAt)
+})
+
+test('the TUI resume request with no batch is acknowledged by the server before unpausing', async (t) => {
+  const dir = repo(t)
+  pauseMission(dir, 'user')
+  const stop = wireMissionControl(dir, undefined, 10)
+  t.after(stop)
+  const request = requestMissionResume(dir, dir)
+  assert.ok(request)
+  const deadline = Date.now() + 2_000
+  while (readMission(dir).resumeRequest?.status === 'pending' && Date.now() < deadline) {
+    await new Promise((wake) => setTimeout(wake, 10))
+  }
+  assert.equal(readMission(dir).resumeRequest?.status, 'resumed')
+  assert.equal(readMission(dir).paused, undefined)
+})
+
+test('a TUI resume request is consumed only by the server for its exact checkout', async (t) => {
+  const dir = repo(t)
+  const linked = mkdtempSync(join(tmpdir(), 'pantheon-mission-worktree-'))
+  t.after(() => rmSync(linked, { recursive: true, force: true }))
+  execFileSync('git', ['worktree', 'add', '--detach', linked, 'HEAD'], {
+    cwd: dir,
+    stdio: 'ignore',
+  })
+  t.after(() => {
+    try {
+      execFileSync('git', ['worktree', 'remove', '--force', linked], { cwd: dir, stdio: 'ignore' })
+    } catch {
+      // The temp parent cleanup below owns any leftover checkout.
+    }
+  })
+  pauseMission(dir, 'user')
+  const request = requestMissionResume(dir, dir)
+  assert.ok(request)
+  const stopLinked = wireMissionControl(linked, undefined, 10)
+  t.after(stopLinked)
+  await new Promise((wake) => setTimeout(wake, 80))
+  assert.equal(readMission(dir).resumeRequest?.status, 'pending')
+  assert.equal(readMission(dir).paused?.at, request.pausedAt)
+  const stopOrigin = wireMissionControl(dir, undefined, 10)
+  t.after(stopOrigin)
+  const deadline = Date.now() + 2_000
+  while (readMission(dir).resumeRequest?.status === 'pending' && Date.now() < deadline) {
+    await new Promise((wake) => setTimeout(wake, 10))
+  }
+  assert.equal(readMission(dir).resumeRequest?.status, 'resumed')
+  assert.equal(readMission(dir).paused, undefined)
+})
+
+test('a new pause supersedes an in-flight TUI resume request without clearing it', async (t) => {
+  const dir = repo(t)
+  pauseMission(dir, 'user')
+  const request = requestMissionResume(dir, dir)
+  assert.ok(request)
+  const newerPauseAt = new Date(Date.now() + 1_000).toISOString()
+  updateMission(dir, (mission) => ({
+    ...mission,
+    paused: { at: newerPauseAt, by: 'user' },
+  }))
+  const stop = wireMissionControl(dir, undefined, 10)
+  t.after(stop)
+  const deadline = Date.now() + 2_000
+  while (readMission(dir).resumeRequest?.status === 'pending' && Date.now() < deadline) {
+    await new Promise((wake) => setTimeout(wake, 10))
+  }
+  assert.equal(readMission(dir).resumeRequest?.status, 'superseded')
+  assert.equal(readMission(dir).paused?.at, newerPauseAt)
+})
+
+test('a desktop resume clears only the pause it observed before recovery', (t) => {
+  const dir = repo(t)
+  pauseMission(dir, 'user')
+  const firstPause = readMission(dir).paused?.at
+  assert.ok(firstPause)
+  const newerPause = new Date(Date.now() + 1_000).toISOString()
+  updateMission(dir, (mission) => ({ ...mission, paused: { at: newerPause, by: 'user' } }))
+  assert.equal(resumeMissionIfPausedAt(dir, 'user', firstPause), false)
+  assert.equal(readMission(dir).paused?.at, newerPause)
+})
+
+test('a fresh watcher accepts TUI resume after a completed historical cancel', async (t) => {
+  const dir = repo(t)
+  requestMissionCancel(dir, 'user')
+  updateMission(dir, (mission) =>
+    mission.cancel
+      ? { ...mission, cancel: { ...mission.cancel, doneAt: new Date().toISOString() } }
+      : undefined,
+  )
+  pauseMission(dir, 'user')
+  const request = requestMissionResume(dir, dir)
+  assert.ok(request)
+  const stop = wireMissionControl(dir, undefined, 10)
+  t.after(stop)
+  const deadline = Date.now() + 2_000
+  while (readMission(dir).resumeRequest?.status === 'pending' && Date.now() < deadline) {
+    await new Promise((wake) => setTimeout(wake, 10))
+  }
+  assert.equal(readMission(dir).resumeRequest?.status, 'resumed')
+  assert.equal(readMission(dir).paused, undefined)
 })
 
 test('a board message carries the name the host gives, not the one the writer claims', async (t) => {

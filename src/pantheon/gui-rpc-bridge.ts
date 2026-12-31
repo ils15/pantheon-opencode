@@ -77,7 +77,7 @@ import {
   pauseMission,
   readMission,
   requestMissionCancel,
-  resumeMission,
+  resumeMissionIfPausedAt,
 } from '../plugins/tui/src/mission-state.ts'
 import {
   appendBoardMessage as appendBoardMessageDefault,
@@ -980,13 +980,17 @@ function createControlMissionHandler(deps: GuiRpcHandlerDependencies): GuiRpcHan
     try {
       if (command.ok && command.value === 'pause') pauseMission(root, 'user')
       else if (command.ok && command.value === 'resume') {
+        const pausedAt = readMission(root).paused?.at
+        if (!pausedAt) return okEnvelope({ ok: true })
         // Resolve a durable batch checkpoint before allowing workers to start.
         // Recovery is scoped to this GUI's workspace and owns all ledger writes.
         const recovery = await recoverPendingEphemeralBatch(deps.workspaceDir)
         if (recovery.state === 'manual_recovery') {
           return errorEnvelope(409, 'pending_batch_manual_recovery')
         }
-        resumeMission(root, 'user')
+        if (!resumeMissionIfPausedAt(root, 'user', pausedAt)) {
+          return errorEnvelope(409, 'mission_changed_during_resume')
+        }
       } else if (command.ok && command.value === 'stop') {
         requestMissionCancel(root, 'user', sessionID)
         // Mission control picks it up within a second; answer with the result.
