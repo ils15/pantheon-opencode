@@ -38,7 +38,7 @@ All of them but `/pantheon-vision` are led by `@zeus`: typed in another agent's 
 | `Enter` | Details of the line |
 | `o` | Open the selected agent's conversation |
 | `w` | Open the agent that waits for you |
-| `p` | Pause, and resume |
+| `p` | Pause or request resume. The server checks any pending batch before lifting the pause. |
 | `s` | Stop every agent. It asks first. |
 | `t` | List of agents, or order between the tasks |
 | `d` | Plans |
@@ -56,4 +56,4 @@ All of them but `/pantheon-vision` are led by `@zeus`: typed in another agent's 
 | `@name` | Talks to that agent |
 | `>>` at the start | Shows how the request was understood, without doing it |
 
-<!-- pantheon:docs-version v2.13 -->
+<!-- pantheon:docs-version v2.14 -->

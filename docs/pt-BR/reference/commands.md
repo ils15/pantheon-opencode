@@ -38,7 +38,7 @@ Todos, menos `/pantheon-vision`, são conduzidos por `@zeus`: digitados na conve
 | `Enter` | Detalhes da linha |
 | `o` | Abre a conversa do agente selecionado |
 | `w` | Abre o agente que espera por você |
-| `p` | Pausa, e retoma |
+| `p` | Pausa ou solicita a retomada. O servidor confere qualquer lote pendente antes de liberar a pausa. |
 | `s` | Para todos os agentes. Pergunta antes. |
 | `t` | Lista de agentes, ou ordem entre as tarefas |
 | `d` | Planos |
@@ -56,4 +56,4 @@ Todos, menos `/pantheon-vision`, são conduzidos por `@zeus`: digitados na conve
 | `@nome` | Fala com aquele agente |
 | `>>` no começo | Mostra como o pedido foi entendido, sem fazer |
 
-<!-- pantheon:docs-version v2.13 -->
+<!-- pantheon:docs-version v2.14 -->
