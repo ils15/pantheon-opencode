@@ -10520,25 +10520,53 @@ async function executable(file) {
   }
 }
 function createBrowserLocator(probe = executable, names = process.platform === "win32" ? ["chrome.exe", "msedge.exe"] : ["chromium", "google-chrome", "chromium-browser", "microsoft-edge"]) {
-  let last;
+  const cache2 = /* @__PURE__ */ new Map();
+  const inFlight2 = /* @__PURE__ */ new Map();
+  const maxCachedEnvironments = 32;
+  const remember = (key, file) => {
+    cache2.delete(key);
+    cache2.set(key, file);
+    if (cache2.size > maxCachedEnvironments) {
+      const oldest = cache2.keys().next().value;
+      if (oldest !== void 0) cache2.delete(oldest);
+    }
+  };
   return async (objective, env = process.env) => {
     if (!/\b(browser|chromium|chrome|playwright|screenshot[s]?|navegador|visual qa|webgl)\b/i.test(
       objective
     ))
       return;
-    const key = JSON.stringify([env.CHROME_PATH, env.PATH]);
-    if (last?.key === key && await probe(last.file)) return last.file;
-    const candidates = [
-      env.CHROME_PATH,
-      ...(env.PATH ?? "").split(delimiter).filter(isAbsolute8).flatMap((dir) => names.map((name) => join15(dir, name)))
-    ];
-    for (const file of candidates) {
-      if (file && isAbsolute8(file) && !/[\r\n]/.test(file) && await probe(file)) {
-        last = { key, file };
-        return file;
+    const { CHROME_PATH: chromePath, PATH: searchPath } = env;
+    const key = JSON.stringify([chromePath, searchPath]);
+    const pending2 = inFlight2.get(key);
+    if (pending2) return pending2;
+    const lookup = (async () => {
+      const cached = cache2.get(key);
+      if (cached) {
+        if (await probe(cached)) {
+          remember(key, cached);
+          return cached;
+        }
+        if (cache2.get(key) === cached) cache2.delete(key);
       }
+      const candidates = [
+        chromePath,
+        ...(searchPath ?? "").split(delimiter).filter(isAbsolute8).flatMap((dir) => names.map((name) => join15(dir, name)))
+      ];
+      for (const file of candidates) {
+        if (file && isAbsolute8(file) && !/[\r\n]/.test(file) && await probe(file)) {
+          remember(key, file);
+          return file;
+        }
+      }
+      return void 0;
+    })();
+    inFlight2.set(key, lookup);
+    try {
+      return await lookup;
+    } finally {
+      if (inFlight2.get(key) === lookup) inFlight2.delete(key);
     }
-    return void 0;
   };
 }
 var locateBrowser = createBrowserLocator();

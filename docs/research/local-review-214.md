@@ -65,3 +65,23 @@ In each isolated profile put this configuration in `$XDG_CONFIG_HOME/opencode/op
 Use `opencode run --standalone --format json -m localtest/qwen3-local "$prompt"` in the Build profile. Add `--agent zeus` before the prompt for Pantheon. Set `OPENCODE_DISABLE_AUTOUPDATE=true` and `OPENCODE_DISABLE_MODELS_FETCH=true` in both profiles. Follow the row order above. Compare the text and token counts in the JSON events. Repeated output can differ.
 
 The separate executable reference check, `node bench/everyday/try.mjs api`, passed 20 of 20, including the mandatory old-account check. It exercises the actual bakery fixture. The model comparison above only rates written outcomes.
+
+
+## Browser discovery with two environments
+
+The Solar System rehearsal at `31aaebb` has 93 tracked files. The measurement
+alternates two search paths across those files ten times. It checks a real
+Chromium executable through disposable symlinks, removes one symlink to test
+invalidation, and then starts eight requests in a third environment.
+
+| Check | Before | After |
+|---|---:|---:|
+| File probes for 930 alternating requests | 4,614 | 938 |
+| File probes for eight simultaneous cold requests | 40 | 5 |
+| File probes after removing a cached executable | 10 | 10 |
+| Processes launched by discovery | 0 | 0 |
+
+Run `node --import tsx bench/measure-browser-discovery.mjs . /path/to/sistema-solar-3d /usr/bin/chromium`
+from the Pantheon checkout. The script reports candidate probes using
+executable checks and filesystem metadata. The counts do not measure model
+tokens, provider costs or a long-running agent task.
