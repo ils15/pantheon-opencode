@@ -25510,7 +25510,9 @@ function createGuiRpcDefinition() {
           type: "object",
           properties: {
             command: { type: "string", enum: [...MISSION_COMMANDS] },
-            sessionID: { type: "string", maxLength: 128, pattern: "^[A-Za-z0-9_-]+$" }
+            // OpenCode 2.6 rejects RPC schema patterns before dispatch.
+            // The handler applies SAFE_SESSION_RE to every supplied ID.
+            sessionID: { type: "string", maxLength: 128 }
           },
           required: ["command"],
           additionalProperties: false
