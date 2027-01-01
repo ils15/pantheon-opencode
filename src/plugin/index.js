@@ -9404,6 +9404,14 @@ async function recoverPendingEphemeralBatch(cwd) {
   try {
     root = await requireGit(root, ["rev-parse", "--show-toplevel"]);
   } catch {
+    const { corrupt, store } = readStepLedgerSnapshot(root);
+    if (corrupt || store.pendingBatch !== void 0) {
+      return {
+        recovered: false,
+        state: "manual_recovery",
+        hint: "The Git checkout is unavailable and the batch checkpoint cannot be verified. Reopen the original destination checkout before resuming."
+      };
+    }
     return { recovered: false, state: "none" };
   }
   const shared = resolveSharedPantheonRoot(root);

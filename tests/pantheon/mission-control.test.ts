@@ -284,6 +284,20 @@ test('the desktop resume button keeps the mission paused when batch recovery nee
   assert.equal(readMission(dir).paused?.by, 'user')
 })
 
+test('the desktop keeps a pending batch paused when the checkout cannot be read', async (t) => {
+  const dir = repo(t)
+  pauseMission(dir, 'user')
+  updateStepLedger(dir, (ledger) => {
+    ;(ledger as { pendingBatch?: unknown }).pendingBatch = { malformed: true }
+  })
+  rmSync(join(dir, '.git'), { recursive: true, force: true })
+  const { controlMission } = createGuiRpcHandlers({ workspaceDir: dir })
+  const result = await controlMission({ command: 'resume' })
+  assert.equal(result.ok, false)
+  assert.equal(result.error, 'pending_batch_manual_recovery')
+  assert.equal(readMission(dir).paused?.by, 'user')
+})
+
 test('the TUI resume request waits for server recovery and keeps a manual-repair mission paused', async (t) => {
   const dir = repo(t)
   pauseMission(dir, 'user')
