@@ -13,6 +13,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.14.0] - 2027-01-01
+
+### 🆕 What's New
+
+- **Team Work** — Integrate reviewed branches in one commit and close the verified steps together.
+- **Mission recovery** — Resume a landed batch from the terminal, Desktop or step ledger.
+- **Model routes** — Check the requested provider, model, variant and session before dispatch.
+- **External results** — Validate structured replies from completed OpenCode sessions.
+
 ### Added
 
 - **External agents** — Read a structured JSON answer from a completed OpenCode run and reject interrupted or mixed sessions.
