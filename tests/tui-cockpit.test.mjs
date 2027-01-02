@@ -65,6 +65,7 @@ test('cockpit-state builds Overview, Team Gantt bars, Work Map, and Flightdeck G
 
     const snapshot = buildCockpitSnapshot({
       workspaceDir: dir,
+      ascii: false,
       sessionTitle: 'OAuth Refactor',
       modelName: 'claude-sonnet-4.5',
       contextTokens: 48_000,

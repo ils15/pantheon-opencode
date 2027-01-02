@@ -4,8 +4,16 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { it } from 'node:test'
+import { after, it } from 'node:test'
 import { createNativeMemoryAndPersistenceTools } from '../../src/pantheon/native-memory-tools.ts'
+
+// The workspace migration inherits the machine's global canonical memory store
+// (`~/.config/opencode/.pantheon/memory/memory.db`) into a fresh project. Point
+// the global config at an empty directory so the counts below measure only what
+// these tests wrote, not the developer's real memories.
+const isolatedHome = mkdtempSync(join(tmpdir(), 'pantheon-memory-home-'))
+process.env.PANTHEON_HOME = isolatedHome
+after(() => rmSync(isolatedHome, { recursive: true, force: true }))
 
 it('two project stores isolate decisions and checkpoints; repeated event and checkpoint writes stay bounded', async () => {
   const base = mkdtempSync(join(tmpdir(), 'pantheon-memory-projects-'))

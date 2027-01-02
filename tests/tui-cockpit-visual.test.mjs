@@ -174,7 +174,12 @@ test('the team timeline is windowed to the last 30 minutes so old runs cannot sq
     startedAt: NOW - 20_000,
     updatedAt: NOW - 2_000,
   })
-  const snap = buildCockpitSnapshot({ workspaceDir: '', now: NOW, children: [old, live] })
+  const snap = buildCockpitSnapshot({
+    workspaceDir: '',
+    now: NOW,
+    ascii: false,
+    children: [old, live],
+  })
   const liveRow = snap.team.rows.find((r) => r.id === 'live')
   const oldRow = snap.team.rows.find((r) => r.id === 'old')
   // The live run owns visible cells at the right edge, the old one is clamped left.
