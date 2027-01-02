@@ -4452,6 +4452,87 @@ function portugueseReleaseItems(version) {
         },
         { title: "Revis\xE3o", detail: "Aprove uma branch com uma lista de observa\xE7\xF5es." }
       ];
+    case "2.13.2":
+      return [
+        {
+          title: "A equipe tamb\xE9m funciona a partir do build",
+          detail: "O agente com que o OpenCode abre agora pode iniciar especialistas e workers paralelos."
+        },
+        {
+          title: "Veja seus limites",
+          detail: "A barra lateral mostra quanto voc\xEA j\xE1 usou do limite de 16 provedores."
+        }
+      ];
+    case "2.13.1":
+      return [
+        {
+          title: "As imagens chegam ao modelo",
+          detail: "Um modelo que enxerga agora v\xEA as imagens diretamente."
+        },
+        {
+          title: "O modelo de decis\xE3o age sozinho",
+          detail: "Quando ligado, ele revisa cada mudan\xE7a conclu\xEDda e pede revis\xE3o quando v\xEA risco."
+        },
+        {
+          title: "Qualquer modelo de decis\xE3o",
+          detail: "Jev, Gemini Decision ou GPT-6 Luna funcionam do mesmo jeito."
+        },
+        { title: "Promessa n\xE3o \xE9 resposta", detail: "Um turno que s\xF3 promete \xE9 avisado uma vez." }
+      ];
+    case "2.13.0":
+      return [
+        {
+          title: "Zeus faz o trabalho",
+          detail: "Outros agentes s\xF3 entram quando ajudam: 36% mais barato por acerto no teste."
+        },
+        {
+          title: "Painel mais calmo",
+          detail: "Abre no que precisa de voc\xEA, depois em quem est\xE1 trabalhando, e permite pausar ou parar a equipe."
+        },
+        {
+          title: "Limites que valem",
+          detail: "At\xE9 4 workers ao mesmo tempo, um dono por arquivo e um alerta quando um worker silencia."
+        },
+        {
+          title: "Pap\xE9is que valem",
+          detail: "Athena, Themis e Iris n\xE3o editam seu c\xF3digo-fonte; s\xF3 o agente com quem voc\xEA fala pergunta."
+        },
+        {
+          title: "Menos contexto por pedido",
+          detail: "Cada agente come\xE7a de 39% a 61% menor e um arquivo \xE9 lido em uma chamada."
+        },
+        {
+          title: "Conclu\xEDdo significa comprovado",
+          detail: "Uma tarefa do Deepwork exige evid\xEAncia e depend\xEAncias conclu\xEDdas."
+        }
+      ];
+    case "2.12.0":
+      return [
+        {
+          title: "Configura\xE7\xF5es do Desktop em 10 abas",
+          detail: "Configura\xE7\xF5es completas do Pantheon dentro do OpenCode Desktop."
+        },
+        {
+          title: "RPC e loopback multi-workspace",
+          detail: "Compartilha a porta 4747 por diret\xF3rio sem erro de porta em uso."
+        },
+        {
+          title: "Interface do Desktop refinada",
+          detail: "Telemetria J, busca na mem\xF3ria, canal e etiqueta no mural e resumo de custos honesto."
+        },
+        {
+          title: "TUI moderna no Linux",
+          detail: "Corrige abas presas, quebra da barra lateral, vers\xE3o no Diagn\xF3stico e modos \xC1rvore e Ondas."
+        },
+        {
+          title: "Corre\xE7\xF5es de ef\xEAmeros e Deepwork",
+          detail: "Resolve veredito em lote, deriva de cabe\xE7a, loca\xE7\xE3o, init do Deepwork e encadeamento."
+        },
+        {
+          title: "Alinhamento com OpenCode 2.6.7",
+          detail: "Atualiza o plugin e adiciona seguran\xE7a do roteador de decis\xF5es no Windows."
+        }
+      ];
     default:
       return [];
   }
@@ -5980,42 +6061,60 @@ function readCredentialStates(env) {
   return out;
 }
 function buildDoctorChecks(decision, budget, legacyItems, semanticMemory, overrideErrors) {
+  const semanticStatusPt = {
+    active: "ativo",
+    disabled: "desativado",
+    missing_consent: "falta consentimento",
+    missing_key: "falta chave"
+  };
   const checks = [
     {
       id: "plugin-version",
       label: "Plugin version",
+      labelPt: "Vers\xE3o do plugin",
       status: PACKAGE_VERSION === "unknown" ? "warn" : "ok",
-      detail: `v${PACKAGE_VERSION}`
+      detail: `v${PACKAGE_VERSION}`,
+      detailPt: `v${PACKAGE_VERSION}`
     },
     {
       id: "decision-router",
       label: "Decision router",
+      labelPt: "Roteador de decis\xF5es",
       status: decision.enabled && !decision.egress_consent ? "warn" : "ok",
-      detail: decision.enabled ? decision.egress_consent ? `enabled (${decision.selection.mode})` : "enabled without egress consent (fail-closed to local)" : "disabled (local only)"
+      detail: decision.enabled ? decision.egress_consent ? `enabled (${decision.selection.mode})` : "enabled without egress consent (fail-closed to local)" : "disabled (local only)",
+      detailPt: decision.enabled ? decision.egress_consent ? `ativado (${decision.selection.mode})` : "ativado sem consentimento de sa\xEDda (modo local \xE0 prova de falhas)" : "desativado (somente local)"
     },
     {
       id: "budget-ledger",
       label: "Decision budget ledger",
+      labelPt: "Registro de or\xE7amento das decis\xF5es",
       status: budget.ledgerStatus === "ok" ? "ok" : budget.ledgerStatus === "missing" ? "warn" : "error",
-      detail: budget.ledgerStatus === "ok" ? "SQLite ledger ready" : budget.ledgerStatus === "missing" ? "No budget ledger yet (configure caps in Autonomy)" : `Ledger ${budget.ledgerStatus}`
+      detail: budget.ledgerStatus === "ok" ? "SQLite ledger ready" : budget.ledgerStatus === "missing" ? "No budget ledger yet (configure caps in Autonomy)" : `Ledger ${budget.ledgerStatus}`,
+      detailPt: budget.ledgerStatus === "ok" ? "registro SQLite pronto" : budget.ledgerStatus === "missing" ? "Ainda sem registro de or\xE7amento (configure limites em Autonomia)" : `Registro ${budget.ledgerStatus}`
     },
     {
       id: "overrides",
       label: "Behavior overrides",
+      labelPt: "Substitui\xE7\xF5es de comportamento",
       status: overrideErrors.length > 0 ? "warn" : "ok",
-      detail: overrideErrors.length > 0 ? `${overrideErrors.length} parse warning(s)` : "valid"
+      detail: overrideErrors.length > 0 ? `${overrideErrors.length} parse warning(s)` : "valid",
+      detailPt: overrideErrors.length > 0 ? `${overrideErrors.length} aviso(s) de leitura` : "v\xE1lido"
     },
     {
       id: "legacy-drift",
       label: "Legacy & drift items",
+      labelPt: "Itens legados e de deriva",
       status: legacyItems.length > 0 ? "warn" : "ok",
-      detail: legacyItems.length > 0 ? `${legacyItems.length} legacy item(s) \u2014 review in Settings -> Updates` : "clean"
+      detail: legacyItems.length > 0 ? `${legacyItems.length} legacy item(s) - review in Settings -> Updates` : "clean",
+      detailPt: legacyItems.length > 0 ? `${legacyItems.length} item(ns) legado(s) - revise em Configura\xE7\xF5es -> Atualiza\xE7\xF5es` : "limpo"
     },
     {
       id: "semantic-memory",
       label: "Semantic memory embeddings",
+      labelPt: "Embeddings de mem\xF3ria sem\xE2ntica",
       status: semanticMemory.status === "active" || semanticMemory.status === "disabled" ? "ok" : "warn",
-      detail: semanticMemory.status
+      detail: semanticMemory.status,
+      detailPt: semanticStatusPt[semanticMemory.status]
     }
   ];
   return checks;
@@ -11428,6 +11527,22 @@ async function runAtomicStepSubSession(input) {
         haltedReason = "wall_clock_exceeded";
         haltError = `wall-clock timeout exceeded (${Date.now() - startedAt}ms >= ${wallClockMs}ms)`;
         break;
+      }
+      if (input.requiredModelRoute) {
+        const after2 = await sessionDomain.get?.({ sessionID: activeSessionId });
+        const rawAfter = after2?.model;
+        const afterRoute = rawAfter && typeof rawAfter.providerID === "string" && typeof rawAfter.id === "string" ? {
+          providerID: rawAfter.providerID,
+          id: rawAfter.id,
+          ...typeof rawAfter.variant === "string" ? { variant: rawAfter.variant } : {}
+        } : void 0;
+        observedRoute = afterRoute;
+        persistRouteState(activeSessionId);
+        if (!afterRoute || afterRoute.providerID !== requestedRoute?.providerID || afterRoute.id !== requestedRoute?.id || (requestedRoute?.variant === void 0 && afterRoute.variant === "default" ? void 0 : afterRoute.variant) !== requestedRoute?.variant) {
+          throw new Error(
+            `required model route mismatch after prompt (requested ${requestedRoute?.providerID}/${requestedRoute?.id}${requestedRoute?.variant ? `:${requestedRoute.variant}` : ""}; observed ${afterRoute ? `${afterRoute.providerID}/${afterRoute.id}${afterRoute.variant ? `:${afterRoute.variant}` : ""}` : "unknown"})`
+          );
+        }
       }
       if (cancelled()) {
         haltedReason = "cancelled";
@@ -19834,6 +19949,16 @@ function validateSameWaveOwnedFilesOverlap(stepKey, dependsOn, ownedFiles, steps
     }
   };
 }
+async function hostAgentMode(host, target) {
+  try {
+    const lookup = await host.getAgent?.({ agentID: target });
+    const role = lookup && typeof lookup === "object" && "data" in lookup ? lookup.data : lookup;
+    const mode = role && typeof role === "object" ? role.mode : void 0;
+    return typeof mode === "string" ? mode : void 0;
+  } catch {
+    return void 0;
+  }
+}
 async function launchDenial(context, host, targetAgent, action, stepKey) {
   const rawCaller = context?.agent;
   if (typeof rawCaller !== "string" || rawCaller.trim().length === 0) {
@@ -19847,6 +19972,9 @@ async function launchDenial(context, host, targetAgent, action, stepKey) {
     message = outsideCallerRefusal(outside, target) ?? outsideCallerRuleRefusal(outside, target);
   } else if (!isCallerAllowedToTarget(caller, target)) {
     message = `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only). Every launch of it from here gets this same answer: do your part and return the rest to the agent that called you, or tell the user to switch the conversation to @zeus.`;
+  }
+  if (message === void 0 && await hostAgentMode(host, target) === "primary") {
+    message = `Agent "${target}" has mode "primary" in this project, so it cannot be started as a subagent worker. Change its project agent mode to "all" or "subagent", or do that work in the main conversation instead.`;
   }
   if (message === void 0) return void 0;
   return {

@@ -107,6 +107,52 @@ test('required route verifies a newly created session before prompting the reque
   assert.equal(result.observedRoute?.variant, 'high')
 })
 
+test('required route detects a model change during generation and records the observed route', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const cwd = mkdtempSync(join(tmpdir(), 'route-post-prompt-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const requested = { providerID: 'acme', id: 'coder', variant: 'high' }
+  const switched = { providerID: 'acme', id: 'other', variant: 'low' }
+  let prompts = 0
+  let observations = 0
+  const result = await runAtomicStepSubSession({
+    sessionDomain: {
+      create: async () => ({ id: 'child' }),
+      get: async () => {
+        observations += 1
+        return {
+          id: 'child',
+          agent: 'brontes',
+          location: { directory: cwd },
+          model: observations === 1 ? requested : switched,
+        }
+      },
+      prompt: async () => {
+        prompts += 1
+      },
+    },
+    cwd,
+    ledgerRoot: cwd,
+    stepKey: 'required-route-post-prompt',
+    objective: 'detect a route switch while generating',
+    agent: 'brontes',
+    hostModelCatalog: [{ providerID: 'acme', id: 'coder', variants: ['high'] }],
+    requiredModelRoute: true,
+    model: requested,
+    cleanupSession: false,
+  })
+
+  assert.equal(prompts, 1)
+  assert.equal(observations, 2)
+  assert.equal(result.ok, false)
+  assert.match(result.error ?? '', /route mismatch after prompt/)
+  assert.deepEqual(result.requestedRoute, requested)
+  assert.deepEqual(result.observedRoute, switched)
+  assert.equal(result.stepKey, 'required-route-post-prompt')
+})
+
 test('required route accepts OpenCode default variant and preserves the reported value', async (t) => {
   const { mkdirSync, mkdtempSync, rmSync } = await import('node:fs')
   const { tmpdir } = await import('node:os')

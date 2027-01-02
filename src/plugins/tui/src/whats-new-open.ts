@@ -34,6 +34,11 @@ export const WHATS_NEW_PAGES_HINT = 'esc/q close · n next · p back'
 /** The CHANGELOG pointer shown under the highlights (the window summarizes; the file is complete). */
 export const WHATS_NEW_MORE_HINT = 'Full CHANGELOG: CHANGELOG.md in package'
 
+/** Portuguese footer hints; the whole dialog uses one language at a time. */
+export const WHATS_NEW_CLOSE_HINT_PT = 'esc/q fechar'
+export const WHATS_NEW_PAGES_HINT_PT = 'esc/q fechar · n próxima · p anterior'
+export const WHATS_NEW_MORE_HINT_PT = 'CHANGELOG completo: CHANGELOG.md no pacote'
+
 /** Rows per page — bounded so no changelog can overflow the terminal. */
 export const WHATS_NEW_PAGE_SIZE = 14
 
@@ -72,6 +77,12 @@ export interface WhatsNewViewData {
   /** Fixed-size pages of `lines` (single page when the highlights are short). */
   pages: string[][]
   hint: string
+  /**
+   * Language of the whole dialog. When no translated release summary exists,
+   * the English CHANGELOG text is shown with English chrome instead of mixing
+   * Portuguese labels with English content.
+   */
+  language: 'pt-BR' | 'en'
 }
 
 export type WhatsNewShowFn = (render: () => WhatsNewViewData, onClose: () => void) => void
@@ -105,9 +116,10 @@ export async function openWhatsNew(input: WhatsNewOpenInput): Promise<boolean> {
     : { ...EMPTY_HIGHLIGHTS }
   const translated =
     input.language === 'pt-BR' && highlights.found ? portugueseReleaseItems(version) : []
+  const language: 'pt-BR' | 'en' = translated.length > 0 ? 'pt-BR' : 'en'
   const lines = translated.length
     ? translated.map((item) => `• ${item.title} — ${item.detail}`)
-    : whatsNewLines(highlights)
+    : whatsNewLines(highlights, language)
   if (lines.length === 0) return false
 
   const pages = paginateWhatsNewLines(lines)
@@ -115,7 +127,15 @@ export async function openWhatsNew(input: WhatsNewOpenInput): Promise<boolean> {
     version,
     lines,
     pages,
-    hint: pages.length > 1 ? WHATS_NEW_PAGES_HINT : WHATS_NEW_CLOSE_HINT,
+    language,
+    hint:
+      language === 'pt-BR'
+        ? pages.length > 1
+          ? WHATS_NEW_PAGES_HINT_PT
+          : WHATS_NEW_CLOSE_HINT_PT
+        : pages.length > 1
+          ? WHATS_NEW_PAGES_HINT
+          : WHATS_NEW_CLOSE_HINT,
   }
   show(
     () => data,

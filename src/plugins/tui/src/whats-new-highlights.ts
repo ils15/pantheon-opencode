@@ -231,7 +231,10 @@ export function whatsNewTitle(version: string, isPt = false): string {
 }
 
 /** Flat display lines for the window: group headings, `• ` bullets, `+N more`. */
-export function whatsNewLines(highlights: WhatsNewHighlights): string[] {
+export function whatsNewLines(
+  highlights: WhatsNewHighlights,
+  language: 'pt-BR' | 'en' = 'en',
+): string[] {
   const lines: string[] = []
   for (const group of highlights.groups) {
     if (group.heading !== null) lines.push(group.heading)
@@ -239,7 +242,8 @@ export function whatsNewLines(highlights: WhatsNewHighlights): string[] {
   }
   if (highlights.truncated) {
     const hidden = Math.max(0, highlights.totalItems - WHATS_NEW_MAX_ITEMS)
-    if (hidden > 0) lines.push(`${WHATS_NEW_MORE_PREFIX}${hidden} mais`)
+    if (hidden > 0)
+      lines.push(`${WHATS_NEW_MORE_PREFIX}${hidden} ${language === 'pt-BR' ? 'mais' : 'more'}`)
   }
   return lines
 }

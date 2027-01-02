@@ -291,6 +291,7 @@ test('GUI plugin sources are plain CommonJS with no legacy or privileged Node/DO
     './bridge',
     './paths',
     './view',
+    './helpers',
     './sessions',
   ])
   assert.match(initSource, /plugin\.defineWindow\(/)

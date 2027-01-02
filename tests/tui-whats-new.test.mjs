@@ -592,6 +592,36 @@ test('Portuguese highlights use the localized release summary in the actual dial
     },
   })
   assert.ok(ok)
+  assert.equal(shown.language, 'pt-BR')
   assert.match(shown.lines.join(' '), /Revisão/)
   assert.doesNotMatch(shown.lines.join(' '), /Review a branch/)
+  assert.equal(shown.hint, open.WHATS_NEW_CLOSE_HINT_PT)
+})
+
+test('an untranslated release falls back to an all-English dialog instead of mixing languages', async () => {
+  let shown
+  const ok = await open.openWhatsNew({
+    version: '1.6.3-beta.4',
+    statePath: join(isolatedXdg, 'fallback-language.json'),
+    changelogText: FIXTURE_CHANGELOG,
+    force: true,
+    language: 'pt-BR',
+    show: (render) => {
+      shown = render()
+    },
+  })
+  assert.ok(ok)
+  assert.equal(shown.language, 'en')
+  assert.equal(shown.hint, open.WHATS_NEW_CLOSE_HINT)
+  assert.match(shown.lines.join(' '), /the sidebar learns/)
+  assert.doesNotMatch(shown.hint, /fechar|próxima/)
+})
+
+test('the truncation line follows the dialog language', () => {
+  const bullets = Array.from({ length: 20 }, (_, index) => `- item ${index}`)
+  const text = ['## [v2.0.0] - 2026-01-01', '', '### Added', '', ...bullets, ''].join('\n')
+  const result = highlights.extractHighlights(text, '2.0.0')
+  assert.equal(result.truncated, true)
+  assert.ok(highlights.whatsNewLines(result, 'en').at(-1).endsWith('more'))
+  assert.ok(highlights.whatsNewLines(result, 'pt-BR').at(-1).endsWith('mais'))
 })

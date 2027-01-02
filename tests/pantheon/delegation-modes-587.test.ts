@@ -262,3 +262,47 @@ test('#587 workflow assessment uses the project entry mode and never starts a se
   assert.equal((await assess('brontes', { risk: 'unknown' })).ok, false)
   assert.equal(launches, 0)
 })
+
+test('#583 launch refuses a target whose effective project mode is primary before creating a session', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createStepLedgerTool } = await import('../../src/pantheon/step-ledger.ts')
+  const dir = mkdtempSync(join(tmpdir(), 'pantheon-mode-target-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  let launches = 0
+  const ledger = createStepLedgerTool(
+    dir,
+    {
+      create: async () => {
+        launches++
+        return { id: 'unexpected' }
+      },
+      prompt: async () => ({ ok: true }),
+      wait: async () => ({ status: 'completed' }),
+      remove: async () => {},
+    },
+    async ({ agentID }) => ({ data: { mode: agentID === 'brontes' ? 'primary' : 'all' } }),
+  )
+  const out = JSON.parse(
+    String(
+      (
+        await ledger.execute(
+          {
+            action: 'spawn_ephemeral',
+            stepKey: 'primary-target',
+            objective: 'must not start a primary agent as worker',
+            role: 'worker-primary',
+            baseAgent: 'brontes',
+            isolateWorktree: false,
+          },
+          { directory: dir, agent: 'zeus' },
+        )
+      ).output,
+    ),
+  )
+  assert.equal(out.ok, false)
+  assert.equal(out.error, 'delegation_denied')
+  assert.match(out.message, /mode "primary".*cannot be started as a subagent worker/)
+  assert.equal(launches, 0)
+})

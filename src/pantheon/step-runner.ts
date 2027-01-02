@@ -1025,6 +1025,41 @@ export async function runAtomicStepSubSession(
         break
       }
 
+      if (input.requiredModelRoute) {
+        // The pre-prompt observation is not enough: the host or another
+        // consumer can switch the model while a turn is generating. Re-read
+        // the authoritative session after every turn and fail closed before
+        // the step can report completion under the wrong route.
+        const after = (await sessionDomain.get?.({ sessionID: activeSessionId })) as
+          | {
+              model?: { providerID?: unknown; id?: unknown; variant?: unknown }
+            }
+          | undefined
+        const rawAfter = after?.model
+        const afterRoute: SessionModelRef | undefined =
+          rawAfter && typeof rawAfter.providerID === 'string' && typeof rawAfter.id === 'string'
+            ? {
+                providerID: rawAfter.providerID,
+                id: rawAfter.id,
+                ...(typeof rawAfter.variant === 'string' ? { variant: rawAfter.variant } : {}),
+              }
+            : undefined
+        observedRoute = afterRoute
+        persistRouteState(activeSessionId)
+        if (
+          !afterRoute ||
+          afterRoute.providerID !== requestedRoute?.providerID ||
+          afterRoute.id !== requestedRoute?.id ||
+          (requestedRoute?.variant === undefined && afterRoute.variant === 'default'
+            ? undefined
+            : afterRoute.variant) !== requestedRoute?.variant
+        ) {
+          throw new Error(
+            `required model route mismatch after prompt (requested ${requestedRoute?.providerID}/${requestedRoute?.id}${requestedRoute?.variant ? `:${requestedRoute.variant}` : ''}; observed ${afterRoute ? `${afterRoute.providerID}/${afterRoute.id}${afterRoute.variant ? `:${afterRoute.variant}` : ''}` : 'unknown'})`,
+          )
+        }
+      }
+
       if (cancelled()) {
         haltedReason = 'cancelled'
         haltError = CANCELLED_ERROR

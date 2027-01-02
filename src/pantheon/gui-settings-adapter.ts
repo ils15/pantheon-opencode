@@ -243,8 +243,10 @@ export interface GuiChangelogEntry {
 export interface GuiDoctorCheck {
   readonly id: string
   readonly label: string
+  readonly labelPt?: string
   readonly status: 'ok' | 'warn' | 'error'
   readonly detail: string
+  readonly detailPt?: string
 }
 
 export interface GuiSemanticMemoryStatus {
@@ -894,26 +896,41 @@ function buildDoctorChecks(
   semanticMemory: GuiSemanticMemoryStatus,
   overrideErrors: readonly string[],
 ): GuiDoctorCheck[] {
+  const semanticStatusPt: Record<GuiSemanticMemoryStatus['status'], string> = {
+    active: 'ativo',
+    disabled: 'desativado',
+    missing_consent: 'falta consentimento',
+    missing_key: 'falta chave',
+  }
   const checks: GuiDoctorCheck[] = [
     {
       id: 'plugin-version',
       label: 'Plugin version',
+      labelPt: 'Versão do plugin',
       status: PACKAGE_VERSION === 'unknown' ? 'warn' : 'ok',
       detail: `v${PACKAGE_VERSION}`,
+      detailPt: `v${PACKAGE_VERSION}`,
     },
     {
       id: 'decision-router',
       label: 'Decision router',
+      labelPt: 'Roteador de decisões',
       status: decision.enabled && !decision.egress_consent ? 'warn' : 'ok',
       detail: decision.enabled
         ? decision.egress_consent
           ? `enabled (${decision.selection.mode})`
           : 'enabled without egress consent (fail-closed to local)'
         : 'disabled (local only)',
+      detailPt: decision.enabled
+        ? decision.egress_consent
+          ? `ativado (${decision.selection.mode})`
+          : 'ativado sem consentimento de saída (modo local à prova de falhas)'
+        : 'desativado (somente local)',
     },
     {
       id: 'budget-ledger',
       label: 'Decision budget ledger',
+      labelPt: 'Registro de orçamento das decisões',
       status:
         budget.ledgerStatus === 'ok' ? 'ok' : budget.ledgerStatus === 'missing' ? 'warn' : 'error',
       detail:
@@ -922,28 +939,44 @@ function buildDoctorChecks(
           : budget.ledgerStatus === 'missing'
             ? 'No budget ledger yet (configure caps in Autonomy)'
             : `Ledger ${budget.ledgerStatus}`,
+      detailPt:
+        budget.ledgerStatus === 'ok'
+          ? 'registro SQLite pronto'
+          : budget.ledgerStatus === 'missing'
+            ? 'Ainda sem registro de orçamento (configure limites em Autonomia)'
+            : `Registro ${budget.ledgerStatus}`,
     },
     {
       id: 'overrides',
       label: 'Behavior overrides',
+      labelPt: 'Substituições de comportamento',
       status: overrideErrors.length > 0 ? 'warn' : 'ok',
       detail: overrideErrors.length > 0 ? `${overrideErrors.length} parse warning(s)` : 'valid',
+      detailPt:
+        overrideErrors.length > 0 ? `${overrideErrors.length} aviso(s) de leitura` : 'válido',
     },
     {
       id: 'legacy-drift',
       label: 'Legacy & drift items',
+      labelPt: 'Itens legados e de deriva',
       status: legacyItems.length > 0 ? 'warn' : 'ok',
       detail:
         legacyItems.length > 0
-          ? `${legacyItems.length} legacy item(s) — review in Settings -> Updates`
+          ? `${legacyItems.length} legacy item(s) - review in Settings -> Updates`
           : 'clean',
+      detailPt:
+        legacyItems.length > 0
+          ? `${legacyItems.length} item(ns) legado(s) - revise em Configurações -> Atualizações`
+          : 'limpo',
     },
     {
       id: 'semantic-memory',
       label: 'Semantic memory embeddings',
+      labelPt: 'Embeddings de memória semântica',
       status:
         semanticMemory.status === 'active' || semanticMemory.status === 'disabled' ? 'ok' : 'warn',
       detail: semanticMemory.status,
+      detailPt: semanticStatusPt[semanticMemory.status],
     },
   ]
   return checks

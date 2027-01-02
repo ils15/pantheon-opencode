@@ -353,6 +353,134 @@ function collapsibleNode(ui, key, title, children, open) {
   return card(ui, title, children, { key })
 }
 
+/**
+ * Localize known Cockpit/bridge error messages for a Portuguese screen.
+ * Bridge diagnostics stay canonical English; only user-facing notices pass
+ * through here, so raw host details in the middle of a sentence are the only
+ * untranslated fragment left when the host itself speaks English.
+ */
+function localizeGuiMessage(locale, value) {
+  const text = asText(value, '')
+  if (text.length === 0 || !asText(locale, 'en').toLowerCase().startsWith('pt')) return text
+  const exact = {
+    'Pantheon cockpit snapshot unavailable.': 'Resumo do painel do Pantheon indisponível.',
+    'Settings RPC unavailable.': 'RPC de ajustes indisponível.',
+    'Memory search failed.': 'Falha na busca da memória.',
+    'Server.RpcAsync is not available in this host.':
+      'Server.RpcAsync não está disponível neste host.',
+    'Http.FetchAsync is not available in this host.':
+      'Http.FetchAsync não está disponível neste host.',
+    'Pantheon settings response was not a JSON object.':
+      'A resposta de ajustes do Pantheon não era um objeto JSON.',
+    'Pantheon server RPC is disabled in bridge options (cockpitRpc is not true). Enable cockpitRpc=true with host server-rpc capability approval and a passing bridge probe.':
+      'A RPC do servidor Pantheon está desligada nas opções da ponte (cockpitRpc não é true). Ative cockpitRpc=true com aprovação da capacidade server-rpc do host e um probe aprovado.',
+    'Pantheon server RPC bridge registration/health check has not succeeded; writes stay disabled.':
+      'O registro ou a verificação da ponte RPC do servidor Pantheon não deu certo; as gravações continuam desligadas.',
+    'Plugin option cockpitToken contains control characters or only whitespace and was rejected; no request was sent.':
+      'A opção cockpitToken do plugin contém caracteres de controle ou só espaços e foi recusada; nenhuma solicitação foi enviada.',
+    'Board message payload must be an object.': 'O corpo da mensagem do mural deve ser um objeto.',
+    'Unknown board message field.': 'Campo desconhecido na mensagem do mural.',
+    'Board channel must be a string.': 'O canal do mural deve ser um texto.',
+    'Board channel is invalid.': 'O canal do mural é inválido.',
+    'Board tag is invalid.': 'A etiqueta do mural é inválida.',
+    'Settings payload must be an object.': 'O payload de ajustes deve ser um objeto.',
+    'Settings payload is empty.': 'O payload de ajustes está vazio.',
+    'Only tab, locale and full may be saved through the server settings RPC; window prefs stay in the host Store.':
+      'Somente tab, locale e full podem ser salvos pela RPC de ajustes do servidor; as preferências da janela ficam no Store do host.',
+    'Invalid tab value.': 'Aba inválida.',
+    'Invalid locale value.': 'Idioma inválido.',
+    'Invalid full value.': 'Valor de full inválido.',
+    'Settings patch must be an object.': 'A alteração de ajustes deve ser um objeto.',
+    'Memory search input must be an object.': 'A entrada da busca na memória deve ser um objeto.',
+    'Unknown memory search field.': 'Campo desconhecido na busca na memória.',
+    'Memory search query is required.': 'A consulta da busca na memória é obrigatória.',
+    'Memory search query is invalid.': 'A consulta da busca na memória é inválida.',
+    'Memory search namespace must be a string.':
+      'O namespace da busca na memória deve ser um texto.',
+    'Memory search namespace is invalid.': 'O namespace da busca na memória é inválido.',
+    'Memory search top_k is invalid.': 'O top_k da busca na memória é inválido.',
+    'Action input must be an object.': 'A entrada da ação deve ser um objeto.',
+    'Unknown read-artifact field.': 'Campo desconhecido ao ler o documento.',
+    'Unknown command.': 'Comando desconhecido.',
+    'Artifact exceeds the 512 KiB limit.': 'O documento ultrapassa o limite de 512 KiB.',
+  }
+  if (Object.hasOwn(exact, text)) return exact[text]
+  const patterns = [
+    [
+      /^Pantheon cockpit endpoint (\S+) did not return a valid (\S+) envelope \((.*)\)\.$/,
+      'O endpoint do painel do Pantheon $1 não devolveu um envelope $2 válido ($3).',
+    ],
+    [
+      /^Pantheon cockpit endpoint (\S+) returned no response\.[\s\S]*$/,
+      'O endpoint do painel do Pantheon $1 não respondeu. Ative o painel local com PANTHEON_COCKPIT=1 (confira PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) ou garanta que a ponte RPC do servidor Pantheon esteja registrada.',
+    ],
+    [
+      /^Pantheon cockpit endpoint (\S+) is unavailable \(([^)]*)\)\.[\s\S]*$/,
+      'O endpoint do painel do Pantheon $1 está indisponível ($2). Ative o painel local com PANTHEON_COCKPIT=1 (confira PANTHEON_COCKPIT_PORT/PANTHEON_COCKPIT_TOKEN) ou garanta que a ponte RPC do servidor Pantheon esteja registrada.',
+    ],
+    [
+      /^Pantheon cockpit endpoint (\S+) rejected the request \(HTTP 401\)\.[\s\S]*$/,
+      'O endpoint do painel do Pantheon $1 rejeitou a solicitação (HTTP 401). Defina a opção cockpitToken do plugin igual a PANTHEON_COCKPIT_TOKEN.',
+    ],
+    [
+      /^Pantheon cockpit endpoint (\S+) rejected the Host header \(HTTP 421\)\.[\s\S]*$/,
+      'O endpoint do painel do Pantheon $1 rejeitou o cabeçalho Host (HTTP 421). Use um host local configurado com PANTHEON_COCKPIT_HOST.',
+    ],
+    [
+      /^Pantheon cockpit request to (\S+) failed: (.*)$/,
+      'A solicitação ao painel do Pantheon $1 falhou: $2',
+    ],
+    [
+      /^Pantheon server RPC ([^.]+)\.([^ ]+) failed: (.*)$/,
+      'A RPC do servidor Pantheon $1.$2 falhou: $3',
+    ],
+    [
+      /^Pantheon server RPC ([^.]+)\.([^ ]+) returned no response\.$/,
+      'A RPC do servidor Pantheon $1.$2 não retornou resposta.',
+    ],
+    [
+      /^Pantheon server RPC ([^.]+)\.([^ ]+) failed \((.*)\)\.$/,
+      'A RPC do servidor Pantheon $1.$2 falhou ($3).',
+    ],
+    [
+      /^Pantheon server RPC ([^.]+)\.([^ ]+) response could not be read: (.*)$/,
+      'Não foi possível ler a resposta da RPC do servidor Pantheon $1.$2: $3',
+    ],
+    [
+      /^Pantheon settings request to (\S+) failed: (.*)$/,
+      'A solicitação de ajustes ao Pantheon $1 falhou: $2',
+    ],
+    [
+      /^Pantheon cockpit snapshot failed: (.*)$/,
+      'Falha ao obter o resumo do painel do Pantheon: $1',
+    ],
+    [/^Artifact scan failed: (.*)$/, 'Falha ao verificar os documentos: $1'],
+    [/^Refused artifact path: (.*)\.$/, 'Caminho de documento recusado: $1.'],
+    [/^Unable to read (.*): (.*)$/, 'Não foi possível ler $1: $2'],
+    [/^Unable to read (.*)\.$/, 'Não foi possível ler $1.'],
+    [
+      /^Action (.*) is not an allowed read-only Cockpit action\.$/,
+      'A ação $1 não é permitida no painel somente leitura.',
+    ],
+    [
+      /^Board message body must be between 1 and (\d+) characters\.$/,
+      'O texto da mensagem do mural deve ter entre 1 e $1 caracteres.',
+    ],
+    [
+      /^Settings patch must contain only allowed sections: (.*)\.$/,
+      'A alteração de ajustes deve conter somente seções permitidas: $1.',
+    ],
+    [
+      /^The host Http service is not available in this window\.[\s\S]*$/,
+      'O serviço Http do host não está disponível nesta janela. Ative o painel local com PANTHEON_COCKPIT=1 ou garanta que a ponte RPC do servidor Pantheon esteja registrada.',
+    ],
+  ]
+  for (const [pattern, replacement] of patterns) {
+    if (pattern.test(text)) return text.replace(pattern, replacement)
+  }
+  return text
+}
+
 function formatUsdOrUnreported(value, locale) {
   const num = asNumber(value, NaN)
   if (!Number.isFinite(num) || num < 0) return `— (${tr(locale, 'unreported', 'não informado')})`
@@ -396,6 +524,7 @@ module.exports = {
   selectNode,
   inputNode,
   collapsibleNode,
+  localizeGuiMessage,
   formatUsdOrUnreported,
   formatBytes,
 }
