@@ -67,7 +67,7 @@ Escala definida antes das notas:
 | Retomada após queda | 2 | 2 | O ledger sobrevive, mas nenhum código retoma workers interrompidos |
 | Pausar, cancelar, reatribuir | 0 | 0 | Não há ferramenta |
 | Memória e contexto | 6 | 6 | Funciona. A fronteira com checkpoints é a [issue 586](https://github.com/ils15/pantheon-opencode/issues/586) |
-| Rota de modelo | 4 | 4 | `route-validation.ts` existe sem uso, [issue 583](https://github.com/ils15/pantheon-opencode/issues/583) |
+| Rota de modelo | 4 | 4 | Validação e reserva em `src/pantheon/host-model-catalog.ts`, `src/pantheon/required-route-reservation.ts` e `src/pantheon/step-runner.ts` (`route-validation.ts` foi removido); gaps restantes na [issue 583](https://github.com/ils15/pantheon-opencode/issues/583) |
 | TUI | 5 | 7 | Conteúdo cortado em 80x24 e selo verde com a proteção desligada. Corrigido e testado no terminal |
 | GUI do Desktop | 4 | 6 | Não mostrava subagentes. Corrigido, falta validar no Desktop real |
 | Agentes externos (MCP) | 4 | 7 | Ponte corrigida no PR 595 |

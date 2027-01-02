@@ -1547,6 +1547,7 @@ export function createStepLedgerTool(
   sessionDomain?: SubSessionDomainLike,
   getAgent?: OutsideCallerHost['getAgent'],
   hostModelCatalog?: readonly NormalizedHostModel[],
+  getHostModelCatalog?: () => Promise<readonly NormalizedHostModel[] | undefined>,
 ): PantheonToolDef {
   const callerHost: OutsideCallerHost = {
     getSession:
@@ -1948,6 +1949,7 @@ export function createStepLedgerTool(
         const key = assertSafeStepKey(input.stepKey)
 
         let requiredRoute: { providerID: string; id: string; variant?: string } | undefined
+        let effectiveHostModelCatalog = hostModelCatalog
         if (
           (action === 'execute_step' || action === 'spawn_ephemeral') &&
           input.model !== undefined
@@ -1966,7 +1968,11 @@ export function createStepLedgerTool(
           )
             return jsonResult({ ok: false, error: 'invalid_model_route' })
           requiredRoute = input.model as { providerID: string; id: string; variant?: string }
-          const error = validateRequiredModelRoute(requiredRoute, hostModelCatalog)
+          if (getHostModelCatalog) {
+            // Fail closed on read error rather than falling back to a stale setup snapshot.
+            effectiveHostModelCatalog = await getHostModelCatalog().catch(() => undefined)
+          }
+          const error = validateRequiredModelRoute(requiredRoute, effectiveHostModelCatalog)
           if (error) return jsonResult({ ok: false, error, requestedRoute: requiredRoute })
         }
 
@@ -2209,8 +2215,12 @@ export function createStepLedgerTool(
           let ok = false
           try {
             const runOut = await runAtomicStepSubSession({
-              ...(requiredRoute && hostModelCatalog
-                ? { model: requiredRoute, requiredModelRoute: true, hostModelCatalog }
+              ...(requiredRoute && effectiveHostModelCatalog
+                ? {
+                    model: requiredRoute,
+                    requiredModelRoute: true,
+                    hostModelCatalog: effectiveHostModelCatalog,
+                  }
                 : {}),
               sessionDomain,
               cwd,
@@ -2333,8 +2343,8 @@ export function createStepLedgerTool(
               ...(typeof input.baseAgent === 'string' && input.baseAgent.trim()
                 ? { baseAgent: input.baseAgent.trim() }
                 : {}),
-              ...(requiredRoute && hostModelCatalog
-                ? { model: requiredRoute, hostModelCatalog }
+              ...(requiredRoute && effectiveHostModelCatalog
+                ? { model: requiredRoute, hostModelCatalog: effectiveHostModelCatalog }
                 : {}),
               ...(typeof input.readOnly === 'boolean' ? { readOnly: input.readOnly } : {}),
               ...(Array.isArray(input.skills)

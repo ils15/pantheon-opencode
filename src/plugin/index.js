@@ -20241,7 +20241,7 @@ function validScope(value) {
     return spec.type === "integer" ? Number.isSafeInteger(v) && v >= 0 : typeof v === "boolean";
   });
 }
-function createStepLedgerTool(fallbackDir, sessionDomain, getAgent, hostModelCatalog) {
+function createStepLedgerTool(fallbackDir, sessionDomain, getAgent, hostModelCatalog, getHostModelCatalog) {
   const callerHost = {
     getSession: typeof sessionDomain?.get === "function" ? async (input) => sessionDomain.get?.(input) : void 0,
     getAgent
@@ -20573,6 +20573,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent, hostModelCat
         }
         const key = assertSafeStepKey(input.stepKey);
         let requiredRoute;
+        let effectiveHostModelCatalog = hostModelCatalog;
         if ((action === "execute_step" || action === "spawn_ephemeral") && input.model !== void 0) {
           const route = input.model;
           if (!route || typeof route !== "object" || Array.isArray(route) || Object.keys(route).some((key2) => !["providerID", "id", "variant"].includes(key2)) || [
@@ -20582,7 +20583,10 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent, hostModelCat
           ].some((v) => typeof v !== "string" || !v.trim()))
             return jsonResult3({ ok: false, error: "invalid_model_route" });
           requiredRoute = input.model;
-          const error = validateRequiredModelRoute(requiredRoute, hostModelCatalog);
+          if (getHostModelCatalog) {
+            effectiveHostModelCatalog = await getHostModelCatalog().catch(() => void 0);
+          }
+          const error = validateRequiredModelRoute(requiredRoute, effectiveHostModelCatalog);
           if (error) return jsonResult3({ ok: false, error, requestedRoute: requiredRoute });
         }
         if (action === "attach_ephemeral") {
@@ -20766,7 +20770,11 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent, hostModelCat
           let ok = false;
           try {
             const runOut = await runAtomicStepSubSession({
-              ...requiredRoute && hostModelCatalog ? { model: requiredRoute, requiredModelRoute: true, hostModelCatalog } : {},
+              ...requiredRoute && effectiveHostModelCatalog ? {
+                model: requiredRoute,
+                requiredModelRoute: true,
+                hostModelCatalog: effectiveHostModelCatalog
+              } : {},
               sessionDomain,
               cwd,
               stepKey: key,
@@ -20858,7 +20866,7 @@ function createStepLedgerTool(fallbackDir, sessionDomain, getAgent, hostModelCat
               role,
               objective,
               ...typeof input.baseAgent === "string" && input.baseAgent.trim() ? { baseAgent: input.baseAgent.trim() } : {},
-              ...requiredRoute && hostModelCatalog ? { model: requiredRoute, hostModelCatalog } : {},
+              ...requiredRoute && effectiveHostModelCatalog ? { model: requiredRoute, hostModelCatalog: effectiveHostModelCatalog } : {},
               ...typeof input.readOnly === "boolean" ? { readOnly: input.readOnly } : {},
               ...Array.isArray(input.skills) ? {
                 skills: input.skills.filter(
@@ -39239,7 +39247,8 @@ function createV2ToolDefinitions(visionRuntime, shadow = {}, jevRuntime, hostLoc
       hostLocationDirectory,
       shadow.sessionDomain,
       shadow.getAgent,
-      normalizeHostModelCatalog(hostCatalog)
+      normalizeHostModelCatalog(hostCatalog),
+      shadow.getHostModelCatalog
     )
   );
   definitions.push(createAgentForgeTool(hostLocationDirectory, shadow.agentForgePermission));
@@ -40269,7 +40278,8 @@ async function registerV2Tools(context, lifecycle) {
         ...host.session !== void 0 ? { sessionDomain: host.session } : {},
         editPermission: createEditPermissionGate(permissionAssert),
         agentForgePermission: createAgentForgePermissionGate(permissionAssert),
-        getAgent: hostAgentLookup(context)
+        getAgent: hostAgentLookup(context),
+        getHostModelCatalog: () => readHostModelCatalog(context)
       },
       runtime,
       host.location?.directory,

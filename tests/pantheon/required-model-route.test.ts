@@ -405,3 +405,192 @@ test('required route rejects reused sessions with the wrong agent or parent with
   assert.equal(prompts, 0)
   assert.equal(removes, 0)
 })
+
+test('two projects with distinct catalogs and overrides stay isolated', async (t) => {
+  const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { readModelConfiguration } = await import('../../src/pantheon/model-overrides.ts')
+  const { createStepLedgerTool } = await import('../../src/pantheon/step-ledger.ts')
+
+  const projectA = mkdtempSync(join(tmpdir(), 'route-project-a-'))
+  const projectB = mkdtempSync(join(tmpdir(), 'route-project-b-'))
+  t.after(() => {
+    rmSync(projectA, { recursive: true, force: true })
+    rmSync(projectB, { recursive: true, force: true })
+  })
+
+  mkdirSync(join(projectA, '.pantheon'), { recursive: true })
+  mkdirSync(join(projectB, '.pantheon'), { recursive: true })
+  writeFileSync(
+    join(projectA, '.pantheon', 'active-preset.json'),
+    JSON.stringify({
+      overrides: { agents: { brontes: { model: 'acme/alpha', variant: 'high' } } },
+    }),
+  )
+  writeFileSync(
+    join(projectB, '.pantheon', 'active-preset.json'),
+    JSON.stringify({
+      overrides: { agents: { brontes: { model: 'beta/second', variant: 'low' } } },
+    }),
+  )
+
+  const configA = readModelConfiguration({
+    candidates: [join(projectA, '.pantheon', 'active-preset.json')],
+    env: {},
+  })
+  const configB = readModelConfiguration({
+    candidates: [join(projectB, '.pantheon', 'active-preset.json')],
+    env: {},
+  })
+  assert.deepEqual(configA.overrides.brontes, { model: 'acme/alpha', variant: 'high' })
+  assert.deepEqual(configB.overrides.brontes, { model: 'beta/second', variant: 'low' })
+
+  const modelA = { providerID: 'acme', id: 'alpha', variant: 'high' }
+  const modelB = { providerID: 'beta', id: 'second', variant: 'low' }
+  const prompts: string[] = []
+  const makeSessions = (dir: string, model: SessionModelRef) => ({
+    create: async () => ({ id: `ses-${model.id}` }),
+    get: async () => ({
+      id: `ses-${model.id}`,
+      agent: 'brontes',
+      location: { directory: dir },
+      model,
+    }),
+    prompt: async () => {
+      prompts.push(`${model.providerID}/${model.id}`)
+    },
+  })
+
+  const toolA = createStepLedgerTool(projectA, makeSessions(projectA, modelA), undefined, [
+    { providerID: 'acme', id: 'alpha', variants: ['high'] },
+  ])
+  const toolB = createStepLedgerTool(projectB, makeSessions(projectB, modelB), undefined, [
+    { providerID: 'beta', id: 'second', variants: ['low'] },
+  ])
+
+  const run = async (
+    tool: ReturnType<typeof createStepLedgerTool>,
+    dir: string,
+    stepKey: string,
+    model: SessionModelRef,
+  ) => {
+    const base = { stepKey, agent: 'brontes', objective: 'test project isolation' }
+    await tool.execute({ ...base, action: 'init_step' }, { directory: dir })
+    const res = await tool.execute({ ...base, action: 'execute_step', model }, { directory: dir })
+    return JSON.parse(String(res.output))
+  }
+
+  const crossA = await run(toolA, projectA, 'reject-b', modelB)
+  assert.equal(crossA.ok, false)
+  assert.match(crossA.error ?? '', /not in the host catalog/)
+  assert.equal(prompts.length, 0)
+
+  const crossB = await run(toolB, projectB, 'reject-a', modelA)
+  assert.equal(crossB.ok, false)
+  assert.match(crossB.error ?? '', /not in the host catalog/)
+  assert.equal(prompts.length, 0)
+
+  const okA = await run(toolA, projectA, 'allow-a', modelA)
+  assert.equal(okA.sessionID, 'ses-alpha')
+  assert.equal(okA.turnsUsed, 1)
+  assert.deepEqual(okA.requestedRoute, modelA)
+  assert.deepEqual(okA.resolvedRoute, modelA)
+  assert.deepEqual(okA.observedRoute, modelA)
+  const okB = await run(toolB, projectB, 'allow-b', modelB)
+  assert.equal(okB.sessionID, 'ses-second')
+  assert.equal(okB.turnsUsed, 1)
+  assert.deepEqual(okB.requestedRoute, modelB)
+  assert.deepEqual(okB.resolvedRoute, modelB)
+  assert.deepEqual(okB.observedRoute, modelB)
+  assert.deepEqual(prompts, ['acme/alpha', 'beta/second'])
+})
+
+test('getHostModelCatalog refreshes per required-route call, fails closed on error, and skips when model is omitted', async (t) => {
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const { createStepLedgerTool } = await import('../../src/pantheon/step-ledger.ts')
+
+  const cwd = mkdtempSync(join(tmpdir(), 'route-dynamic-catalog-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+
+  const staleModel = { providerID: 'acme', id: 'old', variant: 'high' }
+  const freshModel = { providerID: 'acme', id: 'new', variant: 'low' }
+  const prompts: string[] = []
+  let activeModel: SessionModelRef = staleModel
+  let catalogCalls = 0
+  let liveCatalog:
+    | (() => Promise<
+        | readonly { providerID: string; id: string; variants?: string[]; enabled?: boolean }[]
+        | undefined
+      >)
+    | undefined
+
+  const sessions = {
+    create: async () => ({ id: 'ses-dyn' }),
+    get: async () => ({
+      id: 'ses-dyn',
+      agent: 'brontes',
+      location: { directory: cwd },
+      model: activeModel,
+    }),
+    prompt: async () => {
+      prompts.push(`${activeModel.providerID}/${activeModel.id}`)
+    },
+  }
+
+  const tool = createStepLedgerTool(
+    cwd,
+    sessions,
+    undefined,
+    [{ providerID: 'acme', id: 'old', variants: ['high'] }],
+    () => {
+      catalogCalls++
+      return liveCatalog ? liveCatalog() : Promise.resolve(undefined)
+    },
+  )
+
+  const run = async (stepKey: string, model?: SessionModelRef) => {
+    const base = { stepKey, agent: 'brontes', objective: 'test dynamic catalog' }
+    await tool.execute({ ...base, action: 'init_step' }, { directory: cwd })
+    const res = await tool.execute(
+      { ...base, action: 'execute_step', ...(model ? { model } : {}) },
+      { directory: cwd },
+    )
+    return JSON.parse(String(res.output))
+  }
+
+  // Omitting model does not invoke the live catalog reader.
+  await run('no-route')
+  assert.equal(catalogCalls, 0)
+  assert.equal(prompts.length, 1)
+
+  // Refreshed catalog disables the stale model and enables the new one.
+  liveCatalog = async () => [
+    { providerID: 'acme', id: 'old', variants: ['high'], enabled: false },
+    { providerID: 'acme', id: 'new', variants: ['low'], enabled: true },
+  ]
+  const rejectedStale = await run('reject-stale', staleModel)
+  assert.equal(rejectedStale.ok, false)
+  assert.match(rejectedStale.error ?? '', /disabled/)
+  assert.equal(catalogCalls, 1)
+  assert.equal(prompts.length, 1)
+
+  activeModel = freshModel
+  const acceptedFresh = await run('accept-fresh', freshModel)
+  assert.equal(acceptedFresh.sessionID, 'ses-dyn')
+  assert.deepEqual(acceptedFresh.observedRoute, freshModel)
+  assert.equal(catalogCalls, 2)
+  assert.equal(prompts.length, 2)
+
+  // Throwing reader fails closed instead of falling back to the stale snapshot.
+  liveCatalog = async () => {
+    throw new Error('host catalog unavailable')
+  }
+  const failedClosed = await run('fail-closed', staleModel)
+  assert.equal(failedClosed.ok, false)
+  assert.match(failedClosed.error ?? '', /catalog is unavailable/)
+  assert.equal(catalogCalls, 3)
+  assert.equal(prompts.length, 2)
+})

@@ -34,6 +34,7 @@ import { createDeepworkTool } from './deepwork/deepwork-tool.ts'
 import { createHashlineEditTool, type HashlineToolResult } from './hashline/tool.ts'
 import { type HostToolCalls, hasToolCall } from './host-capabilities.ts'
 import type { AgentForgePermissionGate, EditPermissionGate } from './host-edit-permission.ts'
+import type { NormalizedHostModel } from './host-model-catalog.ts'
 import { createV2JevDecisionDefinition, type V2JevDecisionRuntime } from './jev-decision-tool.ts'
 import { createNativeMemoryAndPersistenceTools } from './native-memory-tools.ts'
 import { createV2VisionTool, type V2VisionRuntime } from './native-vision.ts'
@@ -431,6 +432,8 @@ export interface V2ToolShadowOptions {
   readonly agentForgePermission?: AgentForgePermissionGate
   /** Host lookup of an agent, to learn what a caller outside the roster may do. */
   readonly getAgent?: OutsideCallerHost['getAgent']
+  /** Optional live host model catalog reader for required-route validation per call. */
+  readonly getHostModelCatalog?: () => Promise<readonly NormalizedHostModel[] | undefined>
 }
 
 /**
@@ -591,6 +594,7 @@ export function createV2ToolDefinitions(
       shadow.sessionDomain,
       shadow.getAgent,
       normalizeHostModelCatalog(hostCatalog),
+      shadow.getHostModelCatalog,
     ),
   )
   definitions.push(createAgentForgeTool(hostLocationDirectory, shadow.agentForgePermission))
