@@ -926,9 +926,25 @@ function validateSameWaveOwnedFilesOverlap(
 
 type LaunchAction = 'execute_step' | 'spawn_ephemeral' | 'verify_ephemeral'
 
+async function hostAgentMode(host: OutsideCallerHost, target: string): Promise<string | undefined> {
+  try {
+    const lookup = await host.getAgent?.({ agentID: target })
+    const role =
+      lookup && typeof lookup === 'object' && 'data' in lookup
+        ? (lookup as { data?: unknown }).data
+        : lookup
+    const mode = role && typeof role === 'object' ? (role as { mode?: unknown }).mode : undefined
+    return typeof mode === 'string' ? mode : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Why this caller may not start `targetAgent`, or `undefined` when it may. The
  * matrix decides for roster agents; the host is asked about any other one.
+ * The target's effective project mode is also checked: a `primary` agent cannot
+ * be launched as a step or ephemeral worker.
  */
 async function launchDenial(
   context: unknown,
@@ -949,6 +965,9 @@ async function launchDenial(
     message = outsideCallerRefusal(outside, target) ?? outsideCallerRuleRefusal(outside, target)
   } else if (!isCallerAllowedToTarget(caller, target)) {
     message = `Caller "${caller}" is not allowed to delegate ${action} to "${target}" (zeus -> any; athena/brontes -> apollo only). Every launch of it from here gets this same answer: do your part and return the rest to the agent that called you, or tell the user to switch the conversation to @zeus.`
+  }
+  if (message === undefined && (await hostAgentMode(host, target)) === 'primary') {
+    message = `Agent "${target}" has mode "primary" in this project, so it cannot be started as a subagent worker. Change its project agent mode to "all" or "subagent", or do that work in the main conversation instead.`
   }
   if (message === undefined) return undefined
   return {

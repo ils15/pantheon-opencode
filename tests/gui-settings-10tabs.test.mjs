@@ -412,3 +412,84 @@ test('bridge.applySettings allows all 6 writable sections and rejects unknown ke
   assert.equal(bad.ok, false)
   assert.equal(bad.code, 'invalid_input')
 })
+
+test('Portuguese settings never mix English notices or untranslated release notes', () => {
+  assert.equal(
+    viewModule.localizeGuiMessage('pt', 'Settings RPC unavailable.'),
+    'RPC de ajustes indisponível.',
+  )
+  assert.match(
+    viewModule.localizeGuiMessage(
+      'pt',
+      'Pantheon cockpit endpoint http://127.0.0.1:4747 rejected the request (HTTP 401). Set the plugin option cockpitToken to match PANTHEON_COCKPIT_TOKEN.',
+    ),
+    /^O endpoint do painel do Pantheon .* rejeitou a solicitação \(HTTP 401\)\./,
+  )
+  assert.equal(
+    viewModule.localizeGuiMessage('en', 'Settings RPC unavailable.'),
+    'Settings RPC unavailable.',
+  )
+
+  const data = {
+    ...fullSettings,
+    changelog: {
+      entries: [
+        {
+          version: '2.14.0',
+          date: '2027-01-01',
+          highlights: ['English source bullet'],
+          highlightsPt: ['Resumo em português'],
+        },
+        { version: '2.11.1', date: '2026-12-23', highlights: ['Added 10 settings tabs'] },
+      ],
+    },
+    doctor: {
+      ...fullSettings.doctor,
+      checks: [
+        {
+          id: 'plugin-version',
+          label: 'Plugin version',
+          labelPt: 'Versão do plugin',
+          status: 'ok',
+          detail: 'v2.14.0',
+          detailPt: 'v2.14.0',
+        },
+      ],
+    },
+  }
+
+  const ptChangelog = renderTab('changelog', { locale: 'pt', data })
+  const ptChangelogText = collectTexts(ptChangelog.nodes).join('\n')
+  assert.match(ptChangelogText, /Resumo em português/)
+  assert.match(ptChangelogText, /Resumo em português ainda não disponível/)
+  assert.doesNotMatch(ptChangelogText, /English source bullet|Added 10 settings tabs/)
+
+  const enChangelog = renderTab('changelog', { locale: 'en', data })
+  const enChangelogText = collectTexts(enChangelog.nodes).join('\n')
+  assert.match(enChangelogText, /English source bullet/)
+  assert.match(enChangelogText, /Added 10 settings tabs/)
+
+  const ptDoctor = renderTab('doctor', { locale: 'pt', data }).nodes.find((n) => n.type === 'table')
+    .args[0]
+  assert.equal(ptDoctor.rows[0].label, 'Versão do plugin')
+  const enDoctor = renderTab('doctor', { locale: 'en', data }).nodes.find((n) => n.type === 'table')
+    .args[0]
+  assert.equal(enDoctor.rows[0].label, 'Plugin version')
+
+  const { ui, nodes } = createUiMock()
+  viewModule.renderSettings(ui, viewMock, {
+    locale: 'pt',
+    tab: 'settings',
+    settingsTab: 'gates',
+    settingsState: { status: 'unavailable', error: 'Settings RPC unavailable.', data: null },
+    settingsDraft: {},
+    prefs: { tab: 'settings', locale: 'pt', full: false },
+    snapshotState: { status: 'ready', snapshot: baseSnapshot, fetchedAt: 1 },
+    artifacts: { status: 'ready', items: [] },
+    bridge: { rpcReady: false, rpcEnabled: true, baseUrl: 'http://127.0.0.1:4747' },
+    actions: {},
+  })
+  const settingsText = collectTexts(nodes).join('\n')
+  assert.match(settingsText, /RPC de ajustes indisponível\./)
+  assert.doesNotMatch(settingsText, /Settings RPC unavailable\./)
+})

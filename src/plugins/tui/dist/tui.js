@@ -59,6 +59,83 @@ function portugueseReleaseItems(version) {
 			title: "Revisão",
 			detail: "Aprove uma branch com uma lista de observações."
 		}];
+		case "2.13.2": return [{
+			title: "A equipe também funciona a partir do build",
+			detail: "O agente com que o OpenCode abre agora pode iniciar especialistas e workers paralelos."
+		}, {
+			title: "Veja seus limites",
+			detail: "A barra lateral mostra quanto você já usou do limite de 16 provedores."
+		}];
+		case "2.13.1": return [
+			{
+				title: "As imagens chegam ao modelo",
+				detail: "Um modelo que enxerga agora vê as imagens diretamente."
+			},
+			{
+				title: "O modelo de decisão age sozinho",
+				detail: "Quando ligado, ele revisa cada mudança concluída e pede revisão quando vê risco."
+			},
+			{
+				title: "Qualquer modelo de decisão",
+				detail: "Jev, Gemini Decision ou GPT-6 Luna funcionam do mesmo jeito."
+			},
+			{
+				title: "Promessa não é resposta",
+				detail: "Um turno que só promete é avisado uma vez."
+			}
+		];
+		case "2.13.0": return [
+			{
+				title: "Zeus faz o trabalho",
+				detail: "Outros agentes só entram quando ajudam: 36% mais barato por acerto no teste."
+			},
+			{
+				title: "Painel mais calmo",
+				detail: "Abre no que precisa de você, depois em quem está trabalhando, e permite pausar ou parar a equipe."
+			},
+			{
+				title: "Limites que valem",
+				detail: "Até 4 workers ao mesmo tempo, um dono por arquivo e um alerta quando um worker silencia."
+			},
+			{
+				title: "Papéis que valem",
+				detail: "Athena, Themis e Iris não editam seu código-fonte; só o agente com quem você fala pergunta."
+			},
+			{
+				title: "Menos contexto por pedido",
+				detail: "Cada agente começa de 39% a 61% menor e um arquivo é lido em uma chamada."
+			},
+			{
+				title: "Concluído significa comprovado",
+				detail: "Uma tarefa do Deepwork exige evidência e dependências concluídas."
+			}
+		];
+		case "2.12.0": return [
+			{
+				title: "Configurações do Desktop em 10 abas",
+				detail: "Configurações completas do Pantheon dentro do OpenCode Desktop."
+			},
+			{
+				title: "RPC e loopback multi-workspace",
+				detail: "Compartilha a porta 4747 por diretório sem erro de porta em uso."
+			},
+			{
+				title: "Interface do Desktop refinada",
+				detail: "Telemetria J, busca na memória, canal e etiqueta no mural e resumo de custos honesto."
+			},
+			{
+				title: "TUI moderna no Linux",
+				detail: "Corrige abas presas, quebra da barra lateral, versão no Diagnóstico e modos Árvore e Ondas."
+			},
+			{
+				title: "Correções de efêmeros e Deepwork",
+				detail: "Resolve veredito em lote, deriva de cabeça, locação, init do Deepwork e encadeamento."
+			},
+			{
+				title: "Alinhamento com OpenCode 2.6.7",
+				detail: "Atualiza o plugin e adiciona segurança do roteador de decisões no Windows."
+			}
+		];
 		default: return [];
 	}
 }
@@ -1208,9 +1285,10 @@ function buildAboutTab(version, extra) {
 	};
 }
 function buildChangelogTab(version, items = [], languagePref) {
-	const isPt = languagePref === "pt-BR";
-	const localized = isPt ? portugueseReleaseItems(version) : [];
+	const requestedPt = languagePref === "pt-BR";
+	const localized = requestedPt ? portugueseReleaseItems(version) : [];
 	if (localized.length) items = localized;
+	const isPt = requestedPt && localized.length > 0;
 	const rows = [];
 	if (items.length > 0) items.forEach((item, index) => {
 		rows.push({
@@ -13765,7 +13843,7 @@ function whatsNewTitle(version, isPt = false) {
 	return `${isPt ? "O que há de novo" : "What's new"} — Pantheon v${String(version).trim().replace(/^v/i, "")}`;
 }
 /** Flat display lines for the window: group headings, `• ` bullets, `+N more`. */
-function whatsNewLines(highlights) {
+function whatsNewLines(highlights, language = "en") {
 	const lines = [];
 	for (const group of highlights.groups) {
 		if (group.heading !== null) lines.push(group.heading);
@@ -13773,7 +13851,7 @@ function whatsNewLines(highlights) {
 	}
 	if (highlights.truncated) {
 		const hidden = Math.max(0, highlights.totalItems - 12);
-		if (hidden > 0) lines.push(`${WHATS_NEW_MORE_PREFIX}${hidden} mais`);
+		if (hidden > 0) lines.push(`${WHATS_NEW_MORE_PREFIX}${hidden} ${language === "pt-BR" ? "mais" : "more"}`);
 	}
 	return lines;
 }
@@ -17119,6 +17197,9 @@ async function defaultWhatsNewStatePath(env = process.env, home = homedir()) {
 const WHATS_NEW_CLOSE_HINT = "esc/q close";
 /** Hint variant when the highlights span more than one page. */
 const WHATS_NEW_PAGES_HINT = "esc/q close · n next · p back";
+/** Portuguese footer hints; the whole dialog uses one language at a time. */
+const WHATS_NEW_CLOSE_HINT_PT = "esc/q fechar";
+const WHATS_NEW_PAGES_HINT_PT = "esc/q fechar · n próxima · p anterior";
 /** Wrap one display line between words, at most `width` columns (>= 10); `• ` items hang by two. */
 function wrapWhatsNewLine(line, width) {
 	const bounded = Number.isInteger(width) && width > 10 ? width : 76;
@@ -17152,14 +17233,16 @@ async function openWhatsNew(input) {
 	if (!force && !await shouldShowWhatsNew(version, statePath)) return false;
 	const highlights = changelogText ? extractHighlights(changelogText, version) : { ...EMPTY_HIGHLIGHTS };
 	const translated = input.language === "pt-BR" && highlights.found ? portugueseReleaseItems(version) : [];
-	const lines = translated.length ? translated.map((item) => `• ${item.title} — ${item.detail}`) : whatsNewLines(highlights);
+	const language = translated.length > 0 ? "pt-BR" : "en";
+	const lines = translated.length ? translated.map((item) => `• ${item.title} — ${item.detail}`) : whatsNewLines(highlights, language);
 	if (lines.length === 0) return false;
 	const pages = paginateWhatsNewLines(lines);
 	const data = {
 		version,
 		lines,
 		pages,
-		hint: pages.length > 1 ? WHATS_NEW_PAGES_HINT : WHATS_NEW_CLOSE_HINT
+		language,
+		hint: language === "pt-BR" ? pages.length > 1 ? WHATS_NEW_PAGES_HINT_PT : WHATS_NEW_CLOSE_HINT_PT : pages.length > 1 ? WHATS_NEW_PAGES_HINT : WHATS_NEW_CLOSE_HINT
 	};
 	show(() => data, () => {
 		markSeenWhatsNew(version, statePath);
@@ -17185,7 +17268,7 @@ function WhatsNewHost(props) {
 }
 /** Window body: title, rule, the current page (wrapped), footer action bar with OK button. */
 function WhatsNewContent(props) {
-	const isPt = () => props.isPt ?? resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
+	const isPt = () => props.data.language !== void 0 ? props.data.language === "pt-BR" : props.isPt ?? resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const panelWidth = () => props.panelWidth ?? WHATS_NEW_WIDTH;
 	const light = () => props.light === true;
 	const badgeBg = () => props.warn ?? (light() ? "#b45309" : "#fba970");

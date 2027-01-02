@@ -138,7 +138,16 @@ describe('Bilingual settings tabs rendering', () => {
   })
 
   it('renders Changelog tab cleanly without duplicated titles', () => {
-    const tabPt = buildChangelogTab(
+    const tabPt = buildChangelogTab('2.14.0', [], 'pt-BR')
+    assert.equal(tabPt.title, 'Novidades')
+    assert.equal(tabPt.groups[0].title, 'Novidades na versão v2.14.0')
+    const itemRow = tabPt.groups[0].rows[0]
+    assert.equal(itemRow.value, '', 'value column is empty to avoid title overlap')
+    assert.match(itemRow.note, /único commit/)
+  })
+
+  it('keeps one language on the Changelog tab when no Portuguese summary exists', () => {
+    const tab = buildChangelogTab(
       '2.0.4',
       [
         {
@@ -148,11 +157,12 @@ describe('Bilingual settings tabs rendering', () => {
       ],
       'pt-BR',
     )
-    assert.equal(tabPt.title, 'Novidades')
-    assert.equal(tabPt.groups[0].title, 'Novidades na versão v2.0.4')
-    const itemRow = tabPt.groups[0].rows[0]
-    assert.equal(itemRow.value, '', 'value column is empty to avoid title overlap')
-    assert.equal(itemRow.note, 'Auto-detect environments and relax directory trust checks.')
+    assert.equal(tab.title, 'Changelog')
+    assert.equal(tab.groups[0].title, "What's New in v2.0.4")
+    assert.equal(
+      tab.groups[0].rows[0].note,
+      'Auto-detect environments and relax directory trust checks.',
+    )
   })
 
   it('renders TUI tab localized in pt-BR', () => {

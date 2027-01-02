@@ -481,6 +481,10 @@ test('all 10 sections are exposed with presets, scoped gates preserving replace.
   assert.equal(initial.doctor.semanticMemory.enabled, true)
   assert.equal(initial.doctor.semanticMemory.consent, false)
   assert.equal(initial.doctor.semanticMemory.status, 'missing_consent')
+  for (const check of initial.doctor.checks) {
+    assert.equal(typeof check.labelPt, 'string', `${check.id} needs a Portuguese label`)
+    assert.equal(typeof check.detailPt, 'string', `${check.id} needs Portuguese detail`)
+  }
   assert.equal(
     initial.doctor.checks.some((c) => c.detail.includes('--fix')),
     false,

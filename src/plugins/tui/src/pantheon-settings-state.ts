@@ -862,9 +862,12 @@ export function buildChangelogTab(
   items: ChangelogHighlightItem[] = [],
   languagePref?: string | undefined,
 ): SettingsTab {
-  const isPt = languagePref === 'pt-BR'
-  const localized = isPt ? portugueseReleaseItems(version) : []
+  const requestedPt = languagePref === 'pt-BR'
+  const localized = requestedPt ? portugueseReleaseItems(version) : []
   if (localized.length) items = localized
+  // One language per screen: without a translated summary the English source
+  // items get English labels too, instead of Portuguese chrome around English text.
+  const isPt = requestedPt && localized.length > 0
   const rows: SettingsRow[] = []
   if (items.length > 0) {
     items.forEach((item, index) => {

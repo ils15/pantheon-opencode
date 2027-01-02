@@ -21,6 +21,7 @@ const {
   MAX_ARTIFACT_BYTES,
 } = require('./paths')
 const cockpitView = require('./view')
+const { localizeGuiMessage } = require('./helpers')
 const { collectWorkers, isWaiting, workersVersion } = require('./sessions')
 
 const DEFAULT_PREFS = Object.freeze({ tab: 'team', locale: 'auto', full: false })
@@ -356,14 +357,28 @@ module.exports = plugin.defineWindow((ctx) => {
   function openSession(worker) {
     const spec = { sessionId: worker.id, ...(worker.server ? { server: worker.server } : {}) }
     if (!callMaybe(Tabs, 'Open', [spec])) {
-      showToast('error', 'Could not open the conversation', worker.title || worker.id)
+      const loc = effectiveLocale()
+      showToast(
+        'error',
+        cockpitView.tr(loc, 'Could not open the conversation', 'Não foi possível abrir a conversa'),
+        worker.title || worker.id,
+      )
     }
   }
 
   function openWaiting() {
     const waiting = workers().find(isWaiting)
     if (waiting) openSession(waiting)
-    else showToast('info', 'Pantheon', 'No subagent is waiting for you.')
+    else
+      showToast(
+        'info',
+        'Pantheon',
+        cockpitView.tr(
+          effectiveLocale(),
+          'No subagent is waiting for you.',
+          'Nenhum subagente está esperando por você.',
+        ),
+      )
   }
 
   async function refresh(options) {
@@ -388,18 +403,30 @@ module.exports = plugin.defineWindow((ctx) => {
           source: result.source || 'http',
         }
       } else {
+        const loc = effectiveLocale()
         snapshotState = {
           ...snapshotState,
           status: 'error',
-          error: result?.message || 'Pantheon cockpit snapshot unavailable.',
+          error:
+            localizeGuiMessage(loc, result?.message) ||
+            cockpitView.tr(
+              loc,
+              'Pantheon cockpit snapshot unavailable.',
+              'Resumo do painel do Pantheon indisponível.',
+            ),
           source: result?.source ? result.source : null,
         }
       }
     } catch (error) {
+      const loc = effectiveLocale()
       snapshotState = {
         ...snapshotState,
         status: 'error',
-        error: `Pantheon cockpit snapshot failed: ${errorText(error)}`,
+        error: cockpitView.tr(
+          loc,
+          `Pantheon cockpit snapshot failed: ${errorText(error)}`,
+          `Falha ao obter o resumo do painel do Pantheon: ${errorText(error)}`,
+        ),
         source: null,
       }
     } finally {
@@ -530,10 +557,15 @@ module.exports = plugin.defineWindow((ctx) => {
         error: null,
       }
     } catch (error) {
+      const loc = effectiveLocale()
       artifactsState = {
         ...artifactsState,
         status: 'error',
-        error: `Artifact scan failed: ${errorText(error)}`,
+        error: cockpitView.tr(
+          loc,
+          `Artifact scan failed: ${errorText(error)}`,
+          `Falha ao verificar os documentos: ${errorText(error)}`,
+        ),
       }
     } finally {
       artifactsInFlight = false
@@ -544,11 +576,16 @@ module.exports = plugin.defineWindow((ctx) => {
   async function openArtifact(path) {
     const checked = validateArtifactFilePath(path)
     if (!checked.ok) {
+      const loc = effectiveLocale()
       artifactsState = {
         ...artifactsState,
         selectedPath: null,
         selectedContent: null,
-        error: `Refused artifact path: ${checked.error}.`,
+        error: cockpitView.tr(
+          loc,
+          `Refused artifact path: ${checked.error}.`,
+          `Caminho de documento recusado: ${checked.error}.`,
+        ),
       }
       fire()
       return
@@ -573,26 +610,44 @@ module.exports = plugin.defineWindow((ctx) => {
           error: null,
         }
       } else if (typeof text === 'string') {
+        const loc = effectiveLocale()
         artifactsState = {
           ...artifactsState,
           selectedPath: checked.path,
           selectedContent: null,
-          error: 'Artifact exceeds the 512 KiB limit.',
+          error: cockpitView.tr(
+            loc,
+            'Artifact exceeds the 512 KiB limit.',
+            'O documento ultrapassa o limite de 512 KiB.',
+          ),
         }
       } else {
+        const loc = effectiveLocale()
         artifactsState = {
           ...artifactsState,
           selectedPath: checked.path,
           selectedContent: null,
-          error: typeof readError === 'string' ? readError : `Unable to read ${checked.path}.`,
+          error:
+            typeof readError === 'string'
+              ? localizeGuiMessage(loc, readError)
+              : cockpitView.tr(
+                  loc,
+                  `Unable to read ${checked.path}.`,
+                  `Não foi possível ler ${checked.path}.`,
+                ),
         }
       }
     } catch (error) {
+      const loc = effectiveLocale()
       artifactsState = {
         ...artifactsState,
         selectedPath: checked.path,
         selectedContent: null,
-        error: `Unable to read ${checked.path}: ${errorText(error)}`,
+        error: cockpitView.tr(
+          loc,
+          `Unable to read ${checked.path}: ${errorText(error)}`,
+          `Não foi possível ler ${checked.path}: ${errorText(error)}`,
+        ),
       }
     }
     fire()
@@ -626,11 +681,20 @@ module.exports = plugin.defineWindow((ctx) => {
 
   function copyDiagnostics() {
     const text = diagnosticsText()
+    const loc = effectiveLocale()
     if (System && typeof System.CopyText === 'function') {
       callMaybe(System, 'CopyText', [text])
-      showToast('success', 'Pantheon diagnostics copied', 'No secrets are included.')
+      showToast(
+        'success',
+        cockpitView.tr(loc, 'Pantheon diagnostics copied', 'Diagnóstico do Pantheon copiado'),
+        cockpitView.tr(loc, 'No secrets are included.', 'Nenhum segredo foi incluído.'),
+      )
     } else {
-      showToast('info', 'Pantheon diagnostics', text)
+      showToast(
+        'info',
+        cockpitView.tr(loc, 'Pantheon diagnostics', 'Diagnóstico do Pantheon'),
+        text,
+      )
     }
   }
 
@@ -693,7 +757,7 @@ module.exports = plugin.defineWindow((ctx) => {
       showToast(
         'error',
         cockpitView.tr(loc, 'Message not sent', 'Mensagem não enviada'),
-        result?.message ||
+        localizeGuiMessage(loc, result?.message) ||
           cockpitView.tr(
             loc,
             'This version of OpenCode only lets this window read. See Diagnostics.',
@@ -718,7 +782,7 @@ module.exports = plugin.defineWindow((ctx) => {
               'The batch needs manual recovery. Open its original destination checkout and run resume_mission there for details.',
               'O lote precisa de recuperação manual. Abra a cópia de destino original e execute resume_mission para ver os detalhes.',
             )
-          : result?.message ||
+          : localizeGuiMessage(loc, result?.message) ||
               cockpitView.tr(
                 loc,
                 'The Pantheon server did not answer.',
@@ -751,9 +815,12 @@ module.exports = plugin.defineWindow((ctx) => {
         data: result.json || null,
       }
     } else {
+      const loc = effectiveLocale()
       settingsState = {
         status: 'unavailable',
-        error: result?.message || 'Settings RPC unavailable.',
+        error:
+          localizeGuiMessage(loc, result?.message) ||
+          cockpitView.tr(loc, 'Settings RPC unavailable.', 'RPC de ajustes indisponível.'),
         data: settingsState.data,
       }
     }
@@ -857,7 +924,7 @@ module.exports = plugin.defineWindow((ctx) => {
       showToast(
         'error',
         cockpitView.tr(loc, 'The change was not saved', 'A mudança não foi salva'),
-        result?.message ||
+        localizeGuiMessage(loc, result?.message) ||
           cockpitView.tr(
             loc,
             'Pantheon did not accept the change.',
@@ -895,7 +962,7 @@ module.exports = plugin.defineWindow((ctx) => {
       showToast(
         'error',
         cockpitView.tr(loc, 'The change was not saved', 'A mudança não foi salva'),
-        result?.message ||
+        localizeGuiMessage(loc, result?.message) ||
           cockpitView.tr(
             loc,
             'Pantheon did not accept the change.',
@@ -920,11 +987,14 @@ module.exports = plugin.defineWindow((ctx) => {
           : []
       memorySearch = { status: 'ready', query: trimmed, results, error: '' }
     } else {
+      const loc = effectiveLocale()
       memorySearch = {
         status: 'error',
         query: trimmed,
         results: [],
-        error: result?.message || 'Memory search failed.',
+        error:
+          localizeGuiMessage(loc, result?.message) ||
+          cockpitView.tr(loc, 'Memory search failed.', 'Falha na busca da memória.'),
       }
     }
     fire()

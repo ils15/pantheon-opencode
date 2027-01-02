@@ -75,7 +75,10 @@ export function WhatsNewContent(props: {
   onNext?: () => void
   onPrev?: () => void
 }) {
-  const isPt = () => props.isPt ?? resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR'
+  const isPt = () =>
+    props.data.language !== undefined
+      ? props.data.language === 'pt-BR'
+      : (props.isPt ?? resolveLanguage(tuiPrefs().layout?.language) === 'pt-BR')
   const panelWidth = () => props.panelWidth ?? WHATS_NEW_WIDTH
   const light = () => props.light === true
   const badgeBg = () => props.warn ?? (light() ? '#b45309' : '#fba970')

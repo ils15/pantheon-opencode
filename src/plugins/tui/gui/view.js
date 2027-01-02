@@ -37,6 +37,7 @@ const {
   selectNode,
   inputNode,
   collapsibleNode,
+  localizeGuiMessage,
   formatUsdOrUnreported,
   formatBytes,
 } = require('./helpers')
@@ -153,7 +154,7 @@ function renderEndpointStatus(ui, view, locale, snapshotState, bridge, actions) 
     ui,
     tr(locale, 'Cockpit endpoint error', 'Erro no endpoint do cockpit'),
     [
-      ui.text(asText(state.error, 'Cockpit endpoint error'), {
+      ui.text(localizeGuiMessage(locale, asText(state.error, 'Cockpit endpoint error')), {
         size: 12,
         color: 'status-danger',
         wrap: true,
@@ -304,7 +305,7 @@ function renderArtifacts(ui, view, state) {
       }),
     ]),
     asText(artifacts.error, '').length > 0
-      ? ui.text(asText(artifacts.error, ''), {
+      ? ui.text(localizeGuiMessage(locale, asText(artifacts.error, '')), {
           size: 11,
           color: 'status-danger',
           wrap: true,
@@ -420,7 +421,13 @@ function renderMemorySearchPanel(ui, view, state) {
         onPress: view.Handler(() => actions.runMemorySearch?.(query)),
       }),
     ]),
-    error.length > 0 ? ui.text(error, { size: 11, color: 'status-danger', wrap: true }) : null,
+    error.length > 0
+      ? ui.text(localizeGuiMessage(locale, error), {
+          size: 11,
+          color: 'status-danger',
+          wrap: true,
+        })
+      : null,
     results.length > 0
       ? ui.col(
           { w: 'full', gap: 4 },
@@ -1114,14 +1121,25 @@ function renderChangelogSettingsTab(ui, locale, data) {
       }),
     ]
   }
+  const isPt = tr(locale, 'en', 'pt') === 'pt'
   return entries.map((entry, idx) => {
     const version = asText(safeGet(entry, 'version'), '?')
     const date = asText(safeGet(entry, 'date'), '')
     const pt = stringItems(safeGet(entry, 'highlightsPt'), 30)
-    const highlights =
-      tr(locale, 'en', 'pt') === 'pt' && pt.length
+    // One language per screen: a Portuguese view never mixes untranslated
+    // English highlights into the list; older entries stay named with a
+    // localized pointer instead.
+    const highlights = isPt
+      ? pt.length > 0
         ? pt
-        : stringItems(safeGet(entry, 'highlights'), 30)
+        : [
+            tr(
+              locale,
+              'Summary in Portuguese not available yet; see CHANGELOG.md.',
+              'Resumo em português ainda não disponível; consulte o CHANGELOG.md.',
+            ),
+          ]
+      : stringItems(safeGet(entry, 'highlights'), 30)
     return collapsibleNode(
       ui,
       `changelog-${version}-${idx}`,
@@ -1175,12 +1193,22 @@ function renderDoctorSettingsTab(ui, locale, data) {
             { key: 'status', title: 'Status', width: 72 },
             { key: 'detail', title: tr(locale, 'Detail', 'Detalhe') },
           ],
-          rows: checks.map((c, idx) => ({
-            id: asText(safeGet(c, 'id'), `check-${idx}`),
-            label: asText(safeGet(c, 'label'), asText(safeGet(c, 'id'), '—')),
-            status: asText(safeGet(c, 'status'), 'ok'),
-            detail: asText(safeGet(c, 'detail'), ''),
-          })),
+          rows: checks.map((c, idx) => {
+            const isPt = tr(locale, 'en', 'pt') === 'pt'
+            return {
+              id: asText(safeGet(c, 'id'), `check-${idx}`),
+              label: isPt
+                ? asText(
+                    safeGet(c, 'labelPt') ?? safeGet(c, 'label'),
+                    asText(safeGet(c, 'id'), '-'),
+                  )
+                : asText(safeGet(c, 'label'), asText(safeGet(c, 'id'), '-')),
+              status: asText(safeGet(c, 'status'), 'ok'),
+              detail: isPt
+                ? asText(safeGet(c, 'detailPt') ?? safeGet(c, 'detail'), '')
+                : asText(safeGet(c, 'detail'), ''),
+            }
+          }),
           rowKey: 'id',
           compact: true,
         })
@@ -1201,7 +1229,20 @@ function renderDoctorSettingsTab(ui, locale, data) {
             : tr(locale, 'consent: no', 'consentimento: não'),
           asBool(safeGet(mem, 'consent')) ? 'status-success' : 'status-warning',
         ),
-        badgeNode(ui, asText(safeGet(mem, 'status'), 'idle'), 'neutral'),
+        badgeNode(
+          ui,
+          tr(
+            locale,
+            asText(safeGet(mem, 'status'), 'idle'),
+            {
+              active: 'ativa',
+              disabled: 'desativada',
+              missing_consent: 'falta consentimento',
+              missing_key: 'falta chave',
+            }[asText(safeGet(mem, 'status'), 'idle')] ?? asText(safeGet(mem, 'status'), 'idle'),
+          ),
+          'neutral',
+        ),
       ]),
       ui.text(
         `${tr(locale, 'Provider', 'Provedor')}: ${asText(safeGet(mem, 'provider'), '—')} · ${tr(locale, 'Model', 'Modelo')}: ${asText(safeGet(mem, 'model'), '—')} · dims: ${asText(safeGet(mem, 'dims'), '—')}`,
@@ -1328,7 +1369,7 @@ function renderPantheonSettingsSection(ui, view, state) {
   }
   if (settingsError.length > 0) {
     nodes.push(
-      ui.text(settingsError, {
+      ui.text(localizeGuiMessage(locale, settingsError), {
         size: 11,
         color: 'status-warning',
         wrap: true,
@@ -1652,6 +1693,7 @@ module.exports = {
   SETTINGS_TABS,
   RUNS_VIEWS,
   tr,
+  localizeGuiMessage,
   glyphForState,
   toneForState,
   countSteps,
