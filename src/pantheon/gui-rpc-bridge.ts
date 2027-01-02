@@ -77,7 +77,7 @@ import {
   pauseMission,
   readMission,
   requestMissionCancel,
-  resumeMission,
+  resumeMissionIfPausedAt,
 } from '../plugins/tui/src/mission-state.ts'
 import {
   appendBoardMessage as appendBoardMessageDefault,
@@ -86,6 +86,7 @@ import {
   isBoardMessageTag,
 } from './board-messages.ts'
 import { buildHeadlessSnapshot, COCKPIT_SCHEMA } from './cockpit-http.ts'
+import { recoverPendingEphemeralBatch } from './ephemeral-merge.ts'
 import {
   applyGuiSettingsPatch,
   type GuiSettingsSnapshot,
@@ -456,7 +457,9 @@ export function createGuiRpcDefinition(): GuiRpcDefinition {
           type: 'object',
           properties: {
             command: { type: 'string', enum: [...MISSION_COMMANDS] },
-            sessionID: { type: 'string', maxLength: 128, pattern: '^[A-Za-z0-9_-]+$' },
+            // OpenCode 2.6 rejects RPC schema patterns before dispatch.
+            // The handler applies SAFE_SESSION_RE to every supplied ID.
+            sessionID: { type: 'string', maxLength: 128 },
           },
           required: ['command'],
           additionalProperties: false,
@@ -978,8 +981,19 @@ function createControlMissionHandler(deps: GuiRpcHandlerDependencies): GuiRpcHan
     const root = resolveSharedPantheonRoot(deps.workspaceDir)
     try {
       if (command.ok && command.value === 'pause') pauseMission(root, 'user')
-      else if (command.ok && command.value === 'resume') resumeMission(root, 'user')
-      else if (command.ok && command.value === 'stop') {
+      else if (command.ok && command.value === 'resume') {
+        const pausedAt = readMission(root).paused?.at
+        if (!pausedAt) return okEnvelope({ ok: true })
+        // Resolve a durable batch checkpoint before allowing workers to start.
+        // Recovery is scoped to this GUI's workspace and owns all ledger writes.
+        const recovery = await recoverPendingEphemeralBatch(deps.workspaceDir)
+        if (recovery.state === 'manual_recovery') {
+          return errorEnvelope(409, 'pending_batch_manual_recovery')
+        }
+        if (!resumeMissionIfPausedAt(root, 'user', pausedAt)) {
+          return errorEnvelope(409, 'mission_changed_during_resume')
+        }
+      } else if (command.ok && command.value === 'stop') {
         requestMissionCancel(root, 'user', sessionID)
         // Mission control picks it up within a second; answer with the result.
         const deadline = Date.now() + STOP_WAIT_MS

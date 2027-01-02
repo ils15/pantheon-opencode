@@ -27,6 +27,10 @@ import {
   parseTraceparent,
   type TraceContext,
 } from './otel-exporter.ts'
+import {
+  reserveRequiredRouteSession,
+  waitForPendingModelSwitches,
+} from './required-route-reservation.ts'
 import { assistantTexts, finalReport, readSessionTranscript } from './session-transcript.ts'
 import {
   readStepLedger,
@@ -775,6 +779,7 @@ export async function runAtomicStepSubSession(
   let createdId: string | undefined = reuseId
   let sessionIdentityVerified = !input.requiredModelRoute
   let leaseAcquired = false
+  let releaseRequiredRouteSession: (() => void) | undefined
   let turnsUsed = 0
   // Set as the hop is counted, i.e. exactly when this run stops being a
   // validation attempt and becomes a real dispatch. `createdId` alone is not
@@ -814,7 +819,7 @@ export async function runAtomicStepSubSession(
         title: `Step ${stepKey}: ${objective.slice(0, 60)}`,
         agent,
         ...(input.parentSessionID ? { parentID: input.parentSessionID } : {}),
-        ...(inheritedModel ? { model: inheritedModel } : {}),
+        ...(resolvedRoute ? { model: resolvedRoute } : {}),
       })
       createdId = typeof created?.id === 'string' ? created.id : undefined
       if (!createdId) {
@@ -835,6 +840,10 @@ export async function runAtomicStepSubSession(
 
     const activeSessionId = createdId as string
     if (input.requiredModelRoute) {
+      // Keep ordinary failover and restore hooks out while the host's model
+      // observation is in flight, so a verified route cannot race a switch.
+      releaseRequiredRouteSession = reserveRequiredRouteSession(activeSessionId)
+      await waitForPendingModelSwitches(activeSessionId)
       const observed = (await sessionDomain.get?.({ sessionID: activeSessionId })) as
         | {
             id?: unknown
@@ -1184,6 +1193,7 @@ export async function runAtomicStepSubSession(
       error: cancelled ? CANCELLED_ERROR : err instanceof Error ? err.message : String(err),
     }
   } finally {
+    releaseRequiredRouteSession?.()
     if (createdId && leaseAcquired) releaseFileLease(createdId)
     if (
       !reusedSession &&

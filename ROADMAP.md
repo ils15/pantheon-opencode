@@ -37,10 +37,10 @@ Track the [single 2.14.0 milestone](https://github.com/ils15/pantheon-opencode/m
 
 1. **A lighter review that catches as much.** In [everyday jobs](docs/gains/bakery.md) the review took almost 4 of the 9 minutes of an API and half of its cost, and it also caught a customer who could become staff, a hole that three of four APIs made by one agent alone have. We tried three changes that made it lighter, and with them [a customer became staff again](bench/everyday/PLAN.md#what-came-out), so they stayed out. Next: have a check, and not only a reader, look for that hole. Then let each agent think as much as its role asks. The effort written for each one does not reach the model on OpenCode 2.6. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
 2. **Long work in large projects.** The paid tests stop at 32 files, and a small database migration still fails most of the time, with Pantheon or without it. Telling the agents what to look for [was not enough](docs/gains/measured.md#a-fix-that-did-not-go-in). Test hours of work, larger projects and work split in three or more parts, and get that migration right. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
-3. **The real Desktop app.** The window was only tested against a simulated host. Test permissions, tabs, the table and opening an agent's conversation in OpenCode Desktop itself. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
-4. **One record for the plan and its steps.** Today they are two, and they can disagree. [#604](https://github.com/ils15/pantheon-opencode/issues/604)
-5. **Tell the agents where the browser is.** In 16 runs with a screen, Pantheon spent 81 commands looking for one, and one agent alone 93. Find it once and say it. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
-6. **Screens.** A home screen that fits 50 columns, and opening a plan with the keyboard. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
+3. **The real Desktop app.** The [native Desktop 2.6.7 rehearsal](docs/internal/2.14.0-integration.md#native-desktop-follow-up) covered permissions, tabs and opening a child session. Repeat it on the release candidate and finish localizing notices. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
+4. **One record for the plan and its steps.** Deepwork and the ledger now find the same project root in linked worktrees. Finish projecting live step state to both interfaces and reconcile pending batches when resuming there. [#604](https://github.com/ils15/pantheon-opencode/issues/604)
+5. **Tell the agents where the browser is.** In 16 runs with a screen, Pantheon spent 81 commands looking for one, and one agent alone 93. Browser discovery now caches a validated local path. Measure the result on a longer workflow. [#648](https://github.com/ils15/pantheon-opencode/issues/648)
+6. **Screens.** The home screen was checked at 50 columns. The `d` shortcut opens and closes the plan. Repeat the narrow layout check on the candidate. [#605](https://github.com/ils15/pantheon-opencode/issues/605)
 7. **Smaller source files.** Split the largest modules by subject, starting with the terminal cockpit. It makes the code easier to maintain and changes nothing for users. [#643](https://github.com/ils15/pantheon-opencode/issues/643)
 
 ## Also open
@@ -65,16 +65,16 @@ Each of these stays as it is until measurements say otherwise.
 
 ## Team Work follow-up
 
-The [four-branch regression test](tests/pantheon/ephemeral-merge.test.ts) for [#698](https://github.com/ils15/pantheon-opencode/issues/698) registers existing local branches with `attach_ephemeral`. It uses real Git operations and simulated reviewer replies. Each branch still requires its own preview and apply. Each verified step still requires `complete_step`.
+The [integration record](docs/internal/2.14.0-integration.md) covers the four reviewed branches, the resulting Git commit and the passing browser checks. The local rehearsal used real Git and replayed review decisions tied to the approved commits.
 
-- **Batch integration.** Preview all approved branches on one baseline, reject overlapping files or changed approvals, and apply the group in one commit. Test that a failed check leaves the original checkout intact.
-- **Automatic completion.** Close only steps with satisfied dependencies and passing evidence for the integrated changes. Keep failed or unverified steps open and test that a dependent task can safely reuse files.
-- **Live validation.** Repeat the [Solar System](docs/gains/solar-system.md) scenario with four live workers and independent review. Record the resulting commit, step states and browser checks. Separately verify branch handoff from Hermes Agent, Claude Code and Codex through OpenCode.
+- **Batch integration.** #705 shipped the shared preview and single-commit apply to the development branch. Overlap, changed approvals and failed checks are exercised by the Git fixtures.
+- **Automatic completion and recovery.** #706 now has ledger recovery after a post-merge crash and a guard against relaunching pending members. Screen controls and installed-host recovery are still being validated.
+- **External handoff.** The structured response reader was tested with all three clients. Finish and record the independent branch handoff, review and integration for each in #708.
 
 ## Known gaps
 
 - The acceptance test against a real host (`PANTHEON_ACCEPTANCE_HOST=1`) is run by hand. CI runs the in-process mode.
-- The Desktop window was tested against a simulated host, not yet in a real OpenCode Desktop.
+- Repeat the native Desktop validation on the final release package.
 - The npm `beta` and `next` tags are moved by hand when the registry refuses the automatic move.
 
 ## How a proposal gets in

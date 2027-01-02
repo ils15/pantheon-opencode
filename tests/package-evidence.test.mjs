@@ -154,6 +154,9 @@ PY
   exit 0
 fi
 if [ "$1" = "ci" ]; then
+  case "$PWD" in
+    "$FAKE_SOURCE_ROOT"|"$FAKE_SOURCE_ROOT/src/plugins/tui") exit 92 ;;
+  esac
   case " $* " in
     *" --ignore-scripts "*) ;;
     *) touch "$FAKE_NPM_LIFECYCLE_MARKER" ;;
@@ -180,6 +183,7 @@ function runEvidence(root, mode = 'one') {
         ...process.env,
         PATH: `${fakeNpm.bin}${delimiter}${process.env.PATH}`,
         FAKE_NPM_LOG: fakeNpm.log,
+        FAKE_SOURCE_ROOT: root,
         FAKE_NPM_LIFECYCLE_MARKER: fakeNpm.lifecycleMarker,
       },
     },

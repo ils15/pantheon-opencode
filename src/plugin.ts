@@ -1665,6 +1665,7 @@ async function registerV2Tools(
         editPermission: createEditPermissionGate(permissionAssert),
         agentForgePermission: createAgentForgePermissionGate(permissionAssert),
         getAgent: hostAgentLookup(context),
+        getHostModelCatalog: () => readHostModelCatalog(context),
       },
       runtime,
       host.location?.directory,

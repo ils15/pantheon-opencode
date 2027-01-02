@@ -97,6 +97,8 @@ Se o provedor cair ou sua cota acabar, o Pantheon pode seguir com outro modelo. 
 
 `*` vale para os agentes sem lista própria. A troca aparece na conversa, e depois de 30 minutos o Pantheon volta para o primeiro modelo.
 
+Etapas que exigem explicitamente um modelo reservam a sessão desde a verificação do modelo até o envio do prompt. O fallback e a restauração automáticos aguardam o fim da etapa, mantendo a rota solicitada durante todo o envio.
+
 ## Gaste menos
 
 - Peça a `@zeus` e deixe ele escolher. Ele trabalha sozinho, a menos que outro agente acrescente algo.

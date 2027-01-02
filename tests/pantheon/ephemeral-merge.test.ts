@@ -49,11 +49,18 @@ import {
   releaseFileLease,
 } from '../../src/pantheon/file-leases.ts'
 import { captureGitCheckpoint } from '../../src/pantheon/git-checkpoint.ts'
+import { createGuiRpcHandlers } from '../../src/pantheon/gui-rpc-bridge.ts'
+import { wireMissionControl } from '../../src/pantheon/mission-control.ts'
 import {
   createStepLedgerTool,
   readStepLedger,
   updateStepLedger,
 } from '../../src/pantheon/step-ledger.ts'
+import {
+  pauseMission,
+  readMission,
+  requestMissionResume,
+} from '../../src/plugins/tui/src/mission-state.ts'
 
 function git(cwd: string, args: readonly string[]): string {
   return execFileSync('git', [...args], {
@@ -2629,9 +2636,17 @@ test('#706 recovers a landed batch after the applying process crashes', async (t
     const resumedHead = git(repo, ['rev-parse', 'HEAD'])
     assert.equal(resumedHead, initialHead)
 
-    const first = await resume()
-    assert.equal(first.batchRecovery?.state, 'completed', JSON.stringify(first))
-    assert.deepEqual(first.batchRecovery.completed.sort(), [...keys].sort())
+    pauseMission(repo, 'user')
+    const stopMissionControl = wireMissionControl(repo, undefined, 10)
+    t.after(stopMissionControl)
+    const request = requestMissionResume(repo, repo)
+    assert.ok(request)
+    const resumeDeadline = Date.now() + 2_000
+    while (readMission(repo).resumeRequest?.status === 'pending' && Date.now() < resumeDeadline) {
+      await new Promise((wake) => setTimeout(wake, 10))
+    }
+    assert.equal(readMission(repo).resumeRequest?.status, 'resumed')
+    assert.equal(readMission(repo).paused, undefined)
     assert.equal(git(repo, ['rev-parse', 'HEAD']), initialHead, 'recovery does not rewrite Git')
     assert.equal(readStepLedger(repo).pendingBatch, undefined)
     for (const stepKey of keys) {
@@ -2653,6 +2668,17 @@ test('#706 recovers a landed batch after the applying process crashes', async (t
     assert.deepEqual(readStepLedger(repo), afterFirstResume)
     assert.equal(mergeEvents.length, 4, 'second resume emits no duplicate merge events')
     assert.equal(unlockEvents.length, 1, 'second resume emits no duplicate unlock events')
+
+    pauseMission(repo, 'user')
+    updateStepLedger(repo, (ledger) => {
+      ledger.pendingBatch = pending
+    })
+    const gui = createGuiRpcHandlers({ workspaceDir: repo })
+    const guiResumed = await gui.controlMission({ command: 'resume' })
+    assert.equal(guiResumed.ok, true, JSON.stringify(guiResumed))
+    assert.equal(readMission(repo).paused, undefined)
+    assert.equal(readStepLedger(repo).pendingBatch, undefined)
+    assert.equal(mergeEvents.length, 4, 'GUI retry does not emit duplicate merge events')
   } finally {
     offMerge()
     offUnlock()

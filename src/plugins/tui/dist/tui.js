@@ -5577,11 +5577,15 @@ function readMission(root) {
 	if (!isRecord$2(raw)) return { journal: [] };
 	const pausedAt = isRecord$2(raw.paused) ? text(raw.paused.at) : void 0;
 	const cancelId = isRecord$2(raw.cancel) ? text(raw.cancel.id) : void 0;
+	const rawResume = isRecord$2(raw.resumeRequest) ? raw.resumeRequest : void 0;
 	const paused = raw.paused;
 	const cancel = raw.cancel;
 	const reason = pausedAt ? text(paused.reason) : void 0;
 	const sessionID = cancelId ? text(cancel.sessionID) : void 0;
 	const doneAt = cancelId ? text(cancel.doneAt) : void 0;
+	const resumeId = rawResume ? text(rawResume.id) : void 0;
+	const resumeStatus = rawResume?.status;
+	const resumeDetail = rawResume ? text(rawResume.detail) : void 0;
 	return {
 		...pausedAt ? { paused: {
 			at: pausedAt,
@@ -5595,6 +5599,14 @@ function readMission(root) {
 			...sessionID ? { sessionID } : {},
 			...doneAt ? { doneAt } : {},
 			...typeof cancel.stopped === "number" ? { stopped: cancel.stopped } : {}
+		} } : {},
+		...resumeId && typeof rawResume?.issuedAt === "string" && typeof rawResume.pausedAt === "string" && typeof rawResume.workspaceDir === "string" ? { resumeRequest: {
+			id: resumeId,
+			issuedAt: rawResume.issuedAt,
+			pausedAt: rawResume.pausedAt,
+			workspaceDir: rawResume.workspaceDir,
+			status: resumeStatus === "resumed" || resumeStatus === "manual_recovery" || resumeStatus === "failed" || resumeStatus === "superseded" ? resumeStatus : resumeStatus === "pending" ? "pending" : "invalid",
+			...resumeDetail ? { detail: resumeDetail } : {}
 		} } : {},
 		journal: Array.isArray(raw.journal) ? raw.journal.filter((entry) => isRecord$2(entry) && typeof entry.at === "string" && typeof entry.action === "string") : []
 	};
@@ -5673,15 +5685,30 @@ function pauseMission(root, by, reason) {
 		};
 	});
 }
-function resumeMission(root, by) {
-	return updateMission(root, (mission) => {
-		if (!mission.paused) return void 0;
-		const { paused: _paused, ...rest } = mission;
+/** Queue an exact-pause resume for the server watcher to reconcile. */
+function requestMissionResume(root, workspaceDir) {
+	let canonicalWorkspace;
+	try {
+		canonicalWorkspace = realpathSync(workspaceDir);
+	} catch {
+		return;
+	}
+	let request;
+	updateMission(root, (mission) => {
+		if (!mission.paused || mission.cancel && !mission.cancel.doneAt || mission.resumeRequest?.status === "pending") return void 0;
+		request = {
+			id: randomUUID(),
+			issuedAt: (/* @__PURE__ */ new Date()).toISOString(),
+			pausedAt: mission.paused.at,
+			workspaceDir: canonicalWorkspace,
+			status: "pending"
+		};
 		return {
-			...rest,
-			journal: [...mission.journal, missionEvent("resumed", by)]
+			...mission,
+			resumeRequest: request
 		};
 	});
+	return request;
 }
 /** Ask the server to stop every worker and close the open steps. Also lifts a pause. */
 function requestMissionCancel(root, by, sessionID) {
@@ -9816,6 +9843,25 @@ function CockpitView(props) {
 			text: stopQuestion(missionCounts(), isPt()),
 			color: ui.error()
 		};
+		const resumeRequest = snapshot().mission?.resumeRequest;
+		if (resumeRequest && resumeRequest.status !== "resumed") {
+			if (resumeRequest.status === "superseded" || resumeRequest.status === "invalid") return {
+				text: isPt() ? "Retomada ignorada; a missão continua pausada." : "Resume request was ignored; the mission remains paused.",
+				color: ui.error()
+			};
+			if (resumeRequest.status === "manual_recovery") return {
+				text: resumeRequest.detail ?? (isPt() ? "Recuperação manual necessária; a missão continua pausada." : "Manual recovery required; the mission remains paused."),
+				color: ui.error()
+			};
+			if (resumeRequest.status === "failed") return {
+				text: isPt() ? "Falha na recuperação; a missão continua pausada." : "Recovery failed; the mission remains paused.",
+				color: ui.error()
+			};
+			return {
+				text: isPt() ? "Reconciliando lote pendente…" : "Reconciling pending batch…",
+				color: ui.warning()
+			};
+		}
 		const text = missionNotice(snapshot().mission, missionCounts(), Date.now(), isPt());
 		return text ? {
 			text,
@@ -9986,7 +10032,13 @@ function CockpitView(props) {
 			refresh: () => setTick((t) => t + 1),
 			togglePause: () => {
 				const root = missionRoot(props.workspaceDir);
-				changeMission(() => snapshot().mission?.paused ? resumeMission(root, "user") : hasLiveMission(missionCounts()) && pauseMission(root, "user"));
+				if (snapshot().mission?.paused) {
+					if (!requestMissionResume(root, props.workspaceDir)) setExportNote("mission_failed");
+					setAlertNotice(null);
+					setTick((t) => t + 1);
+					return;
+				}
+				changeMission(() => hasLiveMission(missionCounts()) && pauseMission(root, "user"));
 			},
 			stopAll: () => {
 				if (!hasLiveMission(missionCounts())) return;
@@ -13752,7 +13804,7 @@ async function readChangelogForBundle(bundleUrl) {
 }
 /** The ambient build-time version, or null outside a tsdown build. */
 function embeddedVersion() {
-	return "2.13.4";
+	return "2.14.0";
 }
 /**
 * Resolve the running Pantheon version for the what's-new window: the plugin
@@ -13925,7 +13977,7 @@ function persistUpdateCheckState(previous, latest) {
 	} catch {}
 }
 function resolveRunningVersion() {
-	return "2.13.4";
+	return "2.14.0";
 }
 const NAME_WIDTH = 24;
 const VALUE_WIDTH = 32;
@@ -20232,7 +20284,7 @@ function updateCheckStateFile() {
 *  version via toast, and keeps the persistent Home/Sidebar badge updated. */
 async function checkForPantheonUpdate(context) {
 	const { statePath, readState } = updateCheckStateFile();
-	const currentVersion = "2.13.4";
+	const currentVersion = "2.14.0";
 	const initialState = readState();
 	setAvailableUpdateVersion(resolveCachedAvailableUpdate(currentVersion, initialState));
 	const nowMs = Date.now();
@@ -20984,7 +21036,7 @@ function Sidebar(props) {
 			setProp(_el$, "paddingLeft", 1);
 			setProp(_el$, "paddingRight", 1);
 			setProp(_el$2, "attributes", 1);
-			insert(_el$2, `Pantheon v2.13.4`);
+			insert(_el$2, `Pantheon v2.14.0`);
 			insert(_el$3, (() => {
 				var _c$ = memo(() => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR");
 				return () => _c$() ? `Erro no painel: ${err?.message ?? "desconhecido"}` : `Panel error: ${err?.message ?? "unknown"}`;
@@ -21052,7 +21104,7 @@ function SidebarInner(props) {
 	const ui = createCockpitPalette(context);
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
 	const has = (key) => model.blocks().some((entry) => entry.key === key);
-	const availableUpdate = useAvailableUpdate("2.13.4");
+	const availableUpdate = useAvailableUpdate("2.14.0");
 	const artifacts = useWorkspaceArtifacts(context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const compact = createCompactAction(context, model.activeSessionID, isPt);
@@ -21111,9 +21163,9 @@ function SidebarInner(props) {
 	return createComponent(SidebarView, {
 		ui,
 		isPt,
-		version: () => tuiPrefs().sidebar.header.version ? "2.13.4" : null,
+		version: () => tuiPrefs().sidebar.header.version ? "2.14.0" : null,
 		preset: () => tuiPrefs().sidebar.header.preset ? presetHeaderLine(model.preset().name ?? "", model.provider()).replace(`▸ `, "") : null,
-		update: () => formatSidebarUpdateBadge("2.13.4", availableUpdate(), isPt(), 28, ui.noColor()),
+		update: () => formatSidebarUpdateBadge("2.14.0", availableUpdate(), isPt(), 28, ui.noColor()),
 		placeholder: () => sidebarPlaceholder(props.sessionID ?? model.activeSessionID()) === null ? null : isPt() ? "Esperando a conversa…" : SIDEBAR_WAITING_LABEL,
 		get pinned() {
 			return model.isPinned;
@@ -21503,7 +21555,7 @@ function useWorkspaceArtifacts(context) {
 *  this keeps a compact Pantheon line visible on the home footer meanwhile. */
 function HomeStatus(props) {
 	const preset = useActivePreset(props.context).preset;
-	const availableUpdate = useAvailableUpdate("2.13.4");
+	const availableUpdate = useAvailableUpdate("2.14.0");
 	const artifacts = useWorkspaceArtifacts(props.context);
 	const activePlan = () => artifacts().find((entry) => entry.kind === "plan");
 	const isPt = () => resolveLanguage(tuiPrefs().layout?.language) === "pt-BR";
@@ -21521,7 +21573,7 @@ function HomeStatus(props) {
 		return olympus();
 	};
 	const muted = () => props.context.theme?.text?.muted ?? props.context.theme?.text?.base;
-	const updateBadge = () => formatUpdateBadge("2.13.4", availableUpdate(), {
+	const updateBadge = () => formatUpdateBadge("2.14.0", availableUpdate(), {
 		isPt: isPt(),
 		compact: true
 	});
@@ -21532,7 +21584,7 @@ function HomeStatus(props) {
 		const count = artifacts().length;
 		return fitHomeStatus(terminalCols(), {
 			marker: formatStatusGlyph("◈ ", noColor),
-			brand: `Pantheon v2.13.4`,
+			brand: `Pantheon v2.14.0`,
 			update: badge ? ` · ${badge}` : "",
 			cockpit: " · Cockpit",
 			settings: isPt() ? " · Ajustes" : " · Settings",
@@ -21728,7 +21780,7 @@ function PromptFooter(props) {
 const plugin = Plugin.define({
 	id: "pantheon.tui",
 	setup(context) {
-		const currentVer = "2.13.4";
+		const currentVer = "2.14.0";
 		const globalState = globalThis;
 		const existing = globalState[SINGLETON];
 		if (existing) {

@@ -16,6 +16,10 @@
 
 import { canonicalAgentName } from './agent-names.mjs'
 import { validateModelRef } from './model-overrides.ts'
+import {
+  isRequiredRouteSessionReserved,
+  switchUnreservedModel,
+} from './required-route-reservation.ts'
 
 export interface ReserveModel {
   readonly providerID: string
@@ -179,6 +183,7 @@ export function createModelFailover(options: ModelFailoverOptions) {
   return {
     /** `retry` hook. Leaves the host's decision alone unless it switched the model. */
     async onRetry(event: FailedAttempt): Promise<void> {
+      if (isRequiredRouteSessionReserved(event.sessionID)) return
       const reserves = reservesOf(event.agent)
       if (reserves.length === 0) return
       const kind = failureKind(event.error)
@@ -207,9 +212,15 @@ export function createModelFailover(options: ModelFailoverOptions) {
         untried.find((model) => !isResting(keyOf(model)) && !isResting(model.providerID)) ??
         untried[0]
       if (!next) return
+      if (isRequiredRouteSessionReserved(event.sessionID)) return
 
       try {
-        await options.switchModel({ sessionID: event.sessionID, model: next })
+        if (
+          !(await switchUnreservedModel(event.sessionID, () =>
+            options.switchModel({ sessionID: event.sessionID, model: next }),
+          ))
+        )
+          return
       } catch {
         descent.tried.add(keyOf(next))
         return
@@ -235,16 +246,23 @@ export function createModelFailover(options: ModelFailoverOptions) {
 
     /** After a turn that worked: go back to the first model once it has rested. */
     async onSuccess(sessionID: string): Promise<void> {
+      if (isRequiredRouteSessionReserved(sessionID)) return
       const descent = descents.get(sessionID)
       if (!descent) return
       descent.tried.clear()
       if (now() - descent.switchedAt < REST_MS) return
       if (isResting(keyOf(descent.original)) || isResting(descent.original.providerID)) return
-      descents.delete(sessionID)
       try {
         const current = await options.currentModel?.(sessionID)
+        if (isRequiredRouteSessionReserved(sessionID) || descents.get(sessionID) !== descent) return
+        descents.delete(sessionID)
         if (!current || !same(current, descent.current)) return
-        await options.switchModel({ sessionID, model: descent.original })
+        if (
+          !(await switchUnreservedModel(sessionID, () =>
+            options.switchModel({ sessionID, model: descent.original }),
+          ))
+        )
+          return
       } catch {
         return
       }

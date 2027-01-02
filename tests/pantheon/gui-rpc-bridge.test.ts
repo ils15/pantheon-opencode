@@ -128,6 +128,9 @@ test('registers pantheon.bridge with the six portable methods and disposes idemp
   assert.equal(snapshotSchema.additionalProperties, false)
   assert.equal(snapshotSchema.properties?.full?.type, 'boolean')
 
+  const missionSchema = fresh.methods.controlMission?.input as SchemaView
+  assert.deepEqual(missionSchema.properties?.sessionID, { type: 'string', maxLength: 128 })
+
   const boardSchema = fresh.methods.postBoardMessage?.input as SchemaView
   assert.equal(boardSchema.additionalProperties, false)
   assert.deepEqual(boardSchema.required, ['body'])

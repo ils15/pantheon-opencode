@@ -1,7 +1,7 @@
 {
   "name": "pantheon",
   "publisher": "ils15",
-  "version": "2.13.4",
+  "version": "2.14.0",
   "displayName": "Pantheon",
   "description": "Conductor-Delegate orchestration platform with 8 specialized agents, 17 skills, and OpenCode support.",
   "agents": "./src/agents",

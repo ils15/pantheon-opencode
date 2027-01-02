@@ -19,7 +19,17 @@ export function createBrowserLocator(
     ? ['chrome.exe', 'msedge.exe']
     : ['chromium', 'google-chrome', 'chromium-browser', 'microsoft-edge'],
 ) {
-  let last: { key: string; file: string } | undefined
+  const cache = new Map<string, string>()
+  const inFlight = new Map<string, Promise<string | undefined>>()
+  const maxCachedEnvironments = 32
+  const remember = (key: string, file: string): void => {
+    cache.delete(key)
+    cache.set(key, file)
+    if (cache.size > maxCachedEnvironments) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined) cache.delete(oldest)
+    }
+  }
   return async (
     objective: string,
     env: NodeJS.ProcessEnv = process.env,
@@ -30,22 +40,43 @@ export function createBrowserLocator(
       )
     )
       return
-    const key = JSON.stringify([env.CHROME_PATH, env.PATH])
-    if (last?.key === key && (await probe(last.file))) return last.file
-    const candidates = [
-      env.CHROME_PATH,
-      ...(env.PATH ?? '')
-        .split(delimiter)
-        .filter(isAbsolute)
-        .flatMap((dir) => names.map((name) => join(dir, name))),
-    ]
-    for (const file of candidates) {
-      if (file && isAbsolute(file) && !/[\r\n]/.test(file) && (await probe(file))) {
-        last = { key, file }
-        return file
+    const { CHROME_PATH: chromePath, PATH: searchPath } = env
+    const key = JSON.stringify([chromePath, searchPath])
+    const pending = inFlight.get(key)
+    if (pending) return pending
+
+    const lookup = (async (): Promise<string | undefined> => {
+      const cached = cache.get(key)
+      if (cached) {
+        if (await probe(cached)) {
+          // Refresh insertion order so the cache acts as a small LRU.
+          remember(key, cached)
+          return cached
+        }
+        if (cache.get(key) === cached) cache.delete(key)
       }
+
+      const candidates = [
+        chromePath,
+        ...(searchPath ?? '')
+          .split(delimiter)
+          .filter(isAbsolute)
+          .flatMap((dir) => names.map((name) => join(dir, name))),
+      ]
+      for (const file of candidates) {
+        if (file && isAbsolute(file) && !/[\r\n]/.test(file) && (await probe(file))) {
+          remember(key, file)
+          return file
+        }
+      }
+      return undefined
+    })()
+    inFlight.set(key, lookup)
+    try {
+      return await lookup
+    } finally {
+      if (inFlight.get(key) === lookup) inFlight.delete(key)
     }
-    return undefined
   }
 }
 export const locateBrowser = createBrowserLocator()

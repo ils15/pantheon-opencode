@@ -12,9 +12,11 @@
  * @module pantheon/mission-control
  */
 
-import { statSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
+import { resolve } from 'node:path'
 import {
   type MissionActor,
+  type MissionResumeRequest,
   missionEvent,
   missionPath,
   readMission,
@@ -22,6 +24,7 @@ import {
   updateMission,
 } from '../plugins/tui/src/mission-state.ts'
 import { type ActiveWorker, listActiveWorkers } from './active-workers.ts'
+import { recoverPendingEphemeralBatch } from './ephemeral-merge.ts'
 import { interruptOrAbortSession } from './host-native-actions.ts'
 import {
   readStepLedger,
@@ -194,6 +197,69 @@ export function recoverInterruptedSteps(root: string, now = Date.now()): string[
   return lost
 }
 
+async function carryOutResumeRequest(
+  workspaceDir: string,
+  root: string,
+  request: MissionResumeRequest,
+) {
+  const current = readMission(root)
+  if (
+    current.resumeRequest?.id !== request.id ||
+    current.resumeRequest.status !== 'pending' ||
+    current.resumeRequest.workspaceDir !== request.workspaceDir ||
+    current.paused?.at !== request.pausedAt ||
+    (current.cancel && !current.cancel.doneAt)
+  ) {
+    updateMission(root, (mission) => {
+      if (mission.resumeRequest?.id !== request.id || mission.resumeRequest.status !== 'pending')
+        return undefined
+      return {
+        ...mission,
+        resumeRequest: {
+          ...mission.resumeRequest,
+          status: 'superseded',
+          detail: 'The pause, checkout or mission control request changed before recovery started.',
+        },
+      }
+    })
+    return
+  }
+  let status: MissionResumeRequest['status'] = 'resumed'
+  let detail: string | undefined
+  try {
+    const recovery = await recoverPendingEphemeralBatch(workspaceDir)
+    if (recovery.state === 'manual_recovery') {
+      status = 'manual_recovery'
+      detail = recovery.hint
+    }
+  } catch (error) {
+    status = 'failed'
+    detail = error instanceof Error ? error.message : 'Batch recovery failed.'
+  }
+  updateMission(root, (mission) => {
+    if (mission.resumeRequest?.id !== request.id || mission.resumeRequest.status !== 'pending')
+      return undefined
+    if (mission.paused?.at !== request.pausedAt || (mission.cancel && !mission.cancel.doneAt)) {
+      return {
+        ...mission,
+        resumeRequest: {
+          ...mission.resumeRequest,
+          status: 'superseded',
+          detail: 'The pause or mission control request changed before resume completed.',
+        },
+      }
+    }
+    const resumeRequest = { ...mission.resumeRequest, status, ...(detail ? { detail } : {}) }
+    if (status !== 'resumed') return { ...mission, resumeRequest }
+    const { paused: _paused, ...rest } = mission
+    return {
+      ...rest,
+      resumeRequest,
+      journal: [...mission.journal, missionEvent('resumed', 'user')],
+    }
+  })
+}
+
 /** Follow `mission.json` for `workspaceDir`; the returned function stops it. */
 export function wireMissionControl(
   workspaceDir: string,
@@ -201,6 +267,12 @@ export function wireMissionControl(
   pollMs = POLL_MS,
 ): () => void {
   const root = resolveSharedPantheonRoot(workspaceDir)
+  let canonicalWorkspaceDir: string
+  try {
+    canonicalWorkspaceDir = realpathSync(workspaceDir)
+  } catch {
+    canonicalWorkspaceDir = resolve(workspaceDir)
+  }
   const path = missionPath(root)
   let seenAt = 0
   let busy = false
@@ -215,14 +287,24 @@ export function wireMissionControl(
     }
     if (mtime === seenAt) return
     seenAt = mtime
-    const cancel = readMission(root).cancel
-    if (!cancel || handled.get(root) === cancel.id) return
-    handled.set(root, cancel.id)
+    const mission = readMission(root)
+    const cancel = mission.cancel
+    const resumeRequest = mission.resumeRequest
+    const cancelPending =
+      !!cancel && handled.get(root) !== cancel.id && (!cancel.doneAt || workersOf(root).length > 0)
+    const resumePending =
+      !!resumeRequest &&
+      resumeRequest.status === 'pending' &&
+      resumeRequest.workspaceDir === canonicalWorkspaceDir &&
+      (!cancel || cancel.doneAt !== undefined)
+    if (!cancelPending && !resumePending) return
+    if (cancelPending && cancel) handled.set(root, cancel.id)
     // Another process may have closed the steps already; its workers are not ours.
-    if (cancel.doneAt && workersOf(root).length === 0) return
     busy = true
     try {
-      await carryOutCancel(root, sessionDomain)
+      if (cancelPending) await carryOutCancel(root, sessionDomain)
+      else if (resumePending && resumeRequest)
+        await carryOutResumeRequest(workspaceDir, root, resumeRequest)
     } finally {
       busy = false
     }

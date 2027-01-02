@@ -47,12 +47,16 @@ user database was opened.
 | Repeated checkpoint writes | In that same two-project fixture, save alpha session `resume-1` twice, then beta session with the same ID once. | The original tool closures read alpha's newest content and beta's own content. Fresh SQLite handles counted one row per physical DB for that session. |
 | Project isolation and restart | Distinct project directories, identical namespace/key/event/session identifiers, distinct values. A new test seeds both roots in one Node process, exits, then opens native tools in a second Node process. | The existing fixture uses two physical SQLite databases. Fresh handles independently read counts from each DB; checkpoint values were read through the original tool closures. The subprocess fixture verifies decision recall, replay deduplication, and checkpoint content in the matching root after process restart. |
 | Replay history | `memory-idempotency-history.test.ts`, duplicate/injection test: one SQLite DB, namespace `alpha-ledger`, 25 distinct decision events, and 3 replays per event. Counts are queried before the fixture closes its SQLite handle. | 25 first writes + 75 replays yielded 25 decision rows and 25 history rows: 0 duplicate rows from replay. This count check itself is not a post-close/reopen check. The separate isolation/restart fixture reopens one DB with both `alpha-ledger` and `beta-forge` namespaces and verifies the values and replay behavior. |
-| Prompt/context duplication | Checkpoint save/get and explicit memory tools were exercised locally. | The two-save test returned one latest checkpoint payload for its namespace/session. There is no automatic memory prompt-injection path in the audited design. This does not measure duplicated passages in actual model context: no transcript/prompt capture or provider run was performed, so the presence, count, and overlap of any repeated passages cannot be inferred. Provider-generated repetition and semantic recall quality were not measured. |
+| Prompt/context duplication | Capture the actual text assembled by the step runner in a simulated session, with no brief, with a recalled decision, and with both the recall and a checkpoint containing the same sentence. | In both projects the local sentence appeared zero, one and two times respectively. The other project's sentence never appeared. Each database retained one decision, one history row and one checkpoint. |
 
-The counts are storage-level results, not token or latency measurements. Provider
-authentication was not used for model-driven recall, prompt duplication,
-or quality/cost comparisons. Existing cross-repository federation tests cover
-explicit read-only federated search separately from local-only search.
+Run `node --import tsx bench/measure-mission-context.mjs` from the repository on
+Node 26. The alpha prompt measured 574, 677 and 755 UTF-8 bytes. Beta measured
+572, 678 and 759 bytes. Prompt sizes include the standard step instructions and
+trace metadata. The caller deliberately supplied the same sentence in the
+brief and checkpoint in the third case. The fixture measures the runner's
+assembled text and local persistence. Host serialization, model behavior and
+billed tokens remain outside this measurement. Federation tests separately
+cover explicitly requested, read-only cross-repository search.
 
 ## Recommendation
 
@@ -60,4 +64,4 @@ explicit read-only federated search separately from local-only search.
 - **Consolidate:** use the shared-root resolver for writes and cockpit reads of project execution state. Avoid another queue or a second status writer in the memory DB.
 - **Keep compatible for now:** legacy JSON mirrors and existing file formats. They support rollback/readers and must not be removed as part of this change.
 - **Do not migrate:** existing project databases or worktree-local plans. A later migration needs an explicit backup, conflict policy, read validation, and rollback plan.
-- **Still open:** live-provider measurement of duplicate context passages, recall quality, token/cost impact, and end-to-end recovery in an installed host. The local fixtures do not prove those behaviors.
+- **Still open:** context assembled by the installed host, model-driven recall quality, token and cost impact, and full host recovery. The local fixtures do not prove those behaviors.

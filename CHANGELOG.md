@@ -13,16 +13,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
      `node scripts/versioning.mjs apply --notes` pre-fills the generated sections from conventional commits.
      Running apply will move this section to a versioned entry and reset the template below. -->
 
+## [v2.14.0] - 2027-01-01
+
+### 🆕 What's New
+
+- **Team Work** — Integrate reviewed branches in one commit and close the verified steps together.
+- **Mission recovery** — Resume a landed batch from the terminal, Desktop or step ledger.
+- **Model routes** — Check the requested provider, model, variant and session before dispatch.
+- **External results** — Validate structured replies from completed OpenCode sessions.
+
 ### Added
 
 - **External agents** — Read a structured JSON answer from a completed OpenCode run and reject interrupted or mixed sessions.
 - **Team Work** — Preview reviewed sibling branches together, run checks on the combined tree and close the verified steps in one batch.
 - **Delegation** — Require an exact provider, model and optional variant on a step. Inspect the requested and observed routes in the cockpit.
-- **Browser tasks** — Reuse a validated local browser path across worker prompts.
+- **Browser tasks** — Reuse validated browser paths across prompts and share concurrent discovery in the same environment.
 
 ### Fixed
 
-- **Team Work** — Reconcile a reviewed batch on mission resume if the fast-forward landed before the ledger write.
+- **Delegation** — Keep Pantheon fallback and restoration from switching models while a required model route is active.
+- **Team Work** — Reconcile a reviewed batch on mission resume if the fast-forward landed before the ledger write. Terminal and Desktop resume controls wait for the server to reconcile the batch.
 - **Delegation** — Check a strict model route’s session ID, agent, and parent binding before any prompt; reject unobservable or mismatched reused sessions without claiming or removing them.
 - **Delegation** — Verify the required session's canonical directory and accept OpenCode's `default` variant only when the request omits a variant.
 - **Sidebar** — Include all reported child session costs even when the transcript limit is reached.

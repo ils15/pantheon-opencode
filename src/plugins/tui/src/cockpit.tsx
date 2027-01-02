@@ -40,7 +40,7 @@ import {
 } from './cockpit-state.ts'
 import { createCockpitPalette } from './cockpit-ui'
 import { hasLiveMission, missionNotice, stopQuestion } from './cockpit-view-model.ts'
-import { pauseMission, requestMissionCancel, resumeMission } from './mission-state.ts'
+import { pauseMission, requestMissionCancel, requestMissionResume } from './mission-state.ts'
 import { handleMouseClick, stopMouseEvent } from './mouse-click'
 import { ellipsizeEnd, ellipsizeSettingsValue } from './pantheon-settings-state.ts'
 import { cockpitLimits, useProviderLimits } from './provider-limits.ts'
@@ -293,6 +293,39 @@ export function CockpitView(props: {
   }
   const missionLine = (): { readonly text: string; readonly color: any } | undefined => {
     if (confirmStop()) return { text: stopQuestion(missionCounts(), isPt()), color: ui.error() }
+    const resumeRequest = snapshot().mission?.resumeRequest
+    if (resumeRequest && resumeRequest.status !== 'resumed') {
+      if (resumeRequest.status === 'superseded' || resumeRequest.status === 'invalid') {
+        return {
+          text: isPt()
+            ? 'Retomada ignorada; a missão continua pausada.'
+            : 'Resume request was ignored; the mission remains paused.',
+          color: ui.error(),
+        }
+      }
+      if (resumeRequest.status === 'manual_recovery') {
+        return {
+          text:
+            resumeRequest.detail ??
+            (isPt()
+              ? 'Recuperação manual necessária; a missão continua pausada.'
+              : 'Manual recovery required; the mission remains paused.'),
+          color: ui.error(),
+        }
+      }
+      if (resumeRequest.status === 'failed') {
+        return {
+          text: isPt()
+            ? 'Falha na recuperação; a missão continua pausada.'
+            : 'Recovery failed; the mission remains paused.',
+          color: ui.error(),
+        }
+      }
+      return {
+        text: isPt() ? 'Reconciliando lote pendente…' : 'Reconciling pending batch…',
+        color: ui.warning(),
+      }
+    }
     const text = missionNotice(snapshot().mission, missionCounts(), Date.now(), isPt())
     return text ? { text, color: ui.warning() } : undefined
   }
@@ -484,11 +517,14 @@ export function CockpitView(props: {
       refresh: () => setTick((t) => t + 1),
       togglePause: () => {
         const root = missionRoot(props.workspaceDir)
-        changeMission(() =>
-          snapshot().mission?.paused
-            ? resumeMission(root, 'user')
-            : hasLiveMission(missionCounts()) && pauseMission(root, 'user'),
-        )
+        if (snapshot().mission?.paused) {
+          const request = requestMissionResume(root, props.workspaceDir)
+          if (!request) setExportNote('mission_failed')
+          setAlertNotice(null)
+          setTick((t) => t + 1)
+          return
+        }
+        changeMission(() => hasLiveMission(missionCounts()) && pauseMission(root, 'user'))
       },
       stopAll: () => {
         if (!hasLiveMission(missionCounts())) return

@@ -71,6 +71,38 @@ function setup(fallback_models: unknown, extra: { available?: string[]; refuse?:
   }
 }
 
+import {
+  reserveRequiredRouteSession,
+  switchUnreservedModel,
+  waitForPendingModelSwitches,
+} from '../../src/pantheon/required-route-reservation.ts'
+
+test('a new route waits for a model switch already in flight', async () => {
+  const id = 'in-flight-session'
+  const started = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const result = switchUnreservedModel(id, async () => {
+    started.resolve()
+    await finish.promise
+  })
+  await started.promise
+  const release = reserveRequiredRouteSession(id)
+  try {
+    let observed = false
+    const ready = waitForPendingModelSwitches(id).then(() => {
+      observed = true
+    })
+    assert.equal(await switchUnreservedModel(id, async () => assert.fail('second switch')), false)
+    assert.equal(observed, false)
+    finish.resolve()
+    await ready
+    assert.equal(await result, true)
+  } finally {
+    finish.resolve()
+    release()
+  }
+})
+
 test('nothing is switched without a list, and bad entries are named', () => {
   assert.equal(resolveReserveModels(undefined).reserves, undefined)
   assert.equal(resolveReserveModels({}).reserves, undefined)
@@ -168,4 +200,95 @@ test('the session returns to its first model after the rest, unless the user pic
   run.pass(REST_MS + 1)
   await run.failover.onSuccess('ses_1')
   assert.equal(run.switched.at(-1), 'two/reserve', 'the choice of the user stays')
+})
+
+test('a route reserved during async catalog lookup blocks retry switch and ordinary fallback resumes after release', async () => {
+  let catalogReady: ((models: readonly ReserveModel[]) => void) | undefined
+  let catalogStarted: (() => void) | undefined
+  const started = new Promise<void>((resolve) => {
+    catalogStarted = resolve
+  })
+  const catalog = new Promise<readonly ReserveModel[]>((resolve) => {
+    catalogReady = resolve
+  })
+  const switched: string[] = []
+  const { reserves } = resolveReserveModels({ fallback_models: ['two/reserve'] })
+  assert.ok(reserves)
+  const failover = createModelFailover({
+    reserves,
+    availableModels: async () => {
+      catalogStarted?.()
+      return catalog
+    },
+    switchModel: async ({ model }) => {
+      switched.push(name(model))
+    },
+  })
+  const event: FailedAttempt = {
+    sessionID: 'ses_reserved',
+    agent: 'brontes',
+    model: ref('one/main'),
+    error: QUOTA,
+    attempt: 2,
+    decision: { retry: false },
+  }
+  const pending = failover.onRetry(event)
+  await started
+  const release = reserveRequiredRouteSession('ses_reserved')
+  catalogReady?.([ref('two/reserve')])
+  await pending
+  assert.deepEqual(switched, [])
+  release()
+  await failover.onRetry({ ...event, decision: { retry: false } })
+  assert.deepEqual(switched, ['two/reserve'])
+})
+
+test('a route reserved during current-model lookup blocks restore and overlapping reservations release independently', async () => {
+  let clock = 1_000
+  let currentReady: (() => void) | undefined
+  const currentStarted = new Promise<void>((resolve) => {
+    currentReady = resolve
+  })
+  let resolveCurrent: ((model: ReserveModel) => void) | undefined
+  const current = new Promise<ReserveModel>((resolve) => {
+    resolveCurrent = resolve
+  })
+  const switched: string[] = []
+  const { reserves } = resolveReserveModels({ fallback_models: ['two/reserve'] })
+  assert.ok(reserves)
+  const failover = createModelFailover({
+    reserves,
+    now: () => clock,
+    currentModel: async () => {
+      currentReady?.()
+      return current
+    },
+    switchModel: async ({ model }) => {
+      switched.push(name(model))
+    },
+  })
+  await failover.onRetry({
+    sessionID: 'ses_restore',
+    agent: 'brontes',
+    model: ref('one/main'),
+    error: QUOTA,
+    attempt: 2,
+    decision: { retry: false },
+  })
+  clock += REST_MS + 1
+  const restoring = failover.onSuccess('ses_restore')
+  await currentStarted
+  const releaseFirst = reserveRequiredRouteSession('ses_restore')
+  const releaseSecond = reserveRequiredRouteSession('ses_restore')
+  resolveCurrent?.(ref('two/reserve'))
+  await restoring
+  assert.deepEqual(switched, ['two/reserve'])
+  releaseFirst()
+  const blocked = failover.onSuccess('ses_restore')
+  await blocked
+  assert.deepEqual(switched, ['two/reserve'])
+  releaseSecond()
+  const restored = failover.onSuccess('ses_restore')
+  await restored
+  assert.deepEqual(switched, ['two/reserve', 'one/main'])
 })

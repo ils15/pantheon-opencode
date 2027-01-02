@@ -68,6 +68,7 @@ import {
   notifyStepCompleted,
   type PendingBatchCheckpoint,
   readStepLedger,
+  readStepLedgerSnapshot,
   updateStepLedger,
 } from './step-ledger.ts'
 import { resolveSharedPantheonRoot } from './tool-context.ts'
@@ -2483,6 +2484,16 @@ export async function recoverPendingEphemeralBatch(cwd: string) {
   try {
     root = await requireGit(root, ['rev-parse', '--show-toplevel'])
   } catch {
+    // A checkout can lose its Git metadata after the batch checkpoint is
+    // written. Keep the mission paused when the evidence cannot be reconciled.
+    const { corrupt, store } = readStepLedgerSnapshot(root)
+    if (corrupt || store.pendingBatch !== undefined) {
+      return {
+        recovered: false,
+        state: 'manual_recovery' as const,
+        hint: 'The Git checkout is unavailable and the batch checkpoint cannot be verified. Reopen the original destination checkout before resuming.',
+      }
+    }
     return { recovered: false, state: 'none' as const }
   }
   const shared = resolveSharedPantheonRoot(root)

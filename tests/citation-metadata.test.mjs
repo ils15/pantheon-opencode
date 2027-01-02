@@ -54,7 +54,11 @@ test('the cited abstract carries no other hand-maintained count', () => {
   // The v2.4.0 audit finding: the abstract said "14 specialized agents" and
   // nothing in the release tooling ever rewrote it. The roster count is the
   // only agent number allowed to appear.
-  assert.doesNotMatch(abstract, /\b14\b/)
+  const counts = [...abstract.matchAll(/\b(\d+)\s+(?:[\w-]+\s+){0,2}agents\b/gi)]
+  assert.deepEqual(
+    counts.map((match) => Number(match[1])),
+    [rosterCount],
+  )
   assert.ok(abstract.includes(`${rosterCount} canonical agents`))
   assert.match(abstract, /on-demand ephemeral workers/)
   assert.match(abstract, /Jev/)

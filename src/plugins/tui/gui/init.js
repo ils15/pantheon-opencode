@@ -712,12 +712,18 @@ module.exports = plugin.defineWindow((ctx) => {
       showToast(
         'error',
         cockpitView.tr(loc, 'The mission did not change', 'A missão não mudou'),
-        result?.message ||
-          cockpitView.tr(
-            loc,
-            'The Pantheon server did not answer.',
-            'O servidor do Pantheon não respondeu.',
-          ),
+        result?.code === 'pending_batch_manual_recovery'
+          ? cockpitView.tr(
+              loc,
+              'The batch needs manual recovery. Open its original destination checkout and run resume_mission there for details.',
+              'O lote precisa de recuperação manual. Abra a cópia de destino original e execute resume_mission para ver os detalhes.',
+            )
+          : result?.message ||
+              cockpitView.tr(
+                loc,
+                'The Pantheon server did not answer.',
+                'O servidor do Pantheon não respondeu.',
+              ),
       )
     }
     schedule(refresh)
