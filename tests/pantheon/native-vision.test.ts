@@ -398,6 +398,20 @@ async function main(): Promise<void> {
       zenCalls += 1
       return new Response('{}')
     }) as typeof fetch
+    // A developer running OpenCode has OPENCODE_SESSION_ID exported and a live
+    // session database; without this isolation the tool "discovers" a session
+    // and the test would no longer prove that a missing one is rejected.
+    const previousSessionEnv = {
+      OPENCODE_SESSION_ID: process.env.OPENCODE_SESSION_ID,
+      SESSION_ID: process.env.SESSION_ID,
+      OPENCODE_DB: process.env.OPENCODE_DB,
+      XDG_DATA_HOME: process.env.XDG_DATA_HOME,
+    }
+    const emptyDataHome = await mkdtemp(join(tmpdir(), 'pantheon-native-vision-session-'))
+    delete process.env.OPENCODE_SESSION_ID
+    delete process.env.SESSION_ID
+    delete process.env.OPENCODE_DB
+    process.env.XDG_DATA_HOME = emptyDataHome
     try {
       for (const context of [{}, { sessionID: 'not-a-session' }]) {
         const rejected = await guardedTool.execute(
@@ -411,6 +425,11 @@ async function main(): Promise<void> {
       assert.equal(zenCalls, 0)
     } finally {
       globalThis.fetch = okFetch
+      for (const [key, value] of Object.entries(previousSessionEnv)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+      await rm(emptyDataHome, { recursive: true, force: true })
       await new Promise<void>((resolve, reject) =>
         imageServer.close((error) => (error ? reject(error) : resolve())),
       )
